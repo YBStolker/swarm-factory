@@ -881,6 +881,7 @@ function StructureDetails({
   onDeposit,
 }: StructureDetailsProps) {
   const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
+  const storage = structure.kind === "hub" || structure.kind === "chest";
   const relevant = depositItems(structure);
   const input = formatItems(structure.input);
   const output = formatItems(structure.output);
@@ -892,27 +893,37 @@ function StructureDetails({
         <dd>
           {structure.kind} #{structure.id}
         </dd>
-        <dt>fuel</dt>
-        <dd>{structure.fuel}</dd>
-        <dt>progress</dt>
-        <dd>{Math.round(structure.progress * 100)}%</dd>
-        <dt>recipe</dt>
-        <dd>{structure.recipe ?? "—"}</dd>
-        <dt>input</dt>
-        <dd>{input}</dd>
-        <dt>output</dt>
-        <dd>{output}</dd>
-        <dt>capacity</dt>
-        <dd>
-          {def.inputCap > 0 ? `${def.inputCap} in` : ""}
-          {def.outputCap > 0 ? ` / ${def.outputCap} out` : ""}
-          {def.capacity > 0 ? ` / ${def.capacity} storage` : ""}
-        </dd>
+        {storage ? (
+          <>
+            <dt>contents</dt>
+            <dd>{input}</dd>
+            <dt>capacity</dt>
+            <dd>{def.capacity}</dd>
+          </>
+        ) : (
+          <>
+            <dt>fuel</dt>
+            <dd>{structure.fuel}</dd>
+            <dt>progress</dt>
+            <dd>{Math.round(structure.progress * 100)}%</dd>
+            <dt>recipe</dt>
+            <dd>{structure.recipe ?? "—"}</dd>
+            <dt>input</dt>
+            <dd>{input}</dd>
+            <dt>output</dt>
+            <dd>{output}</dd>
+            <dt>capacity</dt>
+            <dd>
+              {def.inputCap > 0 ? `${def.inputCap} in` : ""}
+              {def.outputCap > 0 ? ` / ${def.outputCap} out` : ""}
+            </dd>
+          </>
+        )}
       </dl>
 
       <div className="actions">
         <button type="button" disabled={!hasSelection} onClick={onCollect}>
-          Collect output
+          {storage ? "Collect storage" : "Collect output"}
         </button>
         {hasSelection && (
           <>
@@ -924,9 +935,15 @@ function StructureDetails({
             </button>
           </>
         )}
-        <button type="button" disabled={!hasSelection} onClick={onDeconstruct}>
-          Deconstruct
-        </button>
+        {structure.kind !== "hub" && (
+          <button
+            type="button"
+            disabled={!hasSelection}
+            onClick={onDeconstruct}
+          >
+            Deconstruct
+          </button>
+        )}
       </div>
 
       {relevant.length > 0 && (
@@ -953,6 +970,9 @@ function StructureDetails({
 
 /** Lists the items a structure accepts from selected robot cargo. */
 function depositItems(structure: StructureState): ItemKind[] {
+  if (structure.kind === "hub" || structure.kind === "chest") {
+    return [...ITEM_KINDS];
+  }
   if (structure.kind === "drill") {
     return ["coal"];
   }

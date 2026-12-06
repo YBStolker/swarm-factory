@@ -15,6 +15,7 @@ import {
   buildCost,
   canAfford,
   emptyInventory,
+  isStorageKind,
   payCost,
   type BuildKind,
   type ItemKind,
@@ -57,8 +58,10 @@ import {
 import { nextMulberry32 } from "./rng";
 import { ScriptRuntime } from "./scripting";
 import {
+  GRASS,
   MAP_SPAN_H,
   MAP_SPAN_W,
+  MAP_W,
   ROCK,
   generateTerrain,
   resourceKindAt,
@@ -157,6 +160,8 @@ export interface Structure {
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
+  /** Every logical hex covered by the structure; the hub covers seven. */
+  tiles: Array<{ x: number; y: number }>;
 }
 
 export interface World {
@@ -186,20 +191,6 @@ export interface World {
 export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
   const terrain = generateTerrain(seed);
   const robots = new Robots();
-  const positions = terrain.spawnPositions(robotCount);
-
-  if (positions.length < robotCount) {
-    throw new Error(`not enough free tiles for ${robotCount} robots`);
-  }
-
-  for (let id = 0; id < robotCount; id += 1) {
-    robots.add(positions[id].x, positions[id].y);
-    // The starting crew waits for orders; scripts or wander orders can move it.
-    robots.wander[id] = 0;
-    robots.waitTicks[id] = (id * 7) % 60;
-  }
-  loadStartingKit(robots);
-
   const resources = new Uint16Array(terrain.width * terrain.height);
   for (let y = 0; y < terrain.height; y += 1) {
     for (let x = 0; x < terrain.width; x += 1) {
@@ -209,7 +200,7 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     }
   }
 
-  return {
+  const world: World = {
     seed,
     tick: 0,
     time: 0,
@@ -231,32 +222,82 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     notice: "",
     noticeTick: -1,
   };
+
+  const hubX = Math.floor(terrain.width / 2);
+  const hubY = Math.floor(terrain.height / 2);
+  const hubTiles = [{ x: hubX, y: hubY }, ...hexNeighbors(hubX, hubY)];
+  const spawnTiles = perimeterTiles(hubTiles);
+  for (const tile of [...hubTiles, ...spawnTiles]) {
+    terrain.set(tile.x, tile.y, GRASS);
+    resources[tile.y * terrain.width + tile.x] = 0;
+  }
+  const hub = addStructure(world, "hub", hubX, hubY, 0);
+  hub.input = [...STARTING_KIT];
+
+  const spawnCandidates = spawnTiles.slice();
+  const spawnKeys = new Set(spawnTiles.map((tile) => tile.y * MAP_W + tile.x));
+  if (spawnCandidates.length < robotCount) {
+    const fallback = terrain.spawnPositions(
+      robotCount + hubTiles.length + spawnTiles.length + 8,
+      hubX,
+      hubY
+    );
+    for (const entry of fallback) {
+      const tile = hexTileAt(entry.x, entry.y);
+      const key = tile.y * MAP_W + tile.x;
+      if (spawnKeys.has(key) || world.structureAt.has(key)) {
+        continue;
+      }
+      spawnKeys.add(key);
+      spawnCandidates.push(tile);
+      if (spawnCandidates.length >= robotCount) {
+        break;
+      }
+    }
+  }
+  if (spawnCandidates.length < robotCount) {
+    throw new Error(`not enough free tiles for ${robotCount} robots`);
+  }
+  // Spread the starting crew evenly around the hub's perimeter.
+  const stride =
+    robotCount <= spawnTiles.length
+      ? Math.max(1, Math.floor(spawnTiles.length / robotCount))
+      : 1;
+  for (let id = 0; id < robotCount; id += 1) {
+    const tile = spawnCandidates[id * stride];
+    const center = hexCenter(tile.x, tile.y);
+    robots.add(center.x, center.y);
+    // The starting crew waits for orders; scripts or wander orders can move it.
+    robots.wander[id] = 0;
+    robots.waitTicks[id] = (id * 7) % 60;
+  }
+
+  return world;
+}
+
+/** Every free tile just outside a connected group of hexes. */
+function perimeterTiles(
+  tiles: readonly { x: number; y: number }[]
+): Array<{ x: number; y: number }> {
+  const inside = new Set(tiles.map((tile) => tile.y * MAP_W + tile.x));
+  const seen = new Set<number>();
+  const perimeter: Array<{ x: number; y: number }> = [];
+  for (const tile of tiles) {
+    for (const neighbor of hexNeighbors(tile.x, tile.y)) {
+      const key = neighbor.y * MAP_W + neighbor.x;
+      if (inside.has(key) || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      perimeter.push(neighbor);
+    }
+  }
+  return perimeter;
 }
 
 /** Queues one player or robot order for the next tick. */
 export function queueOrder(world: World, order: Order): void {
   world.orders.push(order);
-}
-
-/** Spreads the starting kit across the starting robots, one item at a time. */
-function loadStartingKit(robots: Robots): void {
-  for (let index = 0; index < ITEM_COUNT; index += 1) {
-    let remaining = STARTING_KIT[index];
-    while (remaining > 0) {
-      let progressed = false;
-      for (let id = 0; id < robots.count && remaining > 0; id += 1) {
-        if (robots.cargoSpace(id) <= 0) {
-          continue;
-        }
-        robots.addCargo(id, ITEM_KINDS[index], 1);
-        remaining -= 1;
-        progressed = true;
-      }
-      if (!progressed) {
-        break;
-      }
-    }
-  }
 }
 
 /**
@@ -1021,7 +1062,10 @@ function processPathRequests(world: World): void {
   let budget = PATH_BUDGET;
   const requests = world.requests;
   const robots = world.robots;
-  const blocked = (x: number, y: number): boolean => blockedAt(world, x, y);
+  // A* works in logical tile coordinates, not world units.
+  const blocked = (x: number, y: number): boolean =>
+    world.terrain.isBlocked(x, y) ||
+    world.structureAt.has(tileKey(world, x, y));
 
   while (budget > 0 && requests.length > 0) {
     const request = requests.shift() as PathRequest;
@@ -1301,7 +1345,7 @@ function wanderGoal(world: World, id: number): { x: number; y: number } {
 function updateStructures(world: World): void {
   for (const structure of world.structures) {
     const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
-    if (structure.kind === "chest" || def.ticks <= 0) {
+    if (isStorageKind(structure.kind) || def.ticks <= 0) {
       continue;
     }
 
@@ -1526,6 +1570,7 @@ function addStructure(
   rotation: number,
   recipe?: RecipeId
 ): Structure {
+  const tiles = structureFootprint(kind, x, y);
   const structure: Structure = {
     id: world.nextStructureId,
     kind,
@@ -1537,12 +1582,27 @@ function addStructure(
     fuel: 0,
     progress: 0,
     recipe: kind === "assembler" ? recipe ?? "iron_gear" : null,
+    tiles,
   };
   world.nextStructureId += 1;
   world.structures.push(structure);
-  world.structureAt.set(tileKey(world, x, y), structure);
+  for (const tile of tiles) {
+    world.structureAt.set(tileKey(world, tile.x, tile.y), structure);
+  }
   blockPathCache(world);
   return structure;
+}
+
+/** Returns the logical hexes occupied by one structure. */
+function structureFootprint(
+  kind: StructureKind,
+  x: number,
+  y: number
+): Array<{ x: number; y: number }> {
+  if (kind !== "hub") {
+    return [{ x, y }];
+  }
+  return [{ x, y }, ...hexNeighbors(x, y)];
 }
 
 /** Spawns an idle, scriptless robot on a free tile. */
@@ -1567,6 +1627,10 @@ function deconstructStructure(
   const structure = structureAt(world, x, y);
   if (structure === null) {
     setNotice(world, "No structure there");
+    return;
+  }
+  if (structure.kind === "hub") {
+    setNotice(world, "The hub cannot be deconstructed");
     return;
   }
   const selected = selectionRobots(world, ids);
@@ -1595,7 +1659,9 @@ function deconstructStructure(
   }
 
   world.structures = world.structures.filter((entry) => entry !== structure);
-  world.structureAt.delete(tileKey(world, x, y));
+  for (const tile of structure.tiles) {
+    world.structureAt.delete(tileKey(world, tile.x, tile.y));
+  }
   blockPathCache(world);
   for (const item of ITEM_KINDS) {
     addToSelection(world, selected, item, returned[ITEM_INDEX[item]]);
@@ -1645,13 +1711,21 @@ function collectAt(
   let moved = 0;
   for (const item of ITEM_KINDS) {
     const index = ITEM_INDEX[item];
-    const source =
-      structure.kind === "chest" ? structure.input : structure.output;
+    const source = isStorageKind(structure.kind)
+      ? structure.input
+      : structure.output;
     const stored = addToSelection(world, selected, item, source[index]);
     source[index] -= stored;
     moved += stored;
   }
-  setNotice(world, moved > 0 ? "Collected output" : "Nothing to collect");
+  setNotice(
+    world,
+    moved > 0
+      ? isStorageKind(structure.kind)
+        ? "Collected storage"
+        : "Collected output"
+      : "Nothing to collect"
+  );
 }
 
 /** Deposits items from selected robots into a structure. */
@@ -1695,7 +1769,7 @@ function depositToStructure(
     return 0;
   }
 
-  if (structure.kind === "chest") {
+  if (isStorageKind(structure.kind)) {
     const index = ITEM_INDEX[item];
     const room = Math.max(0, def.capacity - totalItems(structure.input));
     const moved = Math.min(count, room);
@@ -1738,7 +1812,7 @@ function depositToStructure(
 
 /** Returns the count a robot can withdraw from a structure. */
 function withdrawableCount(structure: Structure, index: number): number {
-  return structure.kind === "chest"
+  return isStorageKind(structure.kind)
     ? structure.input[index]
     : structure.output[index];
 }
@@ -1750,7 +1824,9 @@ function withdrawFromStructure(
   count: number
 ): number {
   const index = ITEM_INDEX[item];
-  const source = structure.kind === "chest" ? structure.input : structure.output;
+  const source = isStorageKind(structure.kind)
+    ? structure.input
+    : structure.output;
   const moved = Math.min(source[index], Math.max(0, count));
   source[index] -= moved;
   return moved;
@@ -1797,7 +1873,7 @@ function nearestFreeTile(
   });
 }
 
-/** Chooses the closest reachable tile beside a target. */
+/** Chooses the closest reachable tile beside every tile of a target. */
 function findApproachTile(
   world: World,
   id: number,
@@ -1806,28 +1882,29 @@ function findApproachTile(
   allowTarget: boolean
 ): { x: number; y: number } | null {
   const candidates: Array<{ x: number; y: number; cx: number; cy: number }> = [];
+  const seen = new Set<number>();
+  const push = (x: number, y: number): void => {
+    const key = y * MAP_W + x;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    const center = hexCenter(x, y);
+    if (!blockedAt(world, center.x, center.y)) {
+      candidates.push({ x, y, cx: center.x, cy: center.y });
+    }
+  };
+
   const targetCenter = hexCenter(targetX, targetY);
-  if (
-    allowTarget &&
-    !blockedAt(world, targetCenter.x, targetCenter.y)
-  ) {
-    candidates.push({
-      x: targetX,
-      y: targetY,
-      cx: targetCenter.x,
-      cy: targetCenter.y,
-    });
+  if (allowTarget && !blockedAt(world, targetCenter.x, targetCenter.y)) {
+    push(targetX, targetY);
   }
 
-  for (const neighbor of hexNeighbors(targetX, targetY)) {
-    const center = hexCenter(neighbor.x, neighbor.y);
-    if (!blockedAt(world, center.x, center.y)) {
-      candidates.push({
-        x: neighbor.x,
-        y: neighbor.y,
-        cx: center.x,
-        cy: center.y,
-      });
+  const structure = structureAt(world, targetX, targetY);
+  const origins = structure?.tiles ?? [{ x: targetX, y: targetY }];
+  for (const origin of origins) {
+    for (const neighbor of hexNeighbors(origin.x, origin.y)) {
+      push(neighbor.x, neighbor.y);
     }
   }
 
@@ -1846,13 +1923,37 @@ function findApproachTile(
   return { x: candidates[0].x, y: candidates[0].y };
 }
 
-/** Tests interact radius from a robot centre to a tile centre. */
+/** Tests interact radius from a robot centre to a tile or structure edge. */
 function inRange(world: World, id: number, x: number, y: number): boolean {
+  const structure = structureAt(world, x, y);
+  if (structure !== null) {
+    return distanceToStructureSq(world, id, structure) <= INTERACT_RADIUS * INTERACT_RADIUS;
+  }
   const robots = world.robots;
   const center = hexCenter(x, y);
   const dx = robots.x[id] - center.x;
   const dy = robots.y[id] - center.y;
   return dx * dx + dy * dy <= INTERACT_RADIUS * INTERACT_RADIUS;
+}
+
+/** Squared distance from a robot to the nearest covered tile centre. */
+function distanceToStructureSq(
+  world: World,
+  id: number,
+  structure: Structure
+): number {
+  const robots = world.robots;
+  let best = Number.POSITIVE_INFINITY;
+  for (const tile of structure.tiles) {
+    const center = hexCenter(tile.x, tile.y);
+    const dx = robots.x[id] - center.x;
+    const dy = robots.y[id] - center.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < best) {
+      best = distance;
+    }
+  }
+  return best;
 }
 
 /** Returns a placement failure code or null. */

@@ -115,7 +115,9 @@ export class Minimap {
 
     context.fillStyle = COLORS.structure;
     for (const structure of structures) {
-      context.fillRect(structure.x - 1, structure.y - 1, 3, 3);
+      for (const tile of structure.tiles) {
+        context.fillRect(tile.x - 1, tile.y - 1, 3, 3);
+      }
     }
 
     const viewA = hexTileAt(

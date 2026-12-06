@@ -430,6 +430,7 @@ function postState(): void {
       fuel: structure.fuel,
       progress: structure.progress,
       recipe: structure.recipe,
+      tiles: structure.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
     })),
     resources,
     notice: world.notice,

@@ -164,6 +164,8 @@ export interface StructureState {
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
+  /** Every hex covered by the structure. */
+  tiles: Array<{ x: number; y: number }>;
 }
 
 export interface ResourceState {

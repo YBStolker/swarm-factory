@@ -32,7 +32,7 @@ export const MISSIONS: readonly Mission[] = [
     id: "power",
     title: "Power the drill",
     objective: "Build a drill on an ore tile and give it coal.",
-    hint: "Select robots carrying the build cost, pick build → drill, click an ore tile, then select the drill and deposit coal from their cargo.",
+    hint: "Select the three robots, click the hub and Collect storage, then pick build → drill, click an ore tile, and deposit coal from their cargo.",
     check: (context) => anyStructure(context.world, "drill", (structure) => structure.fuel > 0),
   },
   {

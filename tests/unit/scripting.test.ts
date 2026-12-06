@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ITEM_INDEX } from "../../src/content";
 import { hashWorld } from "../../src/sim/hash";
 import { ROCK } from "../../src/sim/terrain";
-import { hexCenter } from "../../src/sim/hex";
+import { hexCenter, hexNeighbors } from "../../src/sim/hex";
 import {
   applyOrders,
   createWorld,
@@ -317,6 +317,17 @@ describe("scripting runtime", () => {
       }
       return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
     });
+    const approach = hexNeighbors(target.x, target.y).find(
+      (tile) =>
+        world.terrain.get(tile.x, tile.y) !== ROCK &&
+        !world.structureAt.has(tile.y * world.terrain.width + tile.x)
+    );
+    expect(approach).toBeDefined();
+    const center = hexCenter(approach!.x, approach!.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
     clearCargo(world);
     world.robots.addCargo(0, "iron_plate", 8);
     world.robots.addCargo(0, "iron_gear", 4);

@@ -78,7 +78,7 @@
  * Four kinds of object, split by what they can do:
  *
  *   ItemKind       can be carried        iron_ore, coal, iron_plate, ...
- *   StructureKind  placed, occupies tiles  drill, furnace, assembler, chest
+ *   StructureKind  placed, occupies tiles  hub, drill, furnace, assembler, chest
  *   EntityKind     placed, moves, occupies no tile  robot
  *   ResourceKind   natural, occupies tiles, never built or removed  iron_vein, ...
  *
@@ -325,7 +325,7 @@ type ItemKind =
   | "circuit";
 
 /** Objects placed in the world that occupy one or more tiles. */
-type StructureKind = "drill" | "furnace" | "assembler" | "chest";
+type StructureKind = "hub" | "drill" | "furnace" | "assembler" | "chest";
 
 /** Objects placed in the world that move and occupy no tile. */
 type EntityKind = "robot";
@@ -342,8 +342,11 @@ type WorldKind = StructureKind | EntityKind | ResourceKind;
 /** A stable handle to one object in the world. */
 type ObjectId = number;
 
-/** What build() can create: structures and entities, never items or veins. */
-type BuildKind = StructureKind | EntityKind;
+/**
+ * What build() can create: structures and entities, never items, veins, or the
+ * fixed starting hub.
+ */
+type BuildKind = Exclude<StructureKind, "hub"> | EntityKind;
 
 /** Recipe ids, generated from content/recipes.json. */
 type RecipeId =
@@ -375,7 +378,7 @@ interface StructureData {
   readonly recipe: RecipeId | null;
 }
 
-/** Details of a chest. */
+/** Details of the hub or a chest. */
 interface StorageData {
   readonly contents: Readonly<Record<ItemKind, number>>;
   readonly capacity: number;
@@ -396,6 +399,7 @@ interface ObjectDataMap {
   iron_vein: ResourceData;
   copper_vein: ResourceData;
   coal_vein: ResourceData;
+  hub: StorageData;
   drill: StructureData;
   furnace: StructureData;
   assembler: StructureData;

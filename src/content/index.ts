@@ -22,8 +22,10 @@ export const ITEM_INDEX: Readonly<Record<ItemKind, number>> = Object.freeze(
 export const STRUCTURE_KINDS = structuresData.structures.map(
   (structure) => structure.kind
 ) as readonly StructureKind[];
-export type StructureKind = "drill" | "furnace" | "assembler" | "chest";
+export type StructureKind = "hub" | "drill" | "furnace" | "assembler" | "chest";
 export type Station = "furnace" | "assembler";
+/** Structures that are placed as storage and share the chest deposit rules. */
+export type StorageKind = "hub" | "chest";
 
 export type RecipeId =
   | "iron_plate"
@@ -76,9 +78,20 @@ export const SCAN_RADIUS = 16;
 export const MINE_TICKS = 10;
 export const TRANSFER_TICKS = 10;
 
-/** Everything the build tool and `ctx.build` can create. */
-export type BuildKind = StructureKind | "robot";
-export const BUILD_KINDS: readonly BuildKind[] = [...STRUCTURE_KINDS, "robot"];
+/** Everything the build tool and `ctx.build` can create; the hub is fixed. */
+export type BuildKind = Exclude<StructureKind, "hub"> | "robot";
+export const BUILDABLE_STRUCTURE_KINDS = STRUCTURE_KINDS.filter(
+  (kind): kind is Exclude<StructureKind, "hub"> => kind !== "hub"
+);
+export const BUILD_KINDS: readonly BuildKind[] = [
+  ...BUILDABLE_STRUCTURE_KINDS,
+  "robot",
+];
+
+/** True when a structure stores loose items rather than processing them. */
+export function isStorageKind(kind: StructureKind): kind is StorageKind {
+  return kind === "hub" || kind === "chest";
+}
 
 /** Cost to spawn one new robot from carried or player-held parts. */
 export const ROBOT_COST: Readonly<Partial<Record<ItemKind, number>>> =

@@ -145,6 +145,7 @@ const COLORBLIND_ROBOT_COLORS = {
 } as const;
 
 const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
+  hub: 0x38bdf8,
   drill: 0x2dd4bf,
   furnace: 0xf59e0b,
   assembler: 0xa78bfa,
@@ -350,7 +351,9 @@ export async function createScene(
     resourceTiles.clear();
 
     for (const structure of message.structures) {
-      structureTiles.set(structure.y * terrainWidth + structure.x, structure);
+      for (const tile of structure.tiles) {
+        structureTiles.set(tile.y * terrainWidth + tile.x, structure);
+      }
     }
     for (const resource of message.resources) {
       resourceTiles.set(resource.y * terrainWidth + resource.x, resource);
@@ -404,10 +407,24 @@ export async function createScene(
   /** Draws one structure marker, buffer arc, and fuel tint. */
   function drawStructure(graphic: Graphics, structure: StructureState): void {
     const color = STRUCTURE_COLORS[structure.kind];
-    addHexPath(graphic, 0, 0, TILE * 0.8);
-    graphic
-      .fill({ color, alpha: 0.92 })
-      .stroke({ width: 1, color: 0x0b0e13, alpha: 0.8 });
+    const hub = structure.kind === "hub";
+    const originX = hexPixelX(structure.x);
+    const originY = hexPixelY(structure.x, structure.y);
+    for (const tile of structure.tiles) {
+      addHexPath(
+        graphic,
+        hexPixelX(tile.x) - originX,
+        hexPixelY(tile.x, tile.y) - originY,
+        TILE * (hub ? 0.96 : 0.8)
+      );
+      graphic
+        .fill({ color, alpha: hub ? 0.85 : 0.92 })
+        .stroke({
+          width: hub ? 2 : 1,
+          color: 0x0b0e13,
+          alpha: 0.8,
+        });
+    }
 
     const dirs = [
       [0, -1],

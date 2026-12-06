@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUILD_KINDS,
   ITEM_INDEX,
   ITEM_KINDS,
   RECIPES,
@@ -20,7 +21,14 @@ describe("content", () => {
     expect(() => validateContent()).not.toThrow();
     expect(ITEM_KINDS).toHaveLength(8);
     expect(RECIPES).toHaveLength(5);
-    expect(STRUCTURE_DEFS).toHaveLength(4);
+    expect(STRUCTURE_DEFS).toHaveLength(5);
+  });
+
+  it("gives the fixed hub three chests of storage", () => {
+    expect(STRUCTURE_DEFS_BY_KIND.hub.capacity).toBe(
+      STRUCTURE_DEFS_BY_KIND.chest.capacity * 3
+    );
+    expect(BUILD_KINDS).not.toContain("hub");
   });
 
   it("indexes every item once", () => {

@@ -7,9 +7,10 @@ async function selectStartingRobots(page: Page): Promise<void> {
   if (box === null) {
     throw new Error("canvas has no bounding box");
   }
-  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  // Stay right of the fixed-width HUD and left of the inspector.
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.22);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.6, {
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.78, {
     steps: 8,
   });
   await page.mouse.up();
@@ -22,6 +23,20 @@ async function selectStartingRobots(page: Page): Promise<void> {
 function cargoCount(text: string, item: string): number {
   const match = new RegExp(`${item} ×(\\d+)`).exec(text);
   return match === null ? 0 : Number(match[1]);
+}
+
+/** Selects the starting robots and collects the hub's starting kit. */
+async function claimStartingKit(page: Page): Promise<void> {
+  await selectStartingRobots(page);
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId("target")).toContainText("hub");
+  await expect(page.getByTestId("target")).toContainText("600");
+  await page.getByRole("button", { name: "Collect storage" }).click();
+  await expect(page.getByTestId("notice")).toContainText("Collected storage");
 }
 
 test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
@@ -73,7 +88,7 @@ test("4x advances four times as fast", async ({ page }) => {
 test("hand-crafts from selected robot cargo", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await selectStartingRobots(page);
+  await claimStartingKit(page);
   const cargo = page.getByTestId("selection-cargo");
   const before = cargoCount(await cargo.innerText(), "iron_plate");
   await page.getByTestId("craft-iron_plate").click();
@@ -103,9 +118,10 @@ test("opens the editor, type-checks, and deploys a program", async ({ page }) =>
     throw new Error("canvas has no bounding box");
   }
   await page.getByRole("button", { name: "pause" }).click();
-  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  // Stay right of the fixed-width HUD and left of the inspector.
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.22);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, {
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.78, {
     steps: 8,
   });
   await page.mouse.up();
@@ -155,7 +171,7 @@ test("builds another robot from selected cargo", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await selectStartingRobots(page);
+  await claimStartingKit(page);
 
   // Pan the known free ore hex into the clickable area, then place one robot.
   await page.mouse.move(900, 400);
@@ -205,7 +221,7 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await selectStartingRobots(page);
+  await claimStartingKit(page);
 
   // Pan the iron patch into the clickable area with a middle-button drag.
   await page.mouse.move(900, 400);

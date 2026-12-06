@@ -7,9 +7,9 @@ The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
 **Status: v1.0 - shipped.** The worker owns a fixed-step world with a finite
-flat-top hex map, 3 starting robots (hundreds supported), structures, fuel,
-crafting, and executor actions. Items live only in robot cargo and structure
-buffers. A sandboxed TypeScript subset interpreter
+flat-top hex map, a seven-tile starting hub, 3 starting robots (hundreds
+supported), structures, fuel, crafting, and executor actions. Items live only in
+robot cargo and structure buffers. A sandboxed TypeScript subset interpreter
 runs one module per robot: helpers, closures, arrays, module state, seeded
 randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
@@ -63,9 +63,10 @@ port; install the browser matrix once with `npx playwright install`.
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It also shows cargo and the current executor action.
-The target panel shows structure buffers, fuel, progress, and recipe. It can
-collect output into selected robots, deposit from their cargo, deconstruct into
-their cargo, or send the selected robots to mine/take/put.
+The target panel shows structure buffers, storage contents, fuel, progress, and
+recipe. It can collect output into selected robots, deposit from their cargo,
+deconstruct into their cargo, or send the selected robots to mine/take/put.
+Hubs and chests show their shared storage capacity instead of processing state.
 
 ## Economy
 
@@ -75,9 +76,10 @@ their cargo, or send the selected robots to mine/take/put.
   storage.
 - **Resources.** Iron, copper, and coal tiles each hold 200 units. A drill mines
   the tile under it; when the tile is exhausted the drill stops.
-- **Structures.** Drill (3 iron plate), furnace (6 iron plate), assembler
-  (8 iron plate + 4 iron gear + 2 circuit), chest (4 iron plate). Structures
-  block pathfinding and robot movement.
+- **Structures.** The fixed starting hub (7 hexes, 600 storage), drill (3 iron
+  plate), furnace (6 iron plate), assembler (8 iron plate + 4 iron gear +
+  2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
+  pathfinding and robot movement; the hub cannot be built or deconstructed.
 - **Recipes.** Furnace: iron/copper ore → plate. Assembler: iron gear, copper
   wire, circuit. Assemblers fix their recipe at build time.
 - **Fuel.** Coal is 10 fuel units. Drills and furnaces consume 1 fuel per craft;
@@ -93,16 +95,17 @@ their cargo, or send the selected robots to mine/take/put.
   "robot", tile)` pays from the building robot's cargo. New robots start idle
   and scriptless, ready to be selected and programmed.
 - **Starting kit.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate, 12
-  copper plate, 10 iron gear, 4 copper wire, and 3 circuit, split across the
-  three starting robots. Enough to build the first drill/furnace and start a
-  loop.
+  copper plate, 10 iron gear, 4 copper wire, and 3 circuit, stored in the
+  central hub. The three robots spawn on the ring around it, so the first move
+  is to collect the kit into their cargo (or leave it in the hub for later).
+  Enough to build the first drill/furnace and start a loop.
 
 ## Balance
 
-The starting kit spread across the three robots (24 iron plate, 12 copper plate,
-10 iron gear, 4 copper wire, 3 circuit, 40 coal, 30 iron ore, 15 copper ore) is
-enough for the first drill, furnace, and robot, plus an assembler if the player
-chooses the order carefully. The second robot needs a working plate/gear/circuit line, which is
+The starting kit in the hub (24 iron plate, 12 copper plate, 10 iron gear,
+4 copper wire, 3 circuit, 40 coal, 30 iron ore, 15 copper ore) fits into the
+three robots' combined cargo and is enough for the first drill, furnace, and
+robot, plus an assembler if the player chooses the order carefully. The second robot needs a working plate/gear/circuit line, which is
 the intended mid-game goal; the exact wall-clock time depends on how much
 infrastructure the player builds first.
 

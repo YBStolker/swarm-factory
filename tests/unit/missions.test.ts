@@ -29,6 +29,7 @@ function structure(kind: StructureState["kind"]): StructureState {
     fuel: 0,
     progress: 0,
     recipe: null,
+    tiles: [{ x: 1, y: 1 }],
   };
 }
 

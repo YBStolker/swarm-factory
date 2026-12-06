@@ -19,7 +19,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 ## M7 definition of done (met except trailer)
 
 - 512 scripted robots run for 120 ticks in ~2–3 s (~18–24 ms/tick).
-- Chromium, Firefox, and WebKit all pass the nine-test Playwright suite.
+- Chromium, Firefox, and WebKit all pass the ten-test Playwright suite.
 - The production build injects a CSP with no `unsafe-eval`; Pixi uses its CSP
   polyfill. `npm run check:dist` verifies no dynamic-execution tokens in
   first-party chunks, a present CSP, and relative asset paths.
@@ -113,6 +113,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — New games start with a fixed seven-hex hub at the map centre.
+  The hub is built from the centre hex plus its six neighbours, stores 600 items
+  (three chests), holds the starting kit, and cannot be built or deconstructed.
+  The three starting robots spawn evenly on the twelve-tile perimeter and get
+  their kit by collecting it. Every hub tile blocks placement, pathfinding, and
+  movement, and take/put interaction targets the nearest hub tile. Save schema
+  is version 4; version 3 saves are rejected.
 - 2026-12-06 — Crowd collision is now soft: the nearest neighbour scales desired
   speed down to a 25% floor, repulsion is capped and smoothed over time, and a
   group move order claims distinct nearby hexes instead of sending every robot

@@ -3,7 +3,7 @@ import { hashWorld } from "../../src/sim/hash";
 import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
 import { ITEM_INDEX, ITEM_KINDS, STARTING_KIT } from "../../src/content";
 import { ROCK } from "../../src/sim/terrain";
-import { hexTileAt } from "../../src/sim/hex";
+import { hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
 
 function run(seed: number, ticks: number): number {
@@ -78,14 +78,38 @@ describe("world", () => {
     }
   });
 
-  it("stores the whole starting kit in robot cargo", () => {
+  it("starts with a seven-tile hub holding the whole starting kit", () => {
     const world = createWorld(7);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    expect(hub).toBeDefined();
+    expect(hub?.tiles).toHaveLength(7);
+    const hubKeys = new Set(
+      hub?.tiles.map((tile) => tile.y * world.terrain.width + tile.x)
+    );
+    expect(hubKeys.size).toBe(7);
+    for (const tile of hub?.tiles ?? []) {
+      expect(
+        world.structureAt.get(tile.y * world.terrain.width + tile.x)?.id
+      ).toBe(hub?.id);
+    }
     for (const item of ITEM_KINDS) {
-      let carried = 0;
-      for (let id = 0; id < world.robots.count; id += 1) {
-        carried += world.robots.carried(id, item);
-      }
-      expect(carried).toBe(STARTING_KIT[ITEM_INDEX[item]]);
+      expect(hub?.input[ITEM_INDEX[item]]).toBe(
+        STARTING_KIT[ITEM_INDEX[item]]
+      );
+    }
+    expect(world.robots.cargoCount(0)).toBe(0);
+    for (let id = 0; id < world.robots.count; id += 1) {
+      const tile = hexTileAt(world.robots.x[id], world.robots.y[id]);
+      expect(hub?.tiles.some((entry) => entry.x === tile.x && entry.y === tile.y)).toBe(
+        false
+      );
+      const touchesHub = hexNeighbors(tile.x, tile.y).some(
+        (neighbor) =>
+          world.structureAt.get(
+            neighbor.y * world.terrain.width + neighbor.x
+          )?.kind === "hub"
+      );
+      expect(touchesHub).toBe(true);
     }
   });
 
@@ -134,10 +158,17 @@ describe("world", () => {
     const startX = world.robots.x[id];
     const startY = world.robots.y[id];
     const startTile = hexTileAt(startX, startY);
-    const goal = world.terrain.nearestFree(startTile.x + 6, startTile.y);
+    const goal = world.terrain.nearestFree(
+      startTile.x + 6,
+      startTile.y,
+      8,
+      (x, y) =>
+        world.terrain.isBlocked(x, y) ||
+        world.structureAt.has(y * world.terrain.width + x)
+    );
 
     queueOrder(world, { kind: "move", ids: [id], x: goal.x, y: goal.y });
-    for (let i = 0; i < 160; i += 1) {
+    for (let i = 0; i < 300; i += 1) {
       step(world);
     }
 

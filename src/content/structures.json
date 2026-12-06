@@ -1,6 +1,16 @@
 {
   "structures": [
     {
+      "kind": "hub",
+      "cost": {},
+      "ticks": 0,
+      "fuelPerCraft": 0,
+      "inputCap": 0,
+      "outputCap": 0,
+      "fuelCap": 0,
+      "capacity": 600
+    },
+    {
       "kind": "drill",
       "cost": { "iron_plate": 3 },
       "ticks": 20,

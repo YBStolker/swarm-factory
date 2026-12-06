@@ -36,6 +36,21 @@ function clearCargo(world: World): void {
   world.robots.cargo.fill(0);
 }
 
+/** Collects the starting hub's kit into all robots. */
+function claimStartingKit(world: World): void {
+  const hub = world.structures.find((structure) => structure.kind === "hub");
+  if (hub === undefined) {
+    return;
+  }
+  queueOrder(world, {
+    kind: "collect",
+    ids: allIds(world),
+    x: hub.x,
+    y: hub.y,
+  });
+  applyOrders(world);
+}
+
 function freeTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
   return world.terrain.nearestFree(cx, cy, 20, (x, y) => {
     if (
@@ -65,13 +80,39 @@ function resourceTile(terrain: Terrain, kind: "iron" | "copper" | "coal") {
   throw new Error(`no ${kind} vein`);
 }
 
+/** Finds the closest resource hex to robot 0. */
+function nearestResourceTile(world: World, kind: "iron" | "copper" | "coal") {
+  let best: { x: number; y: number } | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let y = 0; y < world.terrain.height; y += 1) {
+    for (let x = 0; x < world.terrain.width; x += 1) {
+      if (resourceKindAt(world.terrain, x, y) !== `${kind}_vein`) {
+        continue;
+      }
+      const center = hexCenter(x, y);
+      const dx = world.robots.x[0] - center.x;
+      const dy = world.robots.y[0] - center.y;
+      const distance = dx * dx + dy * dy;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { x, y };
+      }
+    }
+  }
+  if (best === null) {
+    throw new Error(`no ${kind} vein`);
+  }
+  return best;
+}
+
 function place(
   world: World,
-  structure: StructureKind,
+  structure: Exclude<StructureKind, "hub">,
   x: number,
   y: number,
   recipe?: "iron_gear" | "copper_wire" | "circuit"
 ): void {
+  claimStartingKit(world);
   queueOrder(world, {
     kind: "place",
     ids: allIds(world),
@@ -144,6 +185,7 @@ describe("economy", () => {
 
   it("hand-crafts from selected robot cargo", () => {
     const world = createWorld(14, 4);
+    claimStartingKit(world);
     const before = totalCargo(world, "circuit");
     queueOrder(world, { kind: "craft", ids: allIds(world), recipe: "circuit" });
     applyOrders(world);
@@ -164,7 +206,8 @@ describe("economy", () => {
     });
     applyOrders(world);
 
-    expect(world.structures).toHaveLength(0);
+    expect(world.structures).toHaveLength(1);
+    expect(world.structures[0].kind).toBe("hub");
     expect(totalCargo(world, "coal")).toBe(coalBefore + 5);
   });
 
@@ -187,7 +230,7 @@ describe("economy", () => {
   it("robot approaches and harvests a resource into cargo", () => {
     const world = createWorld(17, 4);
     clearCargo(world);
-    const ore = resourceTile(world.terrain, "iron");
+    const ore = nearestResourceTile(world, "iron");
     queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
     run(world, 700);
 
@@ -253,6 +296,83 @@ describe("economy", () => {
     queueOrder(world, { kind: "take", ids: [0], x: free.x, y: free.y });
     run(world, 20);
     expect(world.robots.carried(0, "coal")).toBe(5);
+  });
+
+  it("robot approaches the seven-tile hub to put and take", () => {
+    const world = createWorld(24, 4);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    expect(hub).toBeDefined();
+    if (hub === undefined) {
+      return;
+    }
+    clearCargo(world);
+    const start = world.terrain.nearestFree(hub.x + 6, hub.y, 16, (x, y) => {
+      if (
+        world.terrain.isBlocked(x, y) ||
+        world.structureAt.has(y * world.terrain.width + x)
+      ) {
+        return true;
+      }
+      for (let id = 0; id < world.robots.count; id += 1) {
+        const tile = hexTileAt(world.robots.x[id], world.robots.y[id]);
+        if (tile.x === x && tile.y === y) {
+          return true;
+        }
+      }
+      return false;
+    });
+    const center = hexCenter(start.x, start.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+    world.robots.addCargo(0, "coal", 5);
+
+    const coalBefore = hub.input[ITEM_INDEX.coal];
+    queueOrder(world, {
+      kind: "put",
+      ids: [0],
+      x: hub.x,
+      y: hub.y,
+      item: "coal",
+    });
+    run(world, 300);
+    expect(hub.input[ITEM_INDEX.coal]).toBe(coalBefore + 5);
+    expect(world.robots.carried(0, "coal")).toBe(0);
+
+    queueOrder(world, {
+      kind: "take",
+      ids: [0],
+      x: hub.x,
+      y: hub.y,
+      item: "coal",
+    });
+    run(world, 300);
+    expect(world.robots.carried(0, "coal")).toBe(coalBefore + 5);
+  });
+
+  it("refuses to place another structure on any hub tile", () => {
+    const world = createWorld(25, 4);
+    claimStartingKit(world);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    expect(hub).toBeDefined();
+    if (hub === undefined) {
+      return;
+    }
+    for (const tile of hub.tiles) {
+      queueOrder(world, {
+        kind: "place",
+        ids: allIds(world),
+        structure: "chest",
+        x: tile.x,
+        y: tile.y,
+        rotation: 0,
+      });
+      applyOrders(world);
+      expect(world.notice).toBe("Cannot place there");
+    }
+    expect(world.structures).toHaveLength(1);
+    expect(world.structures[0].kind).toBe("hub");
   });
 
   it("robot build command consumes carried materials", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ITEM_INDEX } from "../../src/content";
 import { hashWorld } from "../../src/sim/hash";
+import { hexTileAt } from "../../src/sim/hex";
 import { restoreWorld, saveWorld } from "../../src/sim/persistence";
 import { parseSave, stringifySave, validateSave } from "../../src/save/schema";
 import {
@@ -45,13 +46,37 @@ describe("save and load", () => {
   it("round-trips the economy, structures, robots, and paths", () => {
     const world = createWorld(401, 4);
     const ids = [0, 1, 2, 3];
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub !== undefined) {
+      queueOrder(world, { kind: "collect", ids, x: hub.x, y: hub.y });
+    }
     queueOrder(world, { kind: "craft", ids, recipe: "circuit" });
+    const buildTile = world.terrain.nearestFree(
+      (hub?.x ?? 64) + 5,
+      hub?.y ?? 64,
+      12,
+      (x, y) => {
+        if (
+          world.terrain.isBlocked(x, y) ||
+          world.structureAt.has(y * world.terrain.width + x)
+        ) {
+          return true;
+        }
+        for (let id = 0; id < world.robots.count; id += 1) {
+          const tile = hexTileAt(world.robots.x[id], world.robots.y[id]);
+          if (tile.x === x && tile.y === y) {
+            return true;
+          }
+        }
+        return false;
+      }
+    );
     queueOrder(world, {
       kind: "place",
       ids,
       structure: "furnace",
-      x: 64,
-      y: 64,
+      x: buildTile.x,
+      y: buildTile.y,
       rotation: 0,
     });
     applyOrders(world);
@@ -67,9 +92,16 @@ describe("save and load", () => {
     expect(validateSave(parsed.save)).toBe(true);
 
     const restored = restoreWorld(parsed.save!);
+    const hubSave = save.structures.find((entry) => entry.kind === "hub");
+    expect(hubSave?.tiles).toHaveLength(7);
+    expect(restored.structures).toHaveLength(world.structures.length);
+    const restoredHub = restored.structures.find(
+      (entry) => entry.kind === "hub"
+    );
+    expect(restoredHub?.tiles).toEqual(hubSave?.tiles);
+    expect(restoredHub?.input).toEqual(hubSave?.input);
     expect(hashWorld(restored)).toBe(hashWorld(world));
     expect(totalCargo(restored, "circuit")).toBe(totalCargo(world, "circuit"));
-    expect(restored.structures).toHaveLength(world.structures.length);
     expect(restored.script.states([0, 1])[0].memory).toEqual(
       world.script.states([0, 1])[0].memory
     );
@@ -100,6 +132,12 @@ describe("save and load", () => {
     expect(validateSave({ ...save, version: 999 })).toBe(false);
     expect(validateSave({ ...save, structures: "nope" })).toBe(false);
     expect(validateSave({ ...save, robots: "nope" })).toBe(false);
+    expect(
+      validateSave({
+        ...save,
+        structures: [{ ...save.structures[0], tiles: [] }],
+      })
+    ).toBe(false);
     expect(validateSave(save)).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  BUILD_KINDS,
   INTERACT_RADIUS,
   ITEM_KINDS,
   RECIPES_BY_ID,
@@ -216,14 +217,14 @@ function tileArg(
 function isWorldKind(kind: string): boolean {
   return (
     kind === "robot" ||
-    isBuildKind(kind) ||
+    STRUCTURE_KINDS.includes(kind as StructureKind) ||
     (RESOURCE_KINDS as readonly string[]).includes(kind)
   );
 }
 
-/** True for structure kinds plus the buildable robot entity. */
+/** True for buildable structure kinds plus the robot entity. */
 function isBuildKind(kind: string): boolean {
-  return kind === "robot" || STRUCTURE_KINDS.includes(kind as StructureKind);
+  return (BUILD_KINDS as readonly string[]).includes(kind);
 }
 
 /** Re-exported so callers can type a host without importing content. */

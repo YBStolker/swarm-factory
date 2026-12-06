@@ -6,6 +6,7 @@ import {
   ROBOT_CAPACITY,
   SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
+  isStorageKind,
   type ItemKind,
   type RecipeId,
   type StructureKind,
@@ -493,10 +494,10 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
 
 /** Builds the frozen `data` object for a structure hit. */
 function structureData(structure: Structure): ScriptObject {
-  if (structure.kind === "chest") {
+  if (isStorageKind(structure.kind)) {
     return frozenObject([
       ["contents", inventoryObject(structure.input)],
-      ["capacity", STRUCTURE_DEFS_BY_KIND.chest.capacity],
+      ["capacity", STRUCTURE_DEFS_BY_KIND[structure.kind].capacity],
     ]);
   }
   return frozenObject([

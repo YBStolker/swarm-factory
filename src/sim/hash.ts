@@ -76,6 +76,10 @@ export function hashWorld(world: World): number {
     for (const count of structure.output) {
       mix(count);
     }
+    for (const tile of structure.tiles) {
+      mix(tile.x);
+      mix(tile.y);
+    }
   }
 
   // Keep item order stable in the hash even if a future content file is reordered.

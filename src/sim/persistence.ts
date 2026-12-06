@@ -69,6 +69,7 @@ export function saveWorld(world: World): SaveGame {
     fuel: structure.fuel,
     progress: structure.progress,
     recipe: structure.recipe,
+    tiles: structure.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
   }));
 
   const resources: SaveGame["resources"] = [];
@@ -169,10 +170,12 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
   world.structures = save.structures.map((entry) => restoreStructure(entry));
   world.structureAt.clear();
   for (const structure of world.structures) {
-    world.structureAt.set(
-      structure.y * world.terrain.width + structure.x,
-      structure
-    );
+    for (const tile of structure.tiles) {
+      world.structureAt.set(
+        tile.y * world.terrain.width + tile.x,
+        structure
+      );
+    }
   }
   world.nextStructureId = save.nextStructureId;
   world.notice = save.notice;
@@ -200,5 +203,6 @@ function restoreStructure(entry: StructureSave): Structure {
     fuel: entry.fuel,
     progress: entry.progress,
     recipe: entry.recipe,
+    tiles: entry.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
   };
 }

@@ -9,7 +9,7 @@ import {
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -59,6 +59,7 @@ export interface StructureSave {
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
+  tiles: Array<{ x: number; y: number }>;
 }
 
 /** A complete deterministic snapshot of the world. */
@@ -183,21 +184,62 @@ function isResourceSave(value: unknown): value is { x: number; y: number; amount
 
 /** Validates one structure entry against current content. */
 function isStructureSave(value: unknown): value is StructureSave {
-  return (
-    isRecord(value) &&
-    isNonNegativeInt(value.id) &&
-    typeof value.kind === "string" &&
-    STRUCTURE_DEFS_BY_KIND[value.kind as StructureKind] !== undefined &&
-    isNonNegativeInt(value.x) &&
-    isNonNegativeInt(value.y) &&
-    isNonNegativeInt(value.rotation) &&
-    isInventory(value.input) &&
-    isInventory(value.output) &&
-    isNonNegativeInt(value.fuel) &&
-    isNumber(value.progress) &&
-    (value.recipe === null ||
-      (typeof value.recipe === "string" && RECIPES_BY_ID[value.recipe as RecipeId] !== undefined))
+  if (
+    !isRecord(value) ||
+    !isNonNegativeInt(value.id) ||
+    typeof value.kind !== "string" ||
+    STRUCTURE_DEFS_BY_KIND[value.kind as StructureKind] === undefined ||
+    !isNonNegativeInt(value.x) ||
+    !isNonNegativeInt(value.y) ||
+    !isNonNegativeInt(value.rotation) ||
+    !isInventory(value.input) ||
+    !isInventory(value.output) ||
+    !isNonNegativeInt(value.fuel) ||
+    !isNumber(value.progress) ||
+    !(
+      value.recipe === null ||
+      (typeof value.recipe === "string" &&
+        RECIPES_BY_ID[value.recipe as RecipeId] !== undefined)
+    )
+  ) {
+    return false;
+  }
+  const kind = value.kind as StructureKind;
+  if (!isStructureTiles(value.tiles, kind)) {
+    return false;
+  }
+  return value.tiles.some(
+    (tile) => tile.x === value.x && tile.y === value.y
   );
+}
+
+/** Reads a structure footprint: seven tiles for the hub, one otherwise. */
+function isStructureTiles(
+  value: unknown,
+  kind: StructureKind
+): value is Array<{ x: number; y: number }> {
+  if (
+    !Array.isArray(value) ||
+    value.length !== (kind === "hub" ? 7 : 1)
+  ) {
+    return false;
+  }
+  const seen = new Set<string>();
+  for (const tile of value) {
+    if (
+      !isRecord(tile) ||
+      !isNonNegativeInt(tile.x) ||
+      !isNonNegativeInt(tile.y)
+    ) {
+      return false;
+    }
+    const key = `${tile.x},${tile.y}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+  }
+  return true;
 }
 
 /** Validates one robot entry, including its compact action extra. */
