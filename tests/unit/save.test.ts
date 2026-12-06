@@ -53,7 +53,6 @@ describe("save and load", () => {
     if (hub !== undefined) {
       queueOrder(world, { kind: "collect", ids, x: hub.x, y: hub.y });
     }
-    queueOrder(world, { kind: "craft", ids, recipe: "circuit" });
     const buildTile = world.terrain.nearestFree(
       (hub?.x ?? 64) + 5,
       hub?.y ?? 64,

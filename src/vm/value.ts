@@ -222,7 +222,8 @@ export type IntentOp =
       x: number;
       y: number;
       recipe: string | null;
-    };
+    }
+  | { kind: "craft"; recipe: string };
 
 /** A player-created Map with deterministic insertion order. */
 export class ScriptMap {

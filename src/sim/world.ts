@@ -33,6 +33,7 @@ import {
 import { PathCache, type Path } from "./path";
 import {
   ACTION_BUILD,
+  ACTION_CRAFT,
   ACTION_MINE,
   ACTION_NONE,
   ACTION_PUT,
@@ -44,6 +45,7 @@ import {
   PHASE_WORK,
   REASON_EMPTY,
   REASON_FULL,
+  REASON_HANDS_BUSY,
   REASON_INVALID_TILE,
   REASON_MISSING_ITEMS,
   REASON_NONE,
@@ -125,7 +127,6 @@ export type Order =
       recipe?: RecipeId;
     }
   | { kind: "deconstruct"; ids: readonly number[]; x: number; y: number }
-  | { kind: "craft"; ids: readonly number[]; recipe: RecipeId }
   | {
       kind: "collect";
       ids: readonly number[];
@@ -341,7 +342,6 @@ export function applyOrders(world: World): void {
     if (
       order.kind === "place" ||
       order.kind === "deconstruct" ||
-      order.kind === "craft" ||
       order.kind === "collect" ||
       order.kind === "deposit"
     ) {
@@ -458,7 +458,6 @@ function applyPlayerOrder(
         recipe?: RecipeId;
       }
     | { kind: "deconstruct"; ids: readonly number[]; x: number; y: number }
-    | { kind: "craft"; ids: readonly number[]; recipe: RecipeId }
     | {
         kind: "collect";
         ids: readonly number[];
@@ -487,8 +486,6 @@ function applyPlayerOrder(
     );
   } else if (order.kind === "deconstruct") {
     deconstructStructure(world, order.ids, order.x, order.y);
-  } else if (order.kind === "craft") {
-    craftItem(world, order.ids, order.recipe);
   } else if (order.kind === "collect") {
     collectAt(world, order.ids, order.x, order.y, order.item);
   } else {
@@ -529,7 +526,8 @@ function setAction(
       ? true
       : currentExtra?.structure === extra.structure &&
         currentExtra?.recipe === extra.recipe &&
-        currentExtra?.rotation === extra.rotation);
+        currentExtra?.rotation === extra.rotation) &&
+    (action !== ACTION_CRAFT ? true : currentExtra?.recipe === extra.recipe);
   const phase = robots.actionPhase[id];
   if (
     sameTarget &&
@@ -557,6 +555,21 @@ function setAction(
   world.actionExtra.set(id, extra);
 
   if (action === ACTION_WAIT) {
+    startWork(world, id);
+    return;
+  }
+  if (action === ACTION_CRAFT) {
+    const recipe =
+      extra.recipe === undefined ? undefined : RECIPES_BY_ID[extra.recipe];
+    if (recipe === undefined) {
+      failAction(world, id, REASON_INVALID_TILE);
+      return;
+    }
+    const problem = robotCraftProblem(world, id, recipe);
+    if (problem !== REASON_NONE) {
+      failAction(world, id, problem);
+      return;
+    }
     startWork(world, id);
     return;
   }
@@ -779,6 +792,13 @@ function applyScriptIntent(
         recipe: intent.recipe === null ? undefined : (intent.recipe as RecipeId),
       }
     );
+    return;
+  }
+  if (intent.kind === "craft") {
+    setAction(world, id, ACTION_CRAFT, -1, -1, 255, {
+      structure: undefined,
+      recipe: intent.recipe as RecipeId,
+    });
   }
 }
 
@@ -897,6 +917,31 @@ function runActionWork(world: World, id: number): void {
     if (robots.actionProgress[id] >= 1) {
       finishAction(world, id, false, REASON_NONE);
     }
+    return;
+  }
+
+  if (action === ACTION_CRAFT) {
+    const extra = world.actionExtra.get(id);
+    const recipe =
+      extra?.recipe === undefined ? undefined : RECIPES_BY_ID[extra.recipe];
+    if (recipe === undefined) {
+      failAction(world, id, REASON_INVALID_TILE);
+      return;
+    }
+    robots.actionProgress[id] += 1 / recipe.ticks;
+    if (robots.actionProgress[id] < 1) {
+      return;
+    }
+    const problem = robotCraftProblem(world, id, recipe);
+    if (problem !== REASON_NONE) {
+      failAction(world, id, problem);
+      return;
+    }
+    if (!commitRobotCraft(world, id, recipe)) {
+      failAction(world, id, REASON_MISSING_ITEMS);
+      return;
+    }
+    finishAction(world, id, false, REASON_NONE);
     return;
   }
 
@@ -1677,25 +1722,98 @@ function deconstructStructure(
   setNotice(world, `${structure.kind} deconstructed; stored contents lost`);
 }
 
-/** Hand-crafts one recipe using materials carried by selected robots. */
-function craftItem(world: World, ids: readonly number[], recipeId: RecipeId): void {
-  const recipe = RECIPES_BY_ID[recipeId];
-  if (recipe === undefined) {
-    setNotice(world, "Unknown recipe");
-    return;
+/** Storage containers whose nearest tile is within interaction range. */
+function craftContainers(world: World, id: number): Structure[] {
+  return world.structures
+    .filter(
+      (structure) =>
+        isStorageKind(structure.kind) &&
+        distanceToStructureSq(world, id, structure) <=
+          INTERACT_RADIUS * INTERACT_RADIUS
+    )
+    .sort((a, b) => a.id - b.id);
+}
+
+/** Returns the inputs a robot can reach: hands, inventory, and containers. */
+function craftAvailable(
+  world: World,
+  id: number,
+  containers: readonly Structure[],
+  item: ItemKind
+): number {
+  let total = world.robots.carried(id, item);
+  for (const container of containers) {
+    total += container.input[ITEM_INDEX[item]];
   }
-  const selected = selectionRobots(world, ids);
-  if (selected.length === 0) {
-    setNotice(world, "Select robots carrying the recipe inputs");
-    return;
+  return total;
+}
+
+/** Returns REASON_NONE when a robot can craft the recipe right now. */
+function robotCraftProblem(
+  world: World,
+  id: number,
+  recipe: (typeof RECIPES_BY_ID)[RecipeId]
+): number {
+  const robots = world.robots;
+  const held = robots.heldItem(id);
+  if (held !== null && (recipe.inputs[held] ?? 0) <= 0) {
+    return REASON_HANDS_BUSY;
   }
-  if (!canAffordSelection(world, selected, recipe.inputs)) {
-    setNotice(world, `Selected robots are missing materials for ${recipeId}`);
-    return;
+
+  const containers = craftContainers(world, id);
+  for (const item of ITEM_KINDS) {
+    const needed = recipe.inputs[item] ?? 0;
+    if (needed > 0 && craftAvailable(world, id, containers, item) < needed) {
+      return REASON_MISSING_ITEMS;
+    }
   }
-  paySelection(world, selected, recipe.inputs);
-  addToSelection(world, selected, recipe.output, recipe.outputCount);
-  setNotice(world, `Crafted ${recipe.output} x${recipe.outputCount}`);
+
+  let consumedFromRobot = 0;
+  for (const item of ITEM_KINDS) {
+    const needed = recipe.inputs[item] ?? 0;
+    if (needed > 0) {
+      consumedFromRobot += Math.min(robots.carried(id, item), needed);
+    }
+  }
+  const freeAfter =
+    robots.capacity(id) - (robots.cargoCount(id) - consumedFromRobot);
+  return recipe.outputCount > freeAfter ? REASON_FULL : REASON_NONE;
+}
+
+/** Consumes reachable inputs and places the product in the holding slot. */
+function commitRobotCraft(
+  world: World,
+  id: number,
+  recipe: (typeof RECIPES_BY_ID)[RecipeId]
+): boolean {
+  const robots = world.robots;
+  const containers = craftContainers(world, id);
+  for (const item of ITEM_KINDS) {
+    let needed = recipe.inputs[item] ?? 0;
+    if (needed <= 0) {
+      continue;
+    }
+    const index = ITEM_INDEX[item];
+    if (robots.holding[id] === index + 1) {
+      robots.holding[id] = 0;
+      needed -= 1;
+    }
+    if (needed > 0) {
+      needed -= robots.removeCargo(id, item, needed);
+    }
+    for (const container of containers) {
+      if (needed <= 0) {
+        break;
+      }
+      const taken = Math.min(container.input[index], needed);
+      container.input[index] -= taken;
+      needed -= taken;
+    }
+    if (needed > 0) {
+      return false;
+    }
+  }
+  return robots.addCargo(id, recipe.output, recipe.outputCount) === recipe.outputCount;
 }
 
 /** Collects structure output or chest contents into selected robots. */

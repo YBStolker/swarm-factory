@@ -81,7 +81,8 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - Structure input/output buffers, storage buildings, and a coal fuel slot.
 - Build mode with snapped ghost, validity check, rotation, and deconstruction
   that refunds the build cost but destroys stored contents.
-- Hand-crafting from selected robot cargo and a recipe browser.
+- Robot hand-crafting through `ctx.craft`, using hands, inventory, or storage
+  containers in range. The product lands in the holding slot.
 - Manual tools for mine/harvest, put, take, and deconstruct, plus direct
   structure deposit/collect.
 - Executor actions have target identity, progress/done/failed state, are
@@ -113,6 +114,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — Player crafting and the recipe browser were removed. Crafting is
+  performed by robots through `ctx.craft(recipe)` or by assemblers. A robot can
+  draw recipe inputs from its holding slot, its inventory, and any storage
+  container within interaction range. It must have empty hands or hold an input
+  of that recipe, and it finishes holding the product. Hand-crafting ignores
+  station and fuel requirements. The client no longer sends a craft order.
 - 2026-12-06 — Robots now have a one-item holding slot plus a separate
   inventory whose base capacity is zero. Inventory spaces come only from
   upgrade modules. Picking up a new item automatically stows the held item first

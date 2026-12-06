@@ -147,6 +147,13 @@ export function createContext(host: ScriptHost): ScriptObject {
       recipe,
     });
   }));
+  context.props.set("craft", new ScriptNative("craft", (interpreter, args) => {
+    const recipe = interpreter.string(args[0], "craft");
+    if (RECIPES_BY_ID[recipe as RecipeId] === undefined) {
+      interpreter.halt(`craft expects a recipe id such as "iron_plate"`);
+    }
+    return host.intent({ kind: "craft", recipe });
+  }));
   context.frozen = true;
   return context;
 }

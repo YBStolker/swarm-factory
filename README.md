@@ -93,10 +93,13 @@ capacity instead of processing state.
   the ground.
 - **Fuel.** Coal is 10 fuel units. Drills and furnaces consume 1 fuel per craft;
   assemblers do not burn fuel. Coal goes to the fuel slot automatically.
-- **Crafting.** The recipe browser hand-crafts from the selected robots'
-  combined holding slots and inventories and puts the output back into that
-  cargo. Placement, deconstruction, and direct deposit/collect all use the
-  selected robots.
+- **Crafting.** There is no player crafting. Robots hand-craft through
+  `ctx.craft(recipe)`, and assemblers automate their installed recipe. A robot
+  can use inputs from its holding slot, its inventory, or storage containers in
+  interaction range. Its hands must be empty or holding one of the recipe
+  inputs, and the product ends up in its holding slot. Multi-unit recipes put
+  the overflow into inventory if there is room. Hand-crafting ignores station
+  and fuel requirements; assemblers remain the automated option.
 - **Deconstruction.** Deconstructing a structure refunds its build cost into
   the selected robots but destroys every stored input, output, and fuel unit.
   If the selected robots cannot hold the refund, the structure stays intact.
@@ -230,8 +233,8 @@ sim worker                               main thread
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
                                           React HUD, editor, target, minimap
         ◀───────────────────────────────  orders: move/work/wander/mine/take/
-                                          put/build/place/deconstruct/craft/
-                                          collect/deposit/deploy/watch/rename
+                                          put/build/place/deconstruct/collect/
+                                          deposit/deploy/watch/rename
 
 lang worker
   real TypeScript parser + checker over virtual lib/api/script files
@@ -338,9 +341,9 @@ localization, and any post-launch content.
 - Robots render as batched, tinted sprites rather than per-frame `Graphics`
   circles. Rebuilding 200 circle meshes every frame cost most of the frame
   budget; sprites keep the 200-robot scene at 60 fps.
-- Hand-crafting deliberately ignores station requirements in M3. Structures
-  still have their real station recipes; M5 can tighten hand-crafting once
-  scripts make the loop playable.
+- Robot hand-crafting deliberately ignores station and fuel requirements.
+  Structures still use their real station recipes; assemblers trade automation
+  and fuel-free processing for a fixed installation.
 - The interpreter executes the TypeScript AST directly; type annotations are
   erased by the validator. The language worker uses the real TypeScript
   language service, but its output is advisory: deployment re-validates the

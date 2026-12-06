@@ -255,10 +255,11 @@
  *   put(id, item)       walk to a structure and insert items
  *   take(id, item)      walk to a structure and withdraw items
  *   build(kind, tile)   walk to a tile and construct from carried items
+ *   craft(recipe)       hand-craft from reachable inputs, holding the product
  *
  * Nothing takes a "nearest" or "best" shortcut. scan gives you the list;
  * choosing from it is the script's job. That is why there is no mineNearest,
- * no deliverTo, and no craft: those are the functions the player writes.
+ * no deliverTo, and no craftNearest: those are the functions the player writes.
  *
  * Structures run themselves. Drills mine the tiles they cover into their own
  * output buffer. Furnaces smelt whatever ore is in their input buffer. An
@@ -586,6 +587,16 @@ interface RobotContext {
    * require a recipe. Fails with a list of what is missing.
    */
   build(kind: BuildKind, tile: Tile, recipe?: RecipeId): Intent;
+
+  /**
+   * Hand-craft a recipe. The robot must reach every input through its holding
+   * slot, its inventory, or storage containers within interaction range. Its
+   * hands must be empty or holding one of the recipe inputs. The finished
+   * product ends up in the holding slot; multi-unit output overflows into free
+   * inventory space. Hand-crafting ignores station and fuel requirements;
+   * assemblers remain the automated option.
+   */
+  craft(recipe: RecipeId): Intent;
 }
 
 /**

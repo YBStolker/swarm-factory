@@ -192,8 +192,6 @@ function toOrder(message: ToWorker): Order | null {
       };
     case "deconstruct":
       return { kind: "deconstruct", ids: message.ids, x: message.x, y: message.y };
-    case "craft":
-      return { kind: "craft", ids: message.ids, recipe: message.recipe };
     case "collect":
       return {
         kind: "collect",

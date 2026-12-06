@@ -27,6 +27,7 @@ export const ACTION_PUT = 2;
 export const ACTION_TAKE = 3;
 export const ACTION_BUILD = 4;
 export const ACTION_WAIT = 5;
+export const ACTION_CRAFT = 6;
 
 export const PHASE_NONE = 0;
 export const PHASE_APPROACH = 1;
@@ -42,6 +43,7 @@ export const REASON_EMPTY = 4;
 export const REASON_MISSING_ITEMS = 5;
 export const REASON_INVALID_TILE = 6;
 export const REASON_UNREACHABLE = 7;
+export const REASON_HANDS_BUSY = 8;
 
 /**
  * Snapshot rows: x, y, kind, id, state, speed, pathIndex, pathLength, goalX,
@@ -115,7 +117,6 @@ export type ToWorker =
       recipe?: RecipeId;
     }
   | { type: "deconstruct"; ids: readonly number[]; x: number; y: number }
-  | { type: "craft"; ids: readonly number[]; recipe: RecipeId }
   | {
       type: "collect";
       ids: readonly number[];
@@ -237,6 +238,8 @@ export function actionLabel(action: number): string {
       return "build";
     case ACTION_WAIT:
       return "wait";
+    case ACTION_CRAFT:
+      return "craft";
     default:
       return "none";
   }
@@ -259,6 +262,8 @@ export function reasonLabel(reason: number): string {
       return "Invalid tile";
     case REASON_UNREACHABLE:
       return "Unreachable";
+    case REASON_HANDS_BUSY:
+      return "Hands busy";
     default:
       return "Failed";
   }

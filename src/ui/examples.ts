@@ -34,6 +34,17 @@ function deliver(ctx: RobotContext): Intent | null {
 }
 `.trim();
 
+/** Demonstrates hand-crafting from nearby storage. */
+const CRAFTER = `
+// Craft one iron plate from storage in range, then stop holding it.
+export function main(ctx: RobotContext): Intent | null {
+  if (ctx.carrying("iron_plate") > 0) {
+    return null;
+  }
+  return ctx.craft("iron_plate");
+}
+`.trim();
+
 /** A tiny observability program for new players. */
 const WATCHER = `
 // Logs once per second without doing any work.
@@ -51,5 +62,6 @@ export function main(ctx: RobotContext): Intent | null {
 /** Programs offered in the editor's library. */
 export const EXAMPLES: ReadonlyArray<{ name: string; source: string }> = [
   { name: "miner", source: DEFAULT_SCRIPT },
+  { name: "crafter", source: CRAFTER },
   { name: "watcher", source: WATCHER },
 ];

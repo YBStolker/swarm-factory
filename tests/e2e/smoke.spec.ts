@@ -19,12 +19,6 @@ async function selectStartingRobots(page: Page): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-/** Reads one item count from the inspector's selected-cargo summary. */
-function cargoCount(text: string, item: string): number {
-  const match = new RegExp(`${item} ×(\\d+)`).exec(text);
-  return match === null ? 0 : Number(match[1]);
-}
-
 /** Middle-drags the map sideways from a point clear of the HUD and inspector. */
 async function panMap(page: Page, distance = 300): Promise<void> {
   const box = await page.locator("canvas").first().boundingBox();
@@ -37,20 +31,6 @@ async function panMap(page: Page, distance = 300): Promise<void> {
   await page.mouse.down({ button: "middle" });
   await page.mouse.move(startX - distance, y, { steps: 10 });
   await page.mouse.up({ button: "middle" });
-}
-
-/** Selects the starting robots and collects the hub's starting kit. */
-async function claimStartingKit(page: Page): Promise<void> {
-  await selectStartingRobots(page);
-  const box = await page.locator("canvas").first().boundingBox();
-  if (box === null) {
-    throw new Error("canvas has no bounding box");
-  }
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.getByTestId("target")).toContainText("hub");
-  await expect(page.getByTestId("target")).toContainText("600");
-  await page.getByRole("button", { name: "Collect storage" }).click();
-  await expect(page.getByTestId("notice")).toContainText("Collected storage");
 }
 
 test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
@@ -99,19 +79,25 @@ test("4x advances four times as fast", async ({ page }) => {
   expect(after - before).toBeGreaterThan(40);
 });
 
-test("hand-crafts from selected robot cargo", async ({ page }) => {
+test("robots craft from storage in range and hold the product", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await claimStartingKit(page);
-  const cargo = page.getByTestId("selection-cargo");
-  const before = cargoCount(await cargo.innerText(), "iron_plate");
-  await page.getByTestId("craft-iron_plate").click();
+  await selectStartingRobots(page);
 
-  await expect
-    .poll(async () => cargoCount(await cargo.innerText(), "iron_plate"), {
-      timeout: 5_000,
-    })
-    .toBe(before + 1);
+  await page.getByRole("button", { name: "example: crafter" }).click();
+  await page.getByTestId("script-deploy").click();
+  await expect(page.getByTestId("deploy-result")).toContainText(
+    /deployed crafter to \d+ robot/
+  );
+
+  await page.mouse.click(665, 129);
+  await expect(page.getByTestId("robot-holding")).toHaveText("iron_plate", {
+    timeout: 10_000,
+  });
+  await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
 
 test("keeps the editor docked, type-checks, and deploys a program", async ({

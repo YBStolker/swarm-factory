@@ -16,7 +16,12 @@ import {
   step,
   type World,
 } from "../../src/sim/world";
-import { PHASE_FAILED, PHASE_WORK, REASON_OUT_OF_RANGE } from "../../src/sim/protocol";
+import {
+  PHASE_FAILED,
+  PHASE_WORK,
+  REASON_HANDS_BUSY,
+  REASON_OUT_OF_RANGE,
+} from "../../src/sim/protocol";
 
 /** All robot ids, used to fund player commands from cargo. */
 function allIds(world: World): number[] {
@@ -197,13 +202,77 @@ describe("economy", () => {
     expect(outputCount(world, tile.x, tile.y, "iron_gear")).toBe(1);
   });
 
-  it("hand-crafts from selected robot cargo", () => {
+  it("robot crafts from storage in range and ends up holding the product", () => {
     const world = createWorld(14, 4);
-    claimStartingKit(world);
-    const before = totalCargo(world, "circuit");
-    queueOrder(world, { kind: "craft", ids: allIds(world), recipe: "circuit" });
-    applyOrders(world);
-    expect(totalCargo(world, "circuit")).toBe(before + 1);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    expect(hub).toBeDefined();
+    if (hub === undefined) {
+      return;
+    }
+    world.robots.clearAllCargo();
+    const oreBefore = hub.input[ITEM_INDEX.iron_ore];
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        if (ctx.carrying("iron_plate") > 0) { return null; }
+        return ctx.craft("iron_plate");
+      }`,
+      "crafter",
+      world.seed
+    );
+    run(world, 120);
+
+    expect(world.robots.heldItem(0)).toBe("iron_plate");
+    expect(hub.input[ITEM_INDEX.iron_ore]).toBe(oreBefore - 1);
+  });
+
+  it("robot can craft while holding one of the recipe inputs", () => {
+    const world = createWorld(27, 4);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    expect(hub).toBeDefined();
+    if (hub === undefined) {
+      return;
+    }
+    world.robots.clearAllCargo();
+    hub.input[ITEM_INDEX.iron_ore] = 0;
+    world.robots.addCargo(0, "iron_ore", 1);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.craft("iron_plate");
+      }`,
+      "held-crafter",
+      world.seed
+    );
+    run(world, 120);
+
+    expect(world.robots.carried(0, "iron_ore")).toBe(0);
+    expect(world.robots.heldItem(0)).toBe("iron_plate");
+  });
+
+  it("robot cannot craft while holding an unrelated item", () => {
+    const world = createWorld(28, 4);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    expect(hub).toBeDefined();
+    if (hub === undefined) {
+      return;
+    }
+    world.robots.clearAllCargo();
+    world.robots.addCargo(0, "coal", 1);
+    const oreBefore = hub.input[ITEM_INDEX.iron_ore];
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.craft("iron_plate");
+      }`,
+      "blocked-crafter",
+      world.seed
+    );
+    run(world, 10);
+
+    expect(world.robots.heldItem(0)).toBe("coal");
+    expect(hub.input[ITEM_INDEX.iron_ore]).toBe(oreBefore);
+    expect(world.robots.actionReason[0]).toBe(REASON_HANDS_BUSY);
   });
 
   it("refunds the build cost but destroys stored contents", () => {

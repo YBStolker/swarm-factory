@@ -29,8 +29,9 @@ Companion files in this folder:
 | Renderer | PixiJS 8. ExcaliburJS 1.0 was evaluated and rejected on scalability; see §12. |
 
 The API answers **how** to act on a target. The script answers **which** target,
-**when**, and **why**. No `mineNearest`, no `deliverTo`, no `craft`: those are
-the first helpers the player writes, and shipping them would remove the lesson.
+**when**, and **why**. No `mineNearest`, no `deliverTo`, and no `craftNearest`:
+those are the first helpers the player writes, and shipping them would remove
+the lesson. `craft(recipe)` itself is a primitive command.
 
 Deliberate simplifications for MVP: no electricity, no fluids, no belts, no
 combat, no procedural generation, no tech tree UI, no multiplayer, no mods,

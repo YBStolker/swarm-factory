@@ -20,7 +20,6 @@ import {
   RECIPES_BY_ID,
   STRUCTURE_DEFS_BY_KIND,
   buildCost,
-  canAfford,
   itemCount,
   type BuildKind,
   type ItemKind,
@@ -545,7 +544,7 @@ export function App() {
 
               <p className="hint">
                 select with left click · middle-drag pan · right-click move · select
-                robots to fund building and crafting · R rotate ghost
+                robots to fund building · script robots to craft · R rotate ghost
               </p>
             </header>
 
@@ -555,35 +554,6 @@ export function App() {
               entities={stats.entities}
               scripted={world?.scripted ?? 0}
             />
-
-            <details className="panel recipes" open>
-              <summary>recipes</summary>
-              <div className="recipe-list">
-                {RECIPES.map((recipe) => {
-                  const affordable = canAfford(selectedInventory, recipe.inputs);
-                  return (
-                    <div key={recipe.id} className="recipe-row">
-                      <div>
-                        <b>
-                          {recipe.output} ×{recipe.outputCount}
-                        </b>
-                        <small>
-                          {formatCost(recipe.inputs)} · {recipe.station}
-                        </small>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid={`craft-${recipe.id}`}
-                        disabled={!affordable || selection.length === 0}
-                        onClick={() => clientRef.current?.craft(recipe.id)}
-                      >
-                        craft
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
           </div>
 
           <aside className="inspector" data-testid="inspector">
@@ -897,6 +867,8 @@ function actionFailureHelp(reason: number): string {
       return "Invalid tile. Rocks, structures, and robots block placement.";
     case 7:
       return "Unreachable. Pick a target with a walkable approach tile.";
+    case 8:
+      return "Hands busy. Free or stow the held item; it must be a recipe input to craft.";
     default:
       return "The last action failed. Check the target and try again.";
   }

@@ -47,7 +47,6 @@ export interface Client {
   rotateBuild(): number;
   setColorblind(enabled: boolean): void;
   order(tool: "mine" | "take" | "put", x: number, y: number): void;
-  craft(recipe: RecipeId): void;
   collect(x: number, y: number, item?: ItemKind): void;
   deconstruct(x: number, y: number): void;
   deposit(x: number, y: number, item: ItemKind, count: number): void;
@@ -278,10 +277,6 @@ export async function createClient(
             : { type: tool, ids, x, y }
         );
       }
-    },
-    /** Hand-crafts one recipe from the current selection's cargo. */
-    craft(recipe: RecipeId): void {
-      worker.postMessage({ type: "craft", ids: scene.selection.slice(), recipe });
     },
     /** Collects structure output or one storage item into the current selection. */
     collect(x: number, y: number, item?: ItemKind): void {
