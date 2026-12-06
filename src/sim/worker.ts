@@ -1,5 +1,12 @@
 import { ITEM_COUNT } from "../content";
-import type { FromWorker, ResourceState, Speed, ToWorker } from "./protocol";
+import type {
+  DeployMessage,
+  FromWorker,
+  ResourceState,
+  ScriptsMessage,
+  Speed,
+  ToWorker,
+} from "./protocol";
 import {
   R_ACTION,
   R_ACTION_ITEM,
@@ -23,12 +30,14 @@ import {
   R_X,
   R_Y,
   ROBOT_STRIDE,
+  STATE_IDLE,
 } from "./protocol";
 import { hashWorld } from "./hash";
 import { advance } from "./loop";
 import {
   applyOrders,
   createWorld,
+  evaluateScriptsNow,
   queueOrder,
   step,
   type Order,
@@ -47,6 +56,7 @@ let accumulator = 0;
 let lastNow = 0;
 let lastPostedTick = -1;
 let running = false;
+let watched: number[] = [];
 
 scope.onmessage = (event: MessageEvent<ToWorker>): void => {
   const message = event.data;
@@ -67,6 +77,24 @@ scope.onmessage = (event: MessageEvent<ToWorker>): void => {
     speed = message.speed;
     postSnapshot();
     postState();
+    postScripts();
+    return;
+  }
+
+  if (message.type === "deploy") {
+    deployProgram(message);
+    return;
+  }
+
+  if (message.type === "watch") {
+    watched = message.ids.filter((id) => Number.isInteger(id) && id >= 0);
+    postScripts();
+    return;
+  }
+
+  if (message.type === "rename") {
+    world.script.setName(message.id, message.name);
+    postScripts();
     return;
   }
 
@@ -77,6 +105,7 @@ scope.onmessage = (event: MessageEvent<ToWorker>): void => {
   }
 };
 
+/** Converts one UI message into a world order. */
 function toOrder(message: ToWorker): Order | null {
   switch (message.type) {
     case "move":
@@ -155,8 +184,64 @@ function toOrder(message: ToWorker): Order | null {
       };
     case "hello":
     case "speed":
+    case "deploy":
+    case "watch":
+    case "rename":
       return null;
   }
+}
+
+/** Compiles a program, assigns it to robots, and reports the outcome. */
+function deployProgram(message: ToWorker & { type: "deploy" }): void {
+  const ids = message.ids.filter(
+    (id) => Number.isInteger(id) && id >= 0 && id < world.robots.count
+  );
+  const result = world.script.deploy(
+    ids,
+    message.source,
+    message.name,
+    world.seed
+  );
+
+  if (result.ok) {
+    for (const id of result.applied) {
+      world.robots.clearPath(id);
+      world.robots.clearAction(id);
+      world.robots.pinned[id] = 0;
+      world.robots.working[id] = 0;
+      world.robots.wander[id] = 0;
+      world.robots.state[id] = STATE_IDLE;
+      world.scriptAction.delete(id);
+    }
+    if (speed === 0) {
+      evaluateScriptsNow(world);
+    }
+  }
+
+  const reply: DeployMessage = {
+    type: "deployResult",
+    ok: result.ok,
+    errors: result.errors,
+    applied: result.applied,
+    programId: result.programId,
+    name: result.name,
+  };
+  scope.postMessage(reply);
+  postSnapshot();
+  postState();
+  postScripts();
+}
+
+/** Posts the status of every watched robot's script. */
+function postScripts(): void {
+  if (watched.length === 0) {
+    return;
+  }
+  const message: ScriptsMessage = {
+    type: "scripts",
+    robots: world.script.states(watched),
+  };
+  scope.postMessage(message);
 }
 
 /**
@@ -171,6 +256,7 @@ function applyWhilePaused(): void {
   }
 }
 
+/** Advances the fixed-step accumulator and posts fresh state. */
 function tickLoop(): void {
   const now = performance.now();
   const elapsed = lastNow === 0 ? 0 : Math.min(250, now - lastNow);
@@ -187,9 +273,11 @@ function tickLoop(): void {
     lastPostedTick = world.tick;
     postSnapshot();
     postState();
+    postScripts();
   }
 }
 
+/** Transfers terrain chunk buffers to the renderer once. */
 function postTerrain(): void {
   const chunks = world.terrain.chunkData().map((chunk) => ({
     cx: chunk.cx,
@@ -210,6 +298,7 @@ function postTerrain(): void {
   );
 }
 
+/** Packs every robot into a transferable columnar snapshot. */
 function postSnapshot(): void {
   const robots = world.robots;
   const count = robots.count;
@@ -260,6 +349,7 @@ function postSnapshot(): void {
   );
 }
 
+/** Posts the economy and script-status slice of the world. */
 function postState(): void {
   const resources: ResourceState[] = [];
 

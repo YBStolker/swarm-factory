@@ -71,8 +71,12 @@ export const STRUCTURE_DEFS_BY_KIND: Readonly<
 export const COAL_FUEL = 10;
 export const ROBOT_CAPACITY = 50;
 export const INTERACT_RADIUS = 1.5;
+export const SCAN_RADIUS = 16;
 export const MINE_TICKS = 10;
 export const TRANSFER_TICKS = 10;
+/** Cost to spawn one new robot from carried parts. */
+export const ROBOT_COST: Readonly<Partial<Record<ItemKind, number>>> =
+  Object.freeze({ iron_plate: 10, iron_gear: 5, circuit: 2, copper_wire: 2 });
 
 export const RESOURCE_KINDS = [
   "iron_vein",
@@ -92,10 +96,12 @@ export const STARTING_INVENTORY = inventoryFrom(
   startingInventoryData.inventory as Partial<Record<ItemKind, number>>
 );
 
+/** Creates a zero-filled inventory indexed by ITEM_INDEX. */
 export function emptyInventory(): number[] {
   return new Array<number>(ITEM_COUNT).fill(0);
 }
 
+/** Builds a columnar inventory from a partial item record. */
 export function inventoryFrom(
   record: Partial<Record<ItemKind, number>>
 ): number[] {
@@ -106,6 +112,7 @@ export function inventoryFrom(
   return inventory;
 }
 
+/** Converts a columnar inventory into a complete item record. */
 export function inventoryToRecord(
   inventory: readonly number[]
 ): Record<ItemKind, number> {
@@ -116,6 +123,7 @@ export function inventoryToRecord(
   return record;
 }
 
+/** Adds a non-negative count of one item. */
 export function addItem(
   inventory: number[],
   item: ItemKind,
@@ -124,6 +132,7 @@ export function addItem(
   inventory[ITEM_INDEX[item]] += Math.max(0, count);
 }
 
+/** Removes a count without going below zero. */
 export function removeItem(
   inventory: number[],
   item: ItemKind,
@@ -135,10 +144,12 @@ export function removeItem(
   );
 }
 
+/** Reads one item count from a columnar inventory. */
 export function itemCount(inventory: readonly number[], item: ItemKind): number {
   return inventory[ITEM_INDEX[item]] ?? 0;
 }
 
+/** Counts all items in either an array or a record. */
 export function inventoryCount(
   inventory: readonly number[] | Readonly<Record<string, number>>
 ): number {
@@ -151,6 +162,7 @@ export function inventoryCount(
   );
 }
 
+/** Checks an item cost without mutating the inventory. */
 export function canAfford(
   inventory: readonly number[],
   cost: Readonly<Partial<Record<ItemKind, number>>>
@@ -163,6 +175,7 @@ export function canAfford(
   return true;
 }
 
+/** Pays a cost atomically when the inventory can afford it. */
 export function payCost(
   inventory: number[],
   cost: Readonly<Partial<Record<ItemKind, number>>>
@@ -176,6 +189,7 @@ export function payCost(
   return true;
 }
 
+/** Adds a cost bundle back to an inventory. */
 export function grantCost(
   inventory: number[],
   cost: Readonly<Partial<Record<ItemKind, number>>>
@@ -185,12 +199,14 @@ export function grantCost(
   }
 }
 
+/** Validates every shipped content file at module load. */
 export function validateContent(): void {
   validateItems();
   validateRecipes();
   validateStructures();
 }
 
+/** Rejects empty or duplicate item definitions. */
 function validateItems(): void {
   if (ITEM_KINDS.length === 0) {
     throw new Error("content: no items defined");
@@ -204,6 +220,7 @@ function validateItems(): void {
   }
 }
 
+/** Checks recipe ids, outputs, timings, stations, and inputs. */
 function validateRecipes(): void {
   const seen = new Set<string>();
   for (const recipe of RECIPES) {
@@ -240,6 +257,7 @@ function validateRecipes(): void {
   }
 }
 
+/** Checks structure ids, timing, capacities, and costs. */
 function validateStructures(): void {
   const seen = new Set<string>();
   for (const structure of STRUCTURE_DEFS) {

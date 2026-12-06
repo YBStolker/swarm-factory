@@ -20,7 +20,6 @@ import {
   removeItem,
   type ItemKind,
   type RecipeId,
-  type ResourceKind,
   type StructureKind,
 } from "../content";
 import {
@@ -37,6 +36,7 @@ import {
   ACTION_NONE,
   ACTION_PUT,
   ACTION_TAKE,
+  ACTION_WAIT,
   PHASE_APPROACH,
   PHASE_DONE,
   PHASE_FAILED,
@@ -55,14 +55,15 @@ import {
   TICK_MS,
 } from "./protocol";
 import { mulberry32 } from "./rng";
+import { ScriptRuntime } from "./scripting";
 import {
-  COAL,
-  COPPER,
-  IRON,
   ROCK,
   generateTerrain,
+  resourceKindAt,
   type Terrain,
 } from "./terrain";
+
+export { resourceKindAt } from "./terrain";
 
 export const ROBOT_COUNT = 200;
 export const PATH_BUDGET = 8;
@@ -171,10 +172,13 @@ export interface World {
   nextStructureId: number;
   pathVersion: number;
   actionExtra: Map<number, ActionExtra>;
+  script: ScriptRuntime;
+  scriptAction: Set<number>;
   notice: string;
   noticeTick: number;
 }
 
+/** Creates the seeded world, terrain, robots, and starting economy. */
 export function createWorld(seed: number, robotCount = ROBOT_COUNT): World {
   const terrain = generateTerrain(seed);
   const robots = new Robots();
@@ -218,11 +222,14 @@ export function createWorld(seed: number, robotCount = ROBOT_COUNT): World {
     nextStructureId: 1,
     pathVersion: 0,
     actionExtra: new Map(),
+    script: new ScriptRuntime(),
+    scriptAction: new Set(),
     notice: "",
     noticeTick: -1,
   };
 }
 
+/** Queues one player or robot order for the next tick. */
 export function queueOrder(world: World, order: Order): void {
   world.orders.push(order);
 }
@@ -236,6 +243,7 @@ export function step(world: World): void {
   world.time = world.tick * TICK_MS;
 
   applyOrders(world);
+  runScripts(world);
   updateActions(world);
   processPathRequests(world);
 
@@ -247,6 +255,7 @@ export function step(world: World): void {
   updateStructures(world);
 }
 
+/** Applies queued orders and player economy commands. */
 export function applyOrders(world: World): void {
   if (world.orders.length === 0) {
     return;
@@ -272,6 +281,7 @@ export function applyOrders(world: World): void {
       if (!isRobot(robots, id)) {
         continue;
       }
+      world.scriptAction.delete(id);
 
       if (order.kind === "move") {
         robots.version[id] += 1;
@@ -358,6 +368,7 @@ export function applyOrders(world: World): void {
   }
 }
 
+/** Applies one non-robot player command. */
 function applyPlayerOrder(
   world: World,
   order:
@@ -400,6 +411,7 @@ function applyPlayerOrder(
   }
 }
 
+/** Starts or preserves one robot executor action. */
 function setAction(
   world: World,
   id: number,
@@ -408,7 +420,8 @@ function setAction(
   targetY: number,
   itemIndex: number,
   extra: ActionExtra,
-  allowApproach = true
+  allowApproach = true,
+  count = 0
 ): void {
   const robots = world.robots;
   const currentExtra = world.actionExtra.get(id);
@@ -419,6 +432,7 @@ function setAction(
     (action !== ACTION_PUT && action !== ACTION_TAKE
       ? true
       : robots.actionItem[id] === itemIndex) &&
+    (action !== ACTION_WAIT ? true : robots.actionCount[id] === count) &&
     (action !== ACTION_BUILD
       ? true
       : currentExtra?.structure === extra.structure &&
@@ -442,12 +456,18 @@ function setAction(
   robots.actionTargetY[id] = targetY;
   robots.actionReason[id] = REASON_NONE;
   robots.actionItem[id] = itemIndex;
+  robots.actionStartTick[id] = world.tick;
+  robots.actionCount[id] = count;
   robots.pinned[id] = 0;
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
   world.actionExtra.set(id, extra);
 
+  if (action === ACTION_WAIT) {
+    startWork(world, id);
+    return;
+  }
   if (action === ACTION_MINE) {
     if (resourceAmount(world, targetX, targetY) <= 0) {
       failAction(world, id, REASON_NO_TARGET);
@@ -488,6 +508,7 @@ function setAction(
   requestPath(world, id, approach.x, approach.y);
 }
 
+/** Switches an action into its in-range work phase. */
 function startWork(world: World, id: number): void {
   const robots = world.robots;
   robots.actionPhase[id] = PHASE_WORK;
@@ -497,6 +518,7 @@ function startWork(world: World, id: number): void {
   robots.clearPath(id);
 }
 
+/** Marks an action done or failed and releases the robot. */
 function finishAction(world: World, id: number, failed: boolean, reason: number): void {
   const robots = world.robots;
   robots.actionPhase[id] = failed ? PHASE_FAILED : PHASE_DONE;
@@ -506,10 +528,12 @@ function finishAction(world: World, id: number, failed: boolean, reason: number)
   robots.state[id] = STATE_IDLE;
 }
 
+/** Finishes an action with a failure reason. */
 function failAction(world: World, id: number, reason: number): void {
   finishAction(world, id, true, reason);
 }
 
+/** Fails an action without creating a target. */
 function setActionFailure(world: World, id: number, reason: number): void {
   const robots = world.robots;
   robots.clearPath(id);
@@ -520,6 +544,173 @@ function setActionFailure(world: World, id: number, reason: number): void {
   robots.state[id] = STATE_IDLE;
 }
 
+/** Evaluates scripts immediately, used for editor feedback while paused. */
+export function evaluateScriptsNow(world: World): void {
+  runScripts(world);
+}
+
+/** Evaluates player scripts and applies their intents in robot-id order. */
+function runScripts(world: World): void {
+  const intents = world.script.evaluate(world);
+  const acted = new Set<number>();
+  for (const entry of intents) {
+    if (!isRobot(world.robots, entry.id)) {
+      continue;
+    }
+    acted.add(entry.id);
+    world.scriptAction.add(entry.id);
+    applyScriptIntent(world, entry.id, entry.intent.op);
+  }
+
+  for (let id = 0; id < world.robots.count; id += 1) {
+    if (acted.has(id) || !world.scriptAction.has(id)) {
+      continue;
+    }
+    if (!world.script.hasProgram(id)) {
+      world.scriptAction.delete(id);
+      continue;
+    }
+    clearScriptAction(world, id);
+  }
+}
+
+/** Converts one validated script intent into the executor's action state. */
+function applyScriptIntent(
+  world: World,
+  id: number,
+  intent: import("../vm/value").IntentOp
+): void {
+  if (intent.kind === "wait") {
+    setAction(
+      world,
+      id,
+      ACTION_WAIT,
+      -1,
+      -1,
+      255,
+      {},
+      false,
+      Math.max(1, Math.ceil(intent.ms / TICK_MS))
+    );
+    return;
+  }
+  if (intent.kind === "move") {
+    setScriptMove(world, id, intent.x, intent.y);
+    return;
+  }
+  if (intent.kind === "mine") {
+    setAction(
+      world,
+      id,
+      ACTION_MINE,
+      intent.x,
+      intent.y,
+      255,
+      { structure: undefined },
+      false
+    );
+    return;
+  }
+  if (intent.kind === "put" || intent.kind === "take") {
+    const itemIndex =
+      intent.item === null
+        ? 255
+        : ITEM_INDEX[intent.item as ItemKind] ?? 255;
+    setAction(
+      world,
+      id,
+      intent.kind === "put" ? ACTION_PUT : ACTION_TAKE,
+      intent.x,
+      intent.y,
+      itemIndex,
+      { structure: undefined },
+      true,
+      intent.count ?? 0
+    );
+    return;
+  }
+  if (intent.kind === "build") {
+    if (
+      intent.structure !== "robot" &&
+      STRUCTURE_DEFS_BY_KIND[intent.structure as StructureKind] === undefined
+    ) {
+      setActionFailure(world, id, REASON_INVALID_TILE);
+      return;
+    }
+    if (intent.structure === "robot") {
+      setActionFailure(world, id, REASON_INVALID_TILE);
+      return;
+    }
+    setAction(
+      world,
+      id,
+      ACTION_BUILD,
+      intent.x,
+      intent.y,
+      255,
+      {
+        structure: intent.structure as StructureKind,
+        rotation: 0,
+        recipe: intent.recipe === null ? undefined : (intent.recipe as RecipeId),
+      }
+    );
+  }
+}
+
+/** Moves a scripted robot toward a tile without restarting an active path. */
+function setScriptMove(world: World, id: number, x: number, y: number): void {
+  const robots = world.robots;
+  const goal = nearestFreeTile(world, x, y);
+  const actionActive =
+    robots.action[id] !== ACTION_NONE &&
+    robots.actionPhase[id] !== PHASE_DONE &&
+    robots.actionPhase[id] !== PHASE_FAILED;
+  if (actionActive) {
+    robots.clearAction(id);
+  }
+  const atGoal =
+    robots.goalX[id] === goal.x &&
+    robots.goalY[id] === goal.y &&
+    robots.pathIndex[id] >= robots.pathLength[id];
+  if (atGoal && robots.action[id] === ACTION_NONE) {
+    robots.state[id] = STATE_IDLE;
+    return;
+  }
+  if (
+    robots.goalX[id] === goal.x &&
+    robots.goalY[id] === goal.y &&
+    (robots.pathIndex[id] < robots.pathLength[id] || robots.pending[id] === 1)
+  ) {
+    robots.state[id] = STATE_MOVING;
+    return;
+  }
+
+  robots.version[id] += 1;
+  robots.clearPath(id);
+  robots.clearAction(id);
+  robots.pinned[id] = 0;
+  robots.working[id] = 0;
+  robots.wander[id] = 0;
+  robots.waitTicks[id] = 0;
+  robots.goalX[id] = goal.x;
+  robots.goalY[id] = goal.y;
+  robots.state[id] = STATE_MOVING;
+  requestPath(world, id, goal.x, goal.y);
+}
+
+/** Stops a scripted robot after its script returns null. */
+function clearScriptAction(world: World, id: number): void {
+  world.scriptAction.delete(id);
+  const robots = world.robots;
+  robots.clearPath(id);
+  robots.clearAction(id);
+  robots.pinned[id] = 0;
+  robots.working[id] = 0;
+  robots.wander[id] = 0;
+  robots.state[id] = STATE_IDLE;
+}
+
+/** Advances approach and work phases for every robot. */
 function updateActions(world: World): void {
   const robots = world.robots;
 
@@ -568,11 +759,21 @@ function updateActions(world: World): void {
   }
 }
 
+/** Runs one tick of mining, transfer, building, or waiting. */
 function runActionWork(world: World, id: number): void {
   const robots = world.robots;
   const action = robots.action[id];
   const targetX = robots.actionTargetX[id];
   const targetY = robots.actionTargetY[id];
+
+  if (action === ACTION_WAIT) {
+    const ticks = Math.max(1, robots.actionCount[id]);
+    robots.actionProgress[id] += 1 / ticks;
+    if (robots.actionProgress[id] >= 1) {
+      finishAction(world, id, false, REASON_NONE);
+    }
+    return;
+  }
 
   if (action === ACTION_MINE) {
     const amount = resourceAmount(world, targetX, targetY);
@@ -652,11 +853,18 @@ function runActionWork(world: World, id: number): void {
     const itemFilter = robots.actionItem[id];
     let accepted = 0;
     let offered = 0;
+    let remaining =
+      robots.actionCount[id] > 0
+        ? robots.actionCount[id]
+        : Number.MAX_SAFE_INTEGER;
     for (let index = 0; index < ITEM_COUNT; index += 1) {
       if (itemFilter !== 255 && index !== itemFilter) {
         continue;
       }
-      const count = robots.cargo[id * ITEM_COUNT + index];
+      const count = Math.min(
+        robots.cargo[id * ITEM_COUNT + index],
+        remaining
+      );
       if (count <= 0) {
         continue;
       }
@@ -665,6 +873,10 @@ function runActionWork(world: World, id: number): void {
       const moved = depositToStructure(structure, item, count);
       robots.removeCargo(id, item, moved);
       accepted += moved;
+      remaining -= moved;
+      if (remaining <= 0) {
+        break;
+      }
     }
     if (offered === 0) {
       failAction(world, id, REASON_EMPTY);
@@ -683,11 +895,15 @@ function runActionWork(world: World, id: number): void {
     }
     const itemFilter = robots.actionItem[id];
     let moved = 0;
+    let remaining =
+      robots.actionCount[id] > 0
+        ? robots.actionCount[id]
+        : Number.MAX_SAFE_INTEGER;
     for (let index = 0; index < ITEM_COUNT; index += 1) {
       if (itemFilter !== 255 && index !== itemFilter) {
         continue;
       }
-      if (robots.cargoSpace(id) <= 0) {
+      if (robots.cargoSpace(id) <= 0 || remaining <= 0) {
         break;
       }
       const item = ITEM_KINDS[index];
@@ -695,10 +911,11 @@ function runActionWork(world: World, id: number): void {
       if (available <= 0) {
         continue;
       }
-      const amount = Math.min(available, robots.cargoSpace(id));
+      const amount = Math.min(available, robots.cargoSpace(id), remaining);
       const taken = withdrawFromStructure(structure, item, amount);
       robots.addCargo(id, item, taken);
       moved += taken;
+      remaining -= taken;
     }
     if (moved === 0) {
       failAction(
@@ -712,6 +929,7 @@ function runActionWork(world: World, id: number): void {
   }
 }
 
+/** Marks a robot pending and queues one A* request. */
 function requestPath(world: World, id: number, goalX: number, goalY: number): void {
   world.robots.pending[id] = 1;
   world.requests.push({
@@ -722,6 +940,7 @@ function requestPath(world: World, id: number, goalX: number, goalY: number): vo
   });
 }
 
+/** Resolves queued path requests within the per-tick budget. */
 function processPathRequests(world: World): void {
   let budget = PATH_BUDGET;
   const requests = world.requests;
@@ -758,6 +977,7 @@ function processPathRequests(world: World): void {
   }
 }
 
+/** Integrates waypoint movement and separation for every robot. */
 function moveRobots(world: World): void {
   const robots = world.robots;
 
@@ -817,6 +1037,7 @@ function moveRobots(world: World): void {
   }
 }
 
+/** Computes capped repulsion from the tick-start spatial snapshot. */
 function separation(
   world: World,
   id: number,
@@ -865,6 +1086,7 @@ function separation(
   return [(pushX / pushLength) * cap, (pushY / pushLength) * cap];
 }
 
+/** Assigns wander goals to idle wanderers. */
 function updateIdleRobots(world: World): void {
   const robots = world.robots;
 
@@ -904,6 +1126,7 @@ function updateIdleRobots(world: World): void {
   }
 }
 
+/** Chooses a distant free tile for one wandering robot. */
 function wanderGoal(world: World, id: number): { x: number; y: number } {
   const robots = world.robots;
   let best = nearestFreeTile(
@@ -929,6 +1152,7 @@ function wanderGoal(world: World, id: number): { x: number; y: number } {
   return best;
 }
 
+/** Advances drills, furnaces, and assemblers. */
 function updateStructures(world: World): void {
   for (const structure of world.structures) {
     const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
@@ -1019,6 +1243,7 @@ function updateStructures(world: World): void {
   }
 }
 
+/** Pays for and places a structure from the build tool. */
 function placePlayerStructure(
   world: World,
   kind: StructureKind,
@@ -1043,6 +1268,7 @@ function placePlayerStructure(
   setNotice(world, `${kind} placed`);
 }
 
+/** Creates a structure, registers it, and invalidates paths. */
 function addStructure(
   world: World,
   kind: StructureKind,
@@ -1070,6 +1296,7 @@ function addStructure(
   return structure;
 }
 
+/** Removes a structure and drops its cost and contents. */
 function deconstructStructure(world: World, x: number, y: number): void {
   const structure = structureAt(world, x, y);
   if (structure === null) {
@@ -1099,6 +1326,7 @@ function deconstructStructure(world: World, x: number, y: number): void {
   setNotice(world, `${structure.kind} deconstructed; collect the drop`);
 }
 
+/** Hand-crafts one recipe into the player inventory. */
 function craftItem(world: World, recipeId: RecipeId): void {
   const recipe = RECIPES_BY_ID[recipeId];
   if (recipe === undefined) {
@@ -1113,6 +1341,7 @@ function craftItem(world: World, recipeId: RecipeId): void {
   setNotice(world, `Crafted ${recipe.output} x${recipe.outputCount}`);
 }
 
+/** Collects a ground stack or structure output into inventory. */
 function collectAt(world: World, x: number, y: number): void {
   const key = tileKey(world, x, y);
   const ground = world.ground.get(key);
@@ -1148,6 +1377,7 @@ function collectAt(world: World, x: number, y: number): void {
   setNotice(world, moved > 0 ? "Collected output" : "Nothing to collect");
 }
 
+/** Deposits inventory items into a structure. */
 function depositPlayerItem(
   world: World,
   x: number,
@@ -1171,6 +1401,7 @@ function depositPlayerItem(
   setNotice(world, `Deposited ${moved} ${item}`);
 }
 
+/** Moves items into the correct buffer or fuel slot. */
 function depositToStructure(
   structure: Structure,
   item: ItemKind,
@@ -1222,12 +1453,14 @@ function depositToStructure(
   return moved;
 }
 
+/** Returns the count a robot can withdraw from a structure. */
 function withdrawableCount(structure: Structure, index: number): number {
   return structure.kind === "chest"
     ? structure.input[index]
     : structure.output[index];
 }
 
+/** Removes up to a count from the correct buffer. */
 function withdrawFromStructure(
   structure: Structure,
   item: ItemKind,
@@ -1240,11 +1473,13 @@ function withdrawFromStructure(
   return moved;
 }
 
+/** Invalidates cached paths after the blocking map changes. */
 function blockPathCache(world: World): void {
   world.pathVersion += 1;
   world.paths.clear();
 }
 
+/** Looks up the structure on one tile. */
 function structureAt(
   world: World,
   x: number,
@@ -1253,6 +1488,7 @@ function structureAt(
   return world.structureAt.get(tileKey(world, x, y)) ?? null;
 }
 
+/** Gets or creates the ground stack on one tile. */
 function groundStack(world: World, x: number, y: number): GroundStack {
   const key = tileKey(world, x, y);
   let stack = world.ground.get(key);
@@ -1263,6 +1499,7 @@ function groundStack(world: World, x: number, y: number): GroundStack {
   return stack;
 }
 
+/** Tests terrain and structure blocking at a world position. */
 function blockedAt(world: World, x: number, y: number): boolean {
   const tx = Math.floor(x);
   const ty = Math.floor(y);
@@ -1272,6 +1509,7 @@ function blockedAt(world: World, x: number, y: number): boolean {
   return world.structureAt.has(tileKey(world, tx, ty));
 }
 
+/** Finds the nearest free tile around a target. */
 function nearestFreeTile(
   world: World,
   x: number,
@@ -1283,6 +1521,7 @@ function nearestFreeTile(
   );
 }
 
+/** Chooses the closest reachable tile beside a target. */
 function findApproachTile(
   world: World,
   id: number,
@@ -1326,6 +1565,7 @@ function findApproachTile(
   return candidates[0];
 }
 
+/** Tests interact radius from a robot centre to a tile centre. */
 function inRange(world: World, id: number, x: number, y: number): boolean {
   const robots = world.robots;
   const dx = robots.x[id] - (x + 0.5);
@@ -1333,6 +1573,7 @@ function inRange(world: World, id: number, x: number, y: number): boolean {
   return dx * dx + dy * dy <= INTERACT_RADIUS * INTERACT_RADIUS;
 }
 
+/** Returns a placement failure code or null. */
 function structurePlacementProblem(
   world: World,
   kind: StructureKind,
@@ -1381,6 +1622,7 @@ function structurePlacementProblem(
   return null;
 }
 
+/** Turns a placement failure code into a player notice. */
 function placementProblemText(reason: number): string {
   if (reason === REASON_INVALID_TILE) {
     return "Cannot place there";
@@ -1388,24 +1630,7 @@ function placementProblemText(reason: number): string {
   return "Cannot place";
 }
 
-export function resourceKindAt(
-  terrain: Terrain,
-  x: number,
-  y: number
-): ResourceKind | null {
-  const tile = terrain.get(x, y);
-  if (tile === IRON) {
-    return "iron_vein";
-  }
-  if (tile === COPPER) {
-    return "copper_vein";
-  }
-  if (tile === COAL) {
-    return "coal_vein";
-  }
-  return null;
-}
-
+/** Reads remaining resource units on a tile. */
 export function resourceAmount(world: World, x: number, y: number): number {
   if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
     return 0;
@@ -1413,6 +1638,7 @@ export function resourceAmount(world: World, x: number, y: number): number {
   return world.resources[y * world.terrain.width + x];
 }
 
+/** Writes a clamped resource amount on a tile. */
 function setResourceAmount(
   world: World,
   x: number,
@@ -1425,10 +1651,12 @@ function setResourceAmount(
   world.resources[y * world.terrain.width + x] = Math.max(0, amount);
 }
 
+/** Packs a tile coordinate into one integer key. */
 function tileKey(world: World, x: number, y: number): number {
   return y * world.terrain.width + x;
 }
 
+/** Sums every slot of an inventory array. */
 function totalItems(inventory: readonly number[]): number {
   let total = 0;
   for (const count of inventory) {
@@ -1437,10 +1665,12 @@ function totalItems(inventory: readonly number[]): number {
   return total;
 }
 
+/** Bounds-checks a robot id. */
 function isRobot(robots: Robots, id: number): boolean {
   return Number.isInteger(id) && id >= 0 && id < robots.count;
 }
 
+/** Checks a cost against one robot's cargo. */
 function canAffordRobotCargo(
   robots: Robots,
   id: number,
@@ -1454,6 +1684,7 @@ function canAffordRobotCargo(
   return true;
 }
 
+/** Deducts a cost from one robot's cargo. */
 function payRobotCargo(
   robots: Robots,
   id: number,
@@ -1464,6 +1695,7 @@ function payRobotCargo(
   }
 }
 
+/** Publishes a short player-facing notice. */
 export function setNotice(world: World, message: string): void {
   world.notice = message;
   world.noticeTick = world.tick;
@@ -1474,20 +1706,24 @@ export function remainingPath(robots: Robots, id: number): number {
   return Math.max(0, Math.min(MAX_PATH, robots.pathLength[id]) - robots.pathIndex[id]);
 }
 
+/** Returns a structure's build cost. */
 export function structureCost(kind: StructureKind): Readonly<
   Partial<Record<ItemKind, number>>
 > {
   return STRUCTURE_DEFS_BY_KIND[kind].cost;
 }
 
+/** Returns a structure definition. */
 export function structureDefinition(kind: StructureKind) {
   return STRUCTURE_DEFS_BY_KIND[kind];
 }
 
+/** Lists every buildable structure kind. */
 export function structureList(): readonly StructureKind[] {
   return STRUCTURE_DEFS.map((def) => def.kind);
 }
 
+/** Returns the shared robot cargo capacity. */
 export function robotCapacity(): number {
   return ROBOT_CAPACITY;
 }

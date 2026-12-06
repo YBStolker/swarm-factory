@@ -24,6 +24,7 @@ export const ACTION_MINE = 1;
 export const ACTION_PUT = 2;
 export const ACTION_TAKE = 3;
 export const ACTION_BUILD = 4;
+export const ACTION_WAIT = 5;
 
 export const PHASE_NONE = 0;
 export const PHASE_APPROACH = 1;
@@ -110,7 +111,10 @@ export type ToWorker =
   | { type: "deconstruct"; x: number; y: number }
   | { type: "craft"; recipe: RecipeId }
   | { type: "collect"; x: number; y: number }
-  | { type: "deposit"; x: number; y: number; item: ItemKind; count: number };
+  | { type: "deposit"; x: number; y: number; item: ItemKind; count: number }
+  | { type: "deploy"; ids: readonly number[]; source: string; name: string }
+  | { type: "watch"; ids: readonly number[] }
+  | { type: "rename"; id: number; name: string };
 
 export interface ChunkMessage {
   cx: number;
@@ -174,4 +178,78 @@ export interface WorldStateMessage {
   noticeTick: number;
 }
 
-export type FromWorker = TerrainMessage | SnapshotMessage | WorldStateMessage;
+/** One robot's script status for the inspector and editor. */
+export interface ScriptRobotState {
+  id: number;
+  name: string;
+  program: string | null;
+  status: "running" | "halted" | "error";
+  error: { message: string; line: number; column: number } | null;
+  line: number;
+  logs: string[];
+  memory: unknown;
+  steps: number;
+}
+
+/** The result of one compile-and-deploy request. */
+export interface DeployMessage {
+  type: "deployResult";
+  ok: boolean;
+  errors: Array<{ message: string; line: number; column: number }>;
+  applied: number[];
+  programId: number | null;
+  name: string;
+}
+
+/** Script status for the robots the UI is currently watching. */
+export interface ScriptsMessage {
+  type: "scripts";
+  robots: ScriptRobotState[];
+}
+
+/** Human-readable name for an internal action id. */
+export function actionLabel(action: number): string {
+  switch (action) {
+    case ACTION_MINE:
+      return "mine";
+    case ACTION_PUT:
+      return "put";
+    case ACTION_TAKE:
+      return "take";
+    case ACTION_BUILD:
+      return "build";
+    case ACTION_WAIT:
+      return "wait";
+    default:
+      return "none";
+  }
+}
+
+/** Human-readable text for an internal failure reason. */
+export function reasonLabel(reason: number): string {
+  switch (reason) {
+    case REASON_OUT_OF_RANGE:
+      return "Out of range";
+    case REASON_NO_TARGET:
+      return "No target";
+    case REASON_FULL:
+      return "Full";
+    case REASON_EMPTY:
+      return "Empty";
+    case REASON_MISSING_ITEMS:
+      return "Missing items";
+    case REASON_INVALID_TILE:
+      return "Invalid tile";
+    case REASON_UNREACHABLE:
+      return "Unreachable";
+    default:
+      return "Failed";
+  }
+}
+
+export type FromWorker =
+  | TerrainMessage
+  | SnapshotMessage
+  | WorldStateMessage
+  | DeployMessage
+  | ScriptsMessage;

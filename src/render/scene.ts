@@ -197,6 +197,7 @@ interface ChunkSprite {
   height: number;
 }
 
+/** Boots Pixi and wires every layer, input mode, and render pass. */
 export async function createScene(
   canvas: HTMLCanvasElement,
   host: HTMLElement,
@@ -274,6 +275,7 @@ export async function createScene(
   let lastY = 0;
   let marquee: { x: number; y: number; w: number; h: number } | null = null;
 
+  /** Uploads terrain chunks and invalidates static layers. */
   function setTerrain(message: TerrainMessage): void {
     terrainLayer.removeChildren();
     chunkSprites = message.chunks.map((chunk) => buildTerrainChunk(chunk));
@@ -301,6 +303,7 @@ export async function createScene(
     gridLayer.addChild(buildGrid(message.width, message.height));
   }
 
+  /** Stores economy state and redraws structures and drops. */
   function setWorldState(message: WorldStateMessage): void {
     worldState = message;
     structureTiles.clear();
@@ -321,6 +324,7 @@ export async function createScene(
     redrawGround();
   }
 
+  /** Stores a new robot snapshot and interpolates against the previous one. */
   function pushSnapshot(message: SnapshotMessage): void {
     previous = current;
     current = new Float32Array(message.entities);
@@ -347,6 +351,7 @@ export async function createScene(
     }
   }
 
+  /** Rebuilds structure graphics from world state. */
   function redrawStructures(): void {
     structureLayer.removeChildren();
     const structures = worldState?.structures ?? [];
@@ -358,6 +363,7 @@ export async function createScene(
     }
   }
 
+  /** Draws one structure marker, buffer arc, and fuel tint. */
   function drawStructure(graphic: Graphics, structure: StructureState): void {
     const color = STRUCTURE_COLORS[structure.kind];
     graphic
@@ -391,6 +397,7 @@ export async function createScene(
     }
   }
 
+  /** Rebuilds ground-stack markers. */
   function redrawGround(): void {
     groundLayer.removeChildren();
     const stacks = worldState?.ground ?? [];
@@ -416,22 +423,27 @@ export async function createScene(
     }
   }
 
+  /** Packs a tile coordinate into an integer key. */
   function tileKey(x: number, y: number): number {
     return y * terrainWidth + x;
   }
 
+  /** Finds a structure on a selected tile. */
   function structureAtTile(x: number, y: number): StructureState | null {
     return structureTiles.get(tileKey(x, y)) ?? null;
   }
 
+  /** Finds a resource on a selected tile. */
   function resourceAtTile(x: number, y: number): ResourceState | null {
     return resourceTiles.get(tileKey(x, y)) ?? null;
   }
 
+  /** Finds a ground stack on a selected tile. */
   function groundAtTile(x: number, y: number): GroundState | null {
     return groundTiles.get(tileKey(x, y)) ?? null;
   }
 
+  /** Checks build validity for the hovered tile. */
   function canPlaceHere(x: number, y: number, spec: BuildSpec): boolean {
     if (x < 0 || y < 0 || x >= terrainWidth || y >= terrainHeight) {
       return false;
@@ -476,6 +488,7 @@ export async function createScene(
     return true;
   }
 
+  /** Draws one interpolated frame and updates overlays. */
   function render(now: number): void {
     if (current === null) {
       app.renderer.render(app.stage);
@@ -587,6 +600,7 @@ export async function createScene(
     app.renderer.render(app.stage);
   }
 
+  /** Hides terrain chunks outside the viewport. */
   function cullChunks(view: Viewport): void {
     for (const entry of chunkSprites) {
       entry.sprite.visible =
@@ -597,6 +611,7 @@ export async function createScene(
     }
   }
 
+  /** Grows the batched robot sprite pool. */
   function ensureRobotSprites(count: number): void {
     while (robotSprites.length < count) {
       const sprite = new Sprite(robotTexture);
@@ -616,6 +631,7 @@ export async function createScene(
     }
   }
 
+  /** Tracks the hovered tile and robot under the pointer. */
   function updateHover(screenX: number, screenY: number): void {
     if (current === null) {
       return;
@@ -634,6 +650,7 @@ export async function createScene(
     }
   }
 
+  /** Finds the nearest robot within the pick radius. */
   function pickRobot(worldX: number, worldY: number): number | null {
     if (current === null) {
       return null;
@@ -660,6 +677,7 @@ export async function createScene(
     return best;
   }
 
+  /** Replaces the selection and notifies listeners. */
   function select(ids: Iterable<number>, additive: boolean): void {
     if (!additive) {
       selected.clear();
@@ -671,6 +689,7 @@ export async function createScene(
     events.onSelection(selectedOrder);
   }
 
+  /** Switches input mode and clears stale target/build state. */
   function setTool(next: SceneTool, build: BuildSpec | null = null): void {
     tool = next;
     buildSpec = build;
@@ -684,6 +703,7 @@ export async function createScene(
       next === "build" ? "copy" : next === "select" ? "" : "crosshair";
   }
 
+  /** Advances the build ghost rotation by 90 degrees. */
   function rotateBuild(): number {
     if (buildSpec === null) {
       return 0;
@@ -695,6 +715,7 @@ export async function createScene(
     return buildSpec.rotation;
   }
 
+  /** Converts a screen point into a tile coordinate. */
   function tileAtPoint(x: number, y: number): WorldTarget {
     const rect = canvas.getBoundingClientRect();
     const world = camera.screenToWorld(x, y, rect.width, rect.height);
@@ -718,6 +739,7 @@ export async function createScene(
     }
   };
 
+  /** Converts a pointer event into local canvas coordinates. */
   function pointFromEvent(event: PointerEvent): { x: number; y: number } {
     const rect = canvas.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -941,6 +963,7 @@ export async function createScene(
   canvas.addEventListener("contextmenu", onContextMenu);
   window.addEventListener("keydown", onKeyDown);
 
+  /** Reads interpolated views for the requested robot ids. */
   function getRobotViews(ids: readonly number[]): RobotView[] {
     if (current === null || ids.length === 0) {
       return [];
@@ -982,10 +1005,12 @@ export async function createScene(
     return views;
   }
 
+  /** Returns the visible world rectangle. */
   function getViewport(): Viewport {
     return camera.visibleBounds(app.screen.width, app.screen.height);
   }
 
+  /** Reads interpolated views for every robot. */
   function getAllRobotViews(): RobotView[] {
     const ids: number[] = [];
     for (let i = 0; i < currentCount; i += 1) {
@@ -994,6 +1019,7 @@ export async function createScene(
     return getRobotViews(ids);
   }
 
+  /** Destroys Pixi resources and removes input listeners. */
   function destroy(): void {
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointermove", onPointerMove);
@@ -1035,6 +1061,7 @@ export async function createScene(
   };
 }
 
+/** Renders one terrain chunk into a canvas texture. */
 function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
   const tiles = new Uint8Array(chunk.tiles);
   const canvas = document.createElement("canvas");
@@ -1081,6 +1108,7 @@ function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
   return { sprite, x, y, width, height };
 }
 
+/** Builds the tile grid overlay texture. */
 function buildGrid(width: number, height: number): Graphics {
   const grid = new Graphics();
   const w = width * TILE;
@@ -1097,6 +1125,7 @@ function buildGrid(width: number, height: number): Graphics {
   return grid;
 }
 
+/** Creates the shared robot disc texture. */
 function makeCircleTexture(): Texture {
   const canvas = document.createElement("canvas");
   canvas.width = 32;
@@ -1112,6 +1141,7 @@ function makeCircleTexture(): Texture {
   return canvasTexture(canvas);
 }
 
+/** Creates the shared selection ring texture. */
 function makeRingTexture(): Texture {
   const canvas = document.createElement("canvas");
   canvas.width = 32;
@@ -1128,6 +1158,7 @@ function makeRingTexture(): Texture {
   return canvasTexture(canvas);
 }
 
+/** Wraps a canvas as a Pixi texture. */
 function canvasTexture(canvas: HTMLCanvasElement): Texture {
   const source = new CanvasSource({ resource: canvas });
   source.scaleMode = "linear";

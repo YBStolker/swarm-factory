@@ -49,6 +49,8 @@ export class Robots {
   readonly actionTargetY = new Int16Array(MAX_ROBOTS);
   readonly actionReason = new Uint8Array(MAX_ROBOTS);
   readonly actionItem = new Uint8Array(MAX_ROBOTS);
+  readonly actionStartTick = new Uint32Array(MAX_ROBOTS);
+  readonly actionCount = new Uint16Array(MAX_ROBOTS);
 
   /** Per-robot cargo: robot i owns the slice at i * ITEM_COUNT. */
   readonly cargo = new Uint16Array(MAX_ROBOTS * ITEM_COUNT);
@@ -57,6 +59,7 @@ export class Robots {
   readonly pathX = new Float32Array(MAX_ROBOTS * MAX_PATH);
   readonly pathY = new Float32Array(MAX_ROBOTS * MAX_PATH);
 
+  /** Appends one robot and initializes every columnar field. */
   add(x: number, y: number, speed = ROBOT_SPEED): number {
     if (this.count >= MAX_ROBOTS) {
       throw new Error(`robot capacity exceeded (${MAX_ROBOTS})`);
@@ -82,13 +85,17 @@ export class Robots {
     this.actionTargetY[id] = 0;
     this.actionReason[id] = 0;
     this.actionItem[id] = 255;
+    this.actionStartTick[id] = 0;
+    this.actionCount[id] = 0;
     return id;
   }
 
+  /** Returns how many of one item a robot carries. */
   carried(id: number, item: ItemKind): number {
     return this.cargo[id * ITEM_COUNT + ITEM_INDEX[item]];
   }
 
+  /** Sums every cargo slot for one robot. */
   cargoCount(id: number): number {
     let total = 0;
     const offset = id * ITEM_COUNT;
@@ -98,10 +105,12 @@ export class Robots {
     return total;
   }
 
+  /** Returns the remaining cargo capacity for one robot. */
   cargoSpace(id: number): number {
     return Math.max(0, ROBOT_CAPACITY - this.cargoCount(id));
   }
 
+  /** Adds cargo up to capacity and returns the amount accepted. */
   addCargo(id: number, item: ItemKind, count: number): number {
     const index = id * ITEM_COUNT + ITEM_INDEX[item];
     const added = Math.min(Math.max(0, count), this.cargoSpace(id));
@@ -109,6 +118,7 @@ export class Robots {
     return added;
   }
 
+  /** Removes up to the carried amount and returns the amount moved. */
   removeCargo(id: number, item: ItemKind, count: number): number {
     const index = id * ITEM_COUNT + ITEM_INDEX[item];
     const removed = Math.min(Math.max(0, count), this.cargo[index]);
@@ -116,17 +126,21 @@ export class Robots {
     return removed;
   }
 
+  /** Resets executor fields while preserving pinned work. */
   clearAction(id: number): void {
     this.action[id] = 0;
     this.actionPhase[id] = 0;
     this.actionProgress[id] = 0;
     this.actionReason[id] = 0;
     this.actionItem[id] = 255;
+    this.actionStartTick[id] = 0;
+    this.actionCount[id] = 0;
     if (this.pinned[id] === 0) {
       this.working[id] = 0;
     }
   }
 
+  /** Copies a path into the robot's flat path slice. */
   setPath(id: number, path: Path): void {
     const length = Math.min(path.length, MAX_PATH);
     const offset = id * MAX_PATH;
@@ -147,16 +161,19 @@ export class Robots {
           : STATE_IDLE;
   }
 
+  /** Clears the current path and pending request. */
   clearPath(id: number): void {
     this.pathIndex[id] = 0;
     this.pathLength[id] = 0;
     this.pending[id] = 0;
   }
 
+  /** Reads the x coordinate of the current waypoint. */
   waypointX(id: number): number {
     return this.pathX[id * MAX_PATH + this.pathIndex[id]];
   }
 
+  /** Reads the y coordinate of the current waypoint. */
   waypointY(id: number): number {
     return this.pathY[id * MAX_PATH + this.pathIndex[id]];
   }
@@ -180,6 +197,7 @@ export class SpatialHash {
   private candidates: number[] = [];
   private hits = 0;
 
+  /** Allocates the spatial-hash grid and snapshot buffers. */
   constructor(
     readonly width: number,
     readonly height: number,
@@ -191,6 +209,7 @@ export class SpatialHash {
     this.next = new Int32Array(MAX_ROBOTS);
   }
 
+  /** Rebuilds cell buckets from tick-start robot positions. */
   rebuild(robots: Robots): void {
     this.head.fill(-1);
     for (let id = 0; id < robots.count; id += 1) {
@@ -211,10 +230,12 @@ export class SpatialHash {
     return this.px[id];
   }
 
+  /** Reads a robot's snapshot y position. */
   y(id: number): number {
     return this.py[id];
   }
 
+  /** Reports whether a robot was working at snapshot time. */
   isWorking(id: number): boolean {
     return this.states[id] === 1;
   }
@@ -264,10 +285,12 @@ export class SpatialHash {
   }
 }
 
+/** Squared distance helper used for deterministic sorting. */
 function distance2(dx: number, dy: number): number {
   return dx * dx + dy * dy;
 }
 
+/** Clamps a number into an inclusive range. */
 function clamp(value: number, min: number, max: number): number {
   if (value < min) {
     return min;
@@ -278,6 +301,7 @@ function clamp(value: number, min: number, max: number): number {
   return value;
 }
 
+/** Moves in sub-steps and slides along blocked axes. */
 export function moveToward(
   robots: Robots,
   id: number,

@@ -1,0 +1,55 @@
+/** The starter program: mine three ore, then walk to a furnace and put them in. */
+export const DEFAULT_SCRIPT = `
+// One robot: mine iron, carry it to the nearest furnace, repeat.
+// Helpers are ordinary functions and are hoisted, so order does not matter.
+export function main(ctx: RobotContext): Intent | null {
+  if (ctx.carrying("iron_ore") >= 3) {
+    return deliver(ctx);
+  }
+  return mineNearest(ctx);
+}
+
+function mineNearest(ctx: RobotContext): Intent | null {
+  const veins = ctx.scan("iron_vein");
+  if (veins.length === 0) {
+    return null;
+  }
+  const vein = veins[0];
+  if (!ctx.isInRange(vein.id)) {
+    return ctx.moveTo(vein.pos);
+  }
+  return ctx.mine(vein.id);
+}
+
+function deliver(ctx: RobotContext): Intent | null {
+  const furnaces = ctx.scan("furnace");
+  if (furnaces.length === 0) {
+    return null;
+  }
+  const furnace = furnaces[0];
+  if (!ctx.isInRange(furnace.id)) {
+    return ctx.moveTo(furnace.pos);
+  }
+  return ctx.put(furnace.id, "iron_ore", 3);
+}
+`.trim();
+
+/** A tiny observability program for new players. */
+const WATCHER = `
+// Logs once per second without doing any work.
+let last = -1000;
+
+export function main(ctx: RobotContext): Intent | null {
+  if (ctx.time - last >= 1000) {
+    last = ctx.time;
+    ctx.log("t=" + ctx.time + " cargo=" + ctx.carrying("iron_ore"));
+  }
+  return null;
+}
+`.trim();
+
+/** Programs offered in the editor's library. */
+export const EXAMPLES: ReadonlyArray<{ name: string; source: string }> = [
+  { name: "miner", source: DEFAULT_SCRIPT },
+  { name: "watcher", source: WATCHER },
+];

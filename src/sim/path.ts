@@ -136,6 +136,7 @@ export function findPath(
   return null;
 }
 
+/** Rebuilds a path by walking parent links from goal to start. */
 function reconstruct(
   cameFrom: Int32Array,
   node: number,
@@ -172,6 +173,7 @@ function reconstruct(
   };
 }
 
+/** Octile distance estimate from one tile to the goal. */
 function heuristic(ax: number, ay: number, bx: number, by: number): number {
   const dx = Math.abs(ax - bx);
   const dy = Math.abs(ay - by);
@@ -200,6 +202,7 @@ let scratch: Scratch = {
   heapH: new Float64Array(1),
 };
 
+/** Grows reusable A* scratch buffers when the map needs it. */
 function ensureScratch(nodeCount: number): void {
   if (scratch.gScore.length >= nodeCount) {
     return;
@@ -216,6 +219,7 @@ function ensureScratch(nodeCount: number): void {
   };
 }
 
+/** Fills a typed array slice with one value. */
 function memset(
   target: Int32Array,
   value: number,
@@ -227,6 +231,7 @@ function memset(
   }
 }
 
+/** Removes and returns the lowest-priority open node. */
 function pop(
   heap: Int32Array,
   heapF: Float64Array,
@@ -244,6 +249,7 @@ function pop(
   return result;
 }
 
+/** Restores the binary min-heap invariant upward. */
 function siftUp(
   heap: Int32Array,
   heapF: Float64Array,
@@ -261,6 +267,7 @@ function siftUp(
   }
 }
 
+/** Restores the binary min-heap invariant downward. */
 function siftDown(
   heap: Int32Array,
   heapF: Float64Array,
@@ -286,6 +293,7 @@ function siftDown(
   }
 }
 
+/** Orders heap nodes by f, then h, then node index. */
 function less(
   heap: Int32Array,
   heapF: Float64Array,
@@ -302,6 +310,7 @@ function less(
   return heap[a] < heap[b];
 }
 
+/** Swaps two heap entries in both parallel arrays. */
 function swap(
   heap: Int32Array,
   heapF: Float64Array,
@@ -326,8 +335,10 @@ export class PathCache {
   hits = 0;
   misses = 0;
 
+  /** Creates an LRU path cache with a fixed capacity. */
   constructor(private readonly capacity = 512) {}
 
+  /** Looks up a cached path or runs one bounded A* search. */
   get(
     terrain: Terrain,
     startX: number,
@@ -365,6 +376,7 @@ export class PathCache {
     return value;
   }
 
+  /** Drops every cached path after the blocking map changes. */
   clear(): void {
     this.map.clear();
     this.hits = 0;

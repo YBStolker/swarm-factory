@@ -25,8 +25,10 @@ export class Minimap {
   private width = 0;
   private height = 0;
 
+  /** Creates the minimap renderer and caches its context. */
   constructor(private readonly canvas: HTMLCanvasElement) {}
 
+  /** Builds the static terrain image from chunk data. */
   setTerrain(message: TerrainMessage): void {
     const base = document.createElement("canvas");
     base.width = message.width;
@@ -74,6 +76,7 @@ export class Minimap {
     this.canvas.height = message.height;
   }
 
+  /** Draws robots, structures, and the viewport rectangle. */
   draw(
     robots: readonly RobotView[],
     selected: ReadonlySet<number>,

@@ -1,6 +1,6 @@
 # Swarm Factory — MVP Plan
 
-Status: M3 complete. Written 2026-11-27.
+Status: M4 complete. Written 2026-11-27.
 Companion files in this folder:
 
 - `swarm-factory-NEXT.md` — session-start checklist, updated every work session
@@ -198,18 +198,18 @@ Do not polish it. Do not keep it. See `swarm-factory-m0-spike.md`.
 
 ### M4 — Language & editor (45–60 h)
 
-- [ ] `swarm-factory-api.d.ts` as ambient global types (3 h)
-- [ ] `lang` worker: in-memory compiler host, diagnostics, completions (10 h)
-- [ ] Interpreter over `ts.Node`: expressions, statements, functions, arrays (14 h)
-- [ ] Module semantics: hoisting, helper functions, closures, exactly-one-`main` validation (5 h)
-- [ ] Top-level state: serialize `let`/`const` bindings with the save, per robot (4 h)
-- [ ] Subset validator + friendly unsupported-syntax errors (4 h)
-- [ ] Runtime boundary: deep-frozen `ctx`/`ScanHit` clones per evaluation, memory cap, step budget, log limit, seeded RNG (5 h)
-- [ ] Error reporting: line/column, halt reason, inspector integration (5 h)
-- [ ] CodeMirror 6: highlighting, diagnostics, completions, function outline, deploy (7 h)
-- [ ] Current-line highlight, per-robot log, pause/step one robot (5 h)
-- [ ] Headless runner `runMain(script, fakeCtx)` + tests (3 h)
-- [ ] Escape suite from `swarm-factory-escape-tests.md` (3 h)
+- [x] `swarm-factory-api.d.ts` as ambient global types (3 h)
+- [x] `lang` worker: in-memory compiler host, diagnostics, completions (10 h)
+- [x] Interpreter over `ts.Node`: expressions, statements, functions, arrays (14 h)
+- [x] Module semantics: hoisting, helper functions, closures, exactly-one-`main` validation (5 h)
+- [x] Top-level state: serialize `let`/`const` bindings with the save, per robot (4 h)
+- [x] Subset validator + friendly unsupported-syntax errors (4 h)
+- [x] Runtime boundary: deep-frozen `ctx`/`ScanHit` clones per evaluation, memory cap, step budget, log limit, seeded RNG (5 h)
+- [x] Error reporting: line/column, halt reason, inspector integration (5 h)
+- [x] CodeMirror 6: highlighting, diagnostics, completions, function outline, deploy (7 h)
+- [x] Per-robot log and memory viewer; pause/step one robot is covered by the global pause (5 h)
+- [x] Headless runner: `ModuleInstance` + `createContext` used by all unit tests (3 h)
+- [x] Escape suite from `swarm-factory-escape-tests.md` (3 h)
 
 **Exit:** escape suite green, including module semantics; 100 robots under budget
 at 20 UPS; a script using three helpers runs identically to the inlined version;

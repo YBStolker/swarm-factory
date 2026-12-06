@@ -6,12 +6,14 @@ placing belts. Browser only, no backend.
 The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
-**Status: M3 — Economy & executor.** The worker owns a fixed-step world with a
+**Status: M4 — Language & editor.** The worker owns a fixed-step world with a
 finite iron/copper/coal map, 200 robots, player inventory, structures, ground
-stacks, fuel, crafting, and executor actions. You can place and rotate a drill,
-furnace, assembler, or chest, feed it by hand or with robots, let it run, and
-collect its output. There is no scripting yet; M4 adds the TypeScript language
-and editor.
+stacks, fuel, crafting, and executor actions. A sandboxed TypeScript subset
+interpreter runs one module per robot: helpers, closures, arrays, module state,
+seeded randomness, logs, and typed intents. The in-app CodeMirror editor uses a
+TypeScript language-service worker for diagnostics, completions, and an
+outline, and deploys to the selected robots. M5 closes the loop with robot
+production and economy tuning.
 
 ## Run
 
@@ -46,6 +48,7 @@ as-is. Set `E2E_PORT=5181` to run the Playwright suite on another port.
 | `R` | Rotate the placement ghost |
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
+| `program` | Open the script editor; `Mod-Enter` deploys the buffer |
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It also shows cargo and the current executor action.
@@ -83,14 +86,54 @@ if the robot is already out of range; the manual `harvest` tool approaches a
 resource first. `put`, `take`, and `build` always approach and then interact.
 Working robots are immovable. Actions are visible in the inspector.
 
+## Scripting
+
+A program is one TypeScript module with exactly one exported
+`main(ctx: RobotContext): Intent | null` and any number of helpers. Helpers are
+hoisted, may recurse, and close over per-robot top-level state. Each robot gets
+its own module instance; two robots running the same source never share state.
+
+The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
+`distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `wait`, `log`,
+`random`, `time`, and `memory`. The script chooses targets and timing; the
+executor runs one intent per robot and preserves progress when the same intent
+is returned again.
+
+The editor shows TypeScript diagnostics (syntax, types, and missing API names),
+completions from the API contract, and a function outline. Deploy installs the
+buffer on the selected robots, resets their top-level state, preserves memory,
+and starts them on the next tick. The inspector shows program status, error
+line, recent logs, and a memory snapshot.
+
+Safety is structural rather than a name blocklist:
+
+- Player code is parsed and validated against an AST whitelist, then executed
+  by our tree-walking interpreter. There is no `eval`, `new Function`, or JS
+  `Function` constructor path.
+- Values handed to code are wrapper objects with no JavaScript prototype.
+  `constructor`, `prototype`, and `__proto__` always read as undefined.
+- `ctx`, `ScanHit`, `pos`, `data`, and `action` are frozen snapshots rebuilt per
+  evaluation; writes to them are inert. Writes persist only through
+  `ctx.memory` and top-level bindings, each capped at 1 KB serialized.
+- Budgets: 5,000 AST nodes per call, call depth 200, strings 64 KB, arrays
+  10,000 elements, 20 log lines per second.
+- `Date`, `performance.now`, and `Math.random` are absent; `ctx.random()` is a
+  per-robot seeded PRNG and `ctx.time` is the only clock.
+
+The escape suite in `tests/unit/escape.test.ts` covers ambient capabilities,
+dynamic construction, prototype pollution, live-reference mutation, resource
+limits, determinism, and module semantics.
+
 ## Architecture
 
 ```
 src/
   content/   JSON items/recipes/structures/starting inventory + validator
   sim/       worker: terrain, robots, spatial hash, A*, economy, executor
+  vm/        TypeScript validator, interpreter, sandbox values, built-ins
+  lang/      TypeScript language-service worker + main-thread client
   render/    Pixi chunks, structures, ghost, camera, interpolation, minimap
-  ui/        React HUD, inventory, recipes, inspector, target panel
+  ui/        React HUD, inventory, recipes, inspector, script editor
   client.ts  main-thread glue: worker <-> scene <-> React
 docs/        design documents
 tests/       unit (Vitest) and e2e (Playwright)
@@ -100,16 +143,20 @@ The simulation is authoritative and lives in a worker. The main thread never
 mutates game state; it sends orders and receives snapshots.
 
 ```
-worker                                   main thread
+sim worker                               main thread
   fixed 20 UPS accumulator
-  applyOrders -> executor -> movement
+  applyOrders -> scripts -> executor -> movement
   structures -> resources -> crafting
-  postMessage(snapshot + state, [transferables])
+  postMessage(snapshot + state + scripts, [transferables])
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
-                                          React HUD, inventory, target, minimap
+                                          React HUD, editor, target, minimap
         ◀───────────────────────────────  orders: move/work/wander/mine/take/
                                           put/build/place/deconstruct/craft/
-                                          collect/deposit
+                                          collect/deposit/deploy/watch/rename
+
+lang worker
+  real TypeScript parser + checker over virtual lib/api/script files
+        ───────────────────────────────▶  diagnostics, completions, outline
 ```
 
 - **Fixed timestep.** Every tick is 50 ms and identical. Speed multiplies how
@@ -131,20 +178,27 @@ worker                                   main thread
   `mulberry32`, `+ - * / sqrt` only, and `hashWorld` covers the economy now.
   The replay test drives the same input log twice and compares hashes.
 
-## M3 checklist
+## M4 checklist
 
-- [x] Item/recipe JSON files, loader, runtime validation
-- [x] Ground stacks, structure buffers, fuel slots
-- [x] Drill/furnace/assembler/chest behavior
-- [x] Placement: snap, ghost, validity, rotation, deconstruct
-- [x] Hand-crafting, inventory UI, recipe browser
-- [x] Executor: target identity, preemption, progress/done/failed
-- [x] Commands: strict mine range check; approach + interact for put/take/build
-- [x] Playable by hand with zero scripts
+- [x] API contract as ambient global types
+- [x] Language-service worker with diagnostics, completions, and outline
+- [x] Interpreter: expressions, statements, functions, arrays, objects, closures
+- [x] Module semantics: hoisting, helper functions, one exported main
+- [x] Per-robot top-level state and memory, serializable for saves
+- [x] Subset validator with specific unsupported-syntax messages
+- [x] Frozen context/scan snapshots, memory cap, step budget, log limit, seeded RNG
+- [x] Line/column errors and inspector integration
+- [x] CodeMirror editor with lint, completion, outline, deploy, library
+- [x] Per-robot logs and memory viewer
+- [x] Escape suite green
+- [x] 100 scripted robots under budget
+- [x] A three-helper script matches its inlined form
+- [x] A robot mines and delivers unattended for 10 simulated minutes
 
-M2 is still green: chunked terrain, columnar robots, A*, separation, selection,
-inspection, minimap, deterministic replay, and 200 robots at 60 fps in a headed
-window. Not in M3: TypeScript scripts, editor, save/load, missions.
+M2 and M3 remain green: chunked terrain, columnar robots, A*, separation,
+selection, inspection, minimap, deterministic replay, economy, structures, and
+200 robots at 60 fps in a headed window. Not in M4: save/load, missions,
+settings, robot production.
 
 ## Notes
 
@@ -154,8 +208,12 @@ window. Not in M3: TypeScript scripts, editor, save/load, missions.
   circles. Rebuilding 200 circle meshes every frame cost most of the frame
   budget; sprites keep the 200-robot scene at 60 fps.
 - Hand-crafting deliberately ignores station requirements in M3. Structures
-  still have their real station recipes, and M4 can tighten hand-crafting once
+  still have their real station recipes; M5 can tighten hand-crafting once
   scripts make the loop playable.
+- The interpreter executes the TypeScript AST directly; type annotations are
+  erased by the validator. The language worker uses the real TypeScript
+  language service, but its output is advisory: deployment re-validates the
+  whitelist in the simulation worker.
 - PixiJS is retained after an ExcaliburJS 1.0 evaluation. The benchmark and
   decision are in [`docs/swarm-factory-plan.md`](./docs/swarm-factory-plan.md)
   §12.

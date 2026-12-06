@@ -1,3 +1,4 @@
+/** Clamps an interpolation factor into 0..1. */
 export function clamp01(value: number): number {
   if (value < 0) {
     return 0;
@@ -8,6 +9,7 @@ export function clamp01(value: number): number {
   return value;
 }
 
+/** Linearly interpolates between two numbers. */
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }

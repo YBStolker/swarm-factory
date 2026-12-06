@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient, type Client, type Stats } from "../client";
+import { createLangClient, type LangClient } from "../lang/client";
+import { ScriptPanel } from "./ScriptPanel";
 import {
   ITEM_INDEX,
   ITEM_KINDS,
@@ -12,13 +14,15 @@ import {
   type RecipeId,
   type StructureKind,
 } from "../content";
-import type { StructureState } from "../sim/protocol";
+import type { ScriptRobotState, StructureState } from "../sim/protocol";
 import {
   PHASE_APPROACH,
   PHASE_FAILED,
   PHASE_WORK,
   STATE_MOVING,
   STATE_WORKING,
+  actionLabel,
+  reasonLabel,
   type Speed,
 } from "../sim/protocol";
 import type { RobotView, SceneTool } from "../render/scene";
@@ -44,8 +48,11 @@ const EMPTY_STATS: Stats = {
   selection: [],
   world: null,
   target: null,
+  scripts: {},
+  deploy: null,
 };
 
+/** Composes the HUD, canvas host, inspector, target panel, and editor. */
 export function App() {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -54,6 +61,9 @@ export function App() {
 
   const [speed, setSpeed] = useState<Speed>(1);
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
+  const [client, setClient] = useState<Client | null>(null);
+  const [lang, setLang] = useState<LangClient | null>(null);
+  const [programOpen, setProgramOpen] = useState(false);
   const [tool, setTool] = useState<SceneTool>("select");
   const [buildKind, setBuildKind] = useState<StructureKind>("drill");
   const [buildRecipe, setBuildRecipe] = useState<RecipeId>("iron_gear");
@@ -69,6 +79,7 @@ export function App() {
 
     let alive = true;
     let client: Client | null = null;
+    const langClient = createLangClient();
 
     void createClient(
       canvas,
@@ -83,6 +94,8 @@ export function App() {
       }
       client = created;
       clientRef.current = created;
+      setClient(created);
+      setLang(langClient);
       created.setSpeed(1);
     });
 
@@ -90,6 +103,7 @@ export function App() {
       alive = false;
       client?.destroy();
       clientRef.current = null;
+      langClient.destroy();
     };
   }, []);
 
@@ -160,7 +174,7 @@ export function App() {
       <div className="left-stack">
         <header className="hud">
           <h1>
-            swarm factory <span>M3 economy &amp; executor</span>
+            swarm factory <span>M4 language &amp; editor</span>
           </h1>
 
           <div className="speeds" role="group" aria-label="simulation speed">
@@ -229,6 +243,14 @@ export function App() {
             >
               deconstruct
             </button>
+            <button
+              type="button"
+              data-testid="script-open"
+              className={programOpen ? "on" : ""}
+              onClick={() => setProgramOpen(true)}
+            >
+              program
+            </button>
           </div>
 
           <div className="builds" role="group" aria-label="build">
@@ -278,7 +300,7 @@ export function App() {
 
           <p className="hint">
             select with left click · right-drag pan · right-click move · wheel
-            zoom · R rotate ghost
+            zoom · R rotate ghost · program opens the script editor
           </p>
         </header>
 
@@ -329,7 +351,10 @@ export function App() {
         {selection.length === 0 ? (
           <p className="muted">Nothing selected.</p>
         ) : selection.length === 1 ? (
-          <RobotDetails robot={selection[0]} />
+          <RobotDetails
+            robot={selection[0]}
+            script={stats.scripts[selection[0].id]}
+          />
         ) : (
           <MultiSelection selection={selection} />
         )}
@@ -401,6 +426,16 @@ export function App() {
         <canvas ref={minimapRef} aria-label="minimap" />
       </div>
 
+      <ScriptPanel
+        open={programOpen}
+        client={client}
+        lang={lang}
+        selectedIds={selectedIds}
+        scripts={stats.scripts}
+        deploy={stats.deploy}
+        onClose={() => setProgramOpen(false)}
+      />
+
       {notice !== null && (
         <div className="notice" data-testid="notice">
           {notice}
@@ -410,7 +445,14 @@ export function App() {
   );
 }
 
-function RobotDetails({ robot }: { robot: RobotView }) {
+/** Renders one robot's executor, cargo, and script status. */
+function RobotDetails({
+  robot,
+  script,
+}: {
+  robot: RobotView;
+  script?: ScriptRobotState;
+}) {
   const cargo = ITEM_KINDS.map((item) => ({
     item,
     count: robot.cargo[ITEM_INDEX[item]] ?? 0,
@@ -454,14 +496,35 @@ function RobotDetails({ robot }: { robot: RobotView }) {
             ? "empty"
             : cargo.map((entry) => `${entry.item} ×${entry.count}`).join(", ")}
         </dd>
+        {script !== undefined && (
+          <>
+            <dt>program</dt>
+            <dd data-testid="robot-program">{script.program ?? "—"}</dd>
+            <dt>script</dt>
+            <dd>{script.status}</dd>
+          </>
+        )}
       </dl>
       {robot.actionPhase === PHASE_FAILED && (
-        <p className="error">{reasonName(robot.actionReason)}</p>
+        <p className="error">{reasonLabel(robot.actionReason)}</p>
+      )}
+      {script?.error !== undefined && script.error !== null && (
+        <p className="error">
+          {script.error.line}:{script.error.column} {script.error.message}
+        </p>
+      )}
+      {script !== undefined && script.logs.length > 0 && (
+        <div className="robot-log" data-testid="robot-log">
+          {script.logs.slice(-4).map((line, index) => (
+            <div key={`${line}-${index}`}>{line}</div>
+          ))}
+        </div>
       )}
     </>
   );
 }
 
+/** Renders aggregate state for a multi-robot selection. */
 function MultiSelection({ selection }: { selection: RobotView[] }) {
   let moving = 0;
   let working = 0;
@@ -504,6 +567,7 @@ interface TargetDetailsProps {
   onDeposit(item: ItemKind): void;
 }
 
+/** Renders the selected tile's structure, drop, or resource. */
 function TargetDetails({
   target,
   inventory,
@@ -581,6 +645,7 @@ interface StructureDetailsProps {
   onDeposit(item: ItemKind): void;
 }
 
+/** Renders structure buffers, fuel, recipe, and player actions. */
 function StructureDetails({
   structure,
   inventory,
@@ -661,6 +726,7 @@ function StructureDetails({
   );
 }
 
+/** Lists the items a structure accepts from player inventory. */
 function depositItems(structure: StructureState): ItemKind[] {
   if (structure.kind === "drill") {
     return ["coal"];
@@ -679,6 +745,7 @@ function depositItems(structure: StructureState): ItemKind[] {
   return [...ITEM_KINDS];
 }
 
+/** Formats an inventory array as readable item counts. */
 function formatItems(items: readonly number[]): string {
   const parts: string[] = [];
   for (const item of ITEM_KINDS) {
@@ -690,12 +757,14 @@ function formatItems(items: readonly number[]): string {
   return parts.length === 0 ? "empty" : parts.join(", ");
 }
 
+/** Formats a cost record as a readable list. */
 function formatCost(cost: Readonly<Partial<Record<ItemKind, number>>>): string {
   return ITEM_KINDS.filter((item) => (cost[item] ?? 0) > 0)
     .map((item) => `${cost[item]} ${item}`)
     .join(" + ");
 }
 
+/** Names a robot's current action, including failure. */
 function actionName(robot: RobotView): string {
   if (robot.actionPhase === PHASE_FAILED) {
     return "failed";
@@ -703,41 +772,10 @@ function actionName(robot: RobotView): string {
   if (robot.actionPhase === PHASE_APPROACH) {
     return "approaching";
   }
-  switch (robot.action) {
-    case 1:
-      return "mine";
-    case 2:
-      return "put";
-    case 3:
-      return "take";
-    case 4:
-      return "build";
-    default:
-      return "none";
-  }
+  return actionLabel(robot.action);
 }
 
-function reasonName(reason: number): string {
-  switch (reason) {
-    case 1:
-      return "Out of range";
-    case 2:
-      return "No target";
-    case 3:
-      return "Full";
-    case 4:
-      return "Empty";
-    case 5:
-      return "Missing items";
-    case 6:
-      return "Invalid tile";
-    case 7:
-      return "Unreachable";
-    default:
-      return "Failed";
-  }
-}
-
+/** Names a robot's movement or script state. */
 function stateName(robot: RobotView): string {
   if (robot.actionPhase === PHASE_FAILED) {
     return "failed";

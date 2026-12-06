@@ -42,6 +42,11 @@ export function hashWorld(world: World): number {
     mix(robots.actionTargetX[id]);
     mix(robots.actionTargetY[id]);
     mix(robots.actionReason[id]);
+    mix(robots.actionStartTick[id]);
+    mix(robots.actionCount[id]);
+    mix(world.script.programIdOf(id));
+    mix(world.script.randomStateOf(id));
+    mix(world.script.memorySizeOf(id));
     for (let item = 0; item < ITEM_COUNT; item += 1) {
       mix(robots.cargo[id * ITEM_COUNT + item]);
     }

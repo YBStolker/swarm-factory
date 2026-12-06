@@ -1,0 +1,304 @@
+import { describe, expect, it } from "vitest";
+import { ITEM_INDEX } from "../../src/content";
+import { hashWorld } from "../../src/sim/hash";
+import { ROCK } from "../../src/sim/terrain";
+import {
+  applyOrders,
+  createWorld,
+  queueOrder,
+  step,
+  type World,
+} from "../../src/sim/world";
+
+const MINE_AND_DELIVER = `
+  export function main(ctx: RobotContext): Intent | null {
+    if (ctx.carrying("iron_ore") >= 3) {
+      return deliver(ctx);
+    }
+    return mineNearest(ctx);
+  }
+  function mineNearest(ctx: RobotContext): Intent | null {
+    const veins = ctx.scan("iron_vein");
+    if (veins.length === 0) {
+      return null;
+    }
+    const vein = veins[0];
+    if (!ctx.isInRange(vein.id)) {
+      return ctx.moveTo(vein.pos);
+    }
+    return ctx.mine(vein.id);
+  }
+  function deliver(ctx: RobotContext): Intent | null {
+    const furnaces = ctx.scan("furnace");
+    if (furnaces.length === 0) {
+      return null;
+    }
+    const furnace = furnaces[0];
+    if (!ctx.isInRange(furnace.id)) {
+      return ctx.moveTo(furnace.pos);
+    }
+    return ctx.put(furnace.id, "iron_ore", 3);
+  }
+`;
+
+/** Finds the iron vein closest to the robot and two free tiles beside it. */
+function findMineSite(world: World): {
+  vein: { x: number; y: number };
+  robot: { x: number; y: number };
+  furnace: { x: number; y: number };
+} {
+  const robot = { x: world.robots.x[0], y: world.robots.y[0] };
+  let best: { x: number; y: number } | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let y = 0; y < world.terrain.height; y += 1) {
+    for (let x = 0; x < world.terrain.width; x += 1) {
+      if (world.terrain.get(x, y) !== 1) {
+        continue;
+      }
+      const dx = x - robot.x;
+      const dy = y - robot.y;
+      const distance = dx * dx + dy * dy;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { x, y };
+      }
+    }
+  }
+  if (best === null) {
+    throw new Error("no iron vein");
+  }
+  const free: Array<{ x: number; y: number }> = [];
+  for (let radius = 1; radius <= 8 && free.length < 2; radius += 1) {
+    for (let y = best.y - radius; y <= best.y + radius; y += 1) {
+      for (let x = best.x - radius; x <= best.x + radius; x += 1) {
+        if (world.terrain.get(x, y) === ROCK) {
+          continue;
+        }
+        if (world.structureAt.has(y * world.terrain.width + x)) {
+          continue;
+        }
+        if (free.some((tile) => tile.x === x && tile.y === y)) {
+          continue;
+        }
+        free.push({ x, y });
+        if (free.length >= 2) {
+          break;
+        }
+      }
+      if (free.length >= 2) {
+        break;
+      }
+    }
+  }
+  if (free.length < 2) {
+    throw new Error("no free tiles beside the vein");
+  }
+  return { vein: best, robot: free[0], furnace: free[1] };
+}
+
+/** Moves a robot to a tile and clears any manual action before deploying. */
+function placeRobot(world: World, id: number, x: number, y: number): void {
+  world.robots.x[id] = x + 0.5;
+  world.robots.y[id] = y + 0.5;
+  world.robots.clearPath(id);
+  world.robots.clearAction(id);
+  world.robots.wander[id] = 0;
+}
+
+/** Places a furnace next to the vein, paying its cost from player inventory. */
+function placeFurnace(world: World, x: number, y: number): void {
+  queueOrder(world, { kind: "place", structure: "furnace", x, y, rotation: 0 });
+  applyOrders(world);
+}
+
+describe("scripting runtime", () => {
+  it("deploys a helper script that mines and delivers unattended", () => {
+    const world = createWorld(101, 1);
+    const site = findMineSite(world);
+    placeFurnace(world, site.furnace.x, site.furnace.y);
+    placeRobot(world, 0, site.robot.x, site.robot.y);
+
+    const furnace = world.structures[0];
+    expect(furnace).toBeDefined();
+    const result = world.script.deploy([0], MINE_AND_DELIVER, "miner", world.seed);
+    expect(result.ok).toBe(true);
+    expect(result.applied).toEqual([0]);
+
+    for (let tick = 0; tick < 12_000; tick += 1) {
+      step(world);
+    }
+
+    const script = world.script.states([0])[0];
+    expect(script.error).toBeNull();
+    expect(world.robots.cargoCount(0) + (furnace?.input[ITEM_INDEX.iron_ore] ?? 0)).toBeGreaterThan(0);
+  });
+
+  it("preserves progress when the same intent is re-issued", () => {
+    const world = createWorld(102, 1);
+    const site = findMineSite(world);
+    placeRobot(world, 0, site.vein.x, site.vein.y);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.wait(1000);
+      }`,
+      "waiter",
+      world.seed
+    );
+    step(world);
+    const before = world.robots.actionProgress[0];
+    step(world);
+    expect(world.robots.action[0]).toBe(5);
+    expect(world.robots.actionProgress[0]).toBeGreaterThan(before);
+  });
+
+  it("resets top-level state when a script is redeployed", () => {
+    const world = createWorld(103, 1);
+    const source = `
+      let n = 0;
+      export function main(ctx: RobotContext): Intent | null {
+        n += 1;
+        ctx.memory.n = n;
+        return null;
+      }
+    `;
+    world.script.deploy([0], source, "counter", world.seed);
+    for (let i = 0; i < 5; i += 1) {
+      step(world);
+    }
+    expect(world.script.states([0])[0].memory).toMatchObject({ n: 5 });
+
+    world.script.deploy([0], source, "counter", world.seed);
+    expect(world.script.states([0])[0].memory).toMatchObject({});
+    step(world);
+    expect(world.script.states([0])[0].memory).toMatchObject({ n: 1 });
+  });
+
+  it("halts one bad robot without stopping a good one", () => {
+    const world = createWorld(104, 2);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null { return missingName; }`,
+      "bad",
+      world.seed
+    );
+    world.script.deploy(
+      [1],
+      `export function main(ctx: RobotContext): Intent | null { ctx.memory.ok = true; return null; }`,
+      "good",
+      world.seed
+    );
+    for (let i = 0; i < 3; i += 1) {
+      step(world);
+    }
+    const states = world.script.states([0, 1]);
+    expect(states[0].error?.message).toMatch(/not defined/);
+    expect(states[1].error).toBeNull();
+    expect(states[1].memory).toMatchObject({ ok: true });
+  });
+
+  it("runs a three-helper script identically to its inlined form", () => {
+    const scripted = createWorld(105, 1);
+    const inlined = createWorld(105, 1);
+    const site = findMineSite(scripted);
+    placeFurnace(scripted, site.furnace.x, site.furnace.y);
+    placeFurnace(inlined, site.furnace.x, site.furnace.y);
+    placeRobot(scripted, 0, site.robot.x, site.robot.y);
+    placeRobot(inlined, 0, site.robot.x, site.robot.y);
+
+    const inlinedSource = `
+      export function main(ctx: RobotContext): Intent | null {
+        if (ctx.carrying("iron_ore") >= 3) {
+          const furnaces = ctx.scan("furnace");
+          if (furnaces.length === 0) { return null; }
+          const furnace = furnaces[0];
+          if (!ctx.isInRange(furnace.id)) { return ctx.moveTo(furnace.pos); }
+          return ctx.put(furnace.id, "iron_ore", 3);
+        }
+        const veins = ctx.scan("iron_vein");
+        if (veins.length === 0) { return null; }
+        const vein = veins[0];
+        if (!ctx.isInRange(vein.id)) { return ctx.moveTo(vein.pos); }
+        return ctx.mine(vein.id);
+      }
+    `;
+    scripted.script.deploy([0], MINE_AND_DELIVER, "helpers", scripted.seed);
+    inlined.script.deploy([0], inlinedSource, "inlined", inlined.seed);
+
+    for (let i = 0; i < 600; i += 1) {
+      step(scripted);
+      step(inlined);
+    }
+    expect(hashWorld(scripted)).toBe(hashWorld(inlined));
+  });
+
+  it("keeps script state out of other robots and caps save data", () => {
+    const world = createWorld(106, 2);
+    world.script.deploy(
+      [0, 1],
+      `let n = 0;
+       export function main(ctx: RobotContext): Intent | null { n += 1; ctx.memory.n = n; return null; }`,
+      "shared",
+      world.seed
+    );
+    step(world);
+    step(world);
+    const states = world.script.states([0, 1]);
+    expect(states[0].memory).toMatchObject({ n: 2 });
+    expect(states[1].memory).toMatchObject({ n: 2 });
+
+    const save = world.script.save();
+    expect(save.programs).toHaveLength(1);
+    expect(save.robots).toHaveLength(2);
+
+    const restored = createWorld(106, 2);
+    restored.script.restore(save, restored.seed);
+    const restoredStates = restored.script.states([0, 1]);
+    expect(restoredStates[0].memory).toMatchObject({ n: 2 });
+    expect(restoredStates[1].memory).toMatchObject({ n: 2 });
+  });
+
+  it("runs 100 robots deterministically under the per-call budget", () => {
+    const ids = Array.from({ length: 100 }, (_value, index) => index);
+    const source = `
+      export function main(ctx: RobotContext): Intent | null {
+        ctx.memory.ticks = (ctx.memory.ticks ?? 0) + 1;
+        if (ctx.memory.ticks % 20 === 0) {
+          ctx.log("tick " + ctx.memory.ticks);
+        }
+        const veins = ctx.scan("iron_vein");
+        if (veins.length > 0 && ctx.carrying("iron_ore") < 3) {
+          return ctx.moveTo(veins[0].pos);
+        }
+        return null;
+      }
+    `;
+    const first = createWorld(108, 100);
+    const second = createWorld(108, 100);
+    first.script.deploy(ids, source, "hundred", first.seed);
+    second.script.deploy(ids, source, "hundred", second.seed);
+    for (let tick = 0; tick < 100; tick += 1) {
+      step(first);
+      step(second);
+    }
+    expect(hashWorld(first)).toBe(hashWorld(second));
+    expect(first.script.states([0, 99]).every((state) => state.error === null)).toBe(
+      true
+    );
+  });
+
+  it("does not let a null return erase a manual order", () => {
+    const world = createWorld(107, 1);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null { return null; }`,
+      "idle",
+      world.seed
+    );
+    queueOrder(world, { kind: "work", ids: [0], working: true });
+    applyOrders(world);
+    expect(world.robots.pinned[0]).toBe(1);
+    step(world);
+    expect(world.robots.pinned[0]).toBe(1);
+  });
+});

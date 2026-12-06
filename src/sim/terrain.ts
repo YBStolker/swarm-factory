@@ -1,4 +1,5 @@
 import { mulberry32 } from "./rng";
+import type { ResourceKind } from "../content";
 
 export const MAP_W = 128;
 export const MAP_H = 128;
@@ -37,6 +38,7 @@ export class Terrain {
   readonly chunkRows: number;
   readonly chunks: Chunk[];
 
+  /** Allocates tile storage and a blocked-flag bitmap. */
   constructor(width: number, height: number, chunkSize = CHUNK_SIZE) {
     this.width = width;
     this.height = height;
@@ -57,6 +59,7 @@ export class Terrain {
     }
   }
 
+  /** Reads one tile kind, returning ROCK outside the map. */
   get(tx: number, ty: number): number {
     if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) {
       return ROCK;
@@ -70,6 +73,7 @@ export class Terrain {
     ];
   }
 
+  /** Writes one tile kind inside map bounds. */
   set(tx: number, ty: number, value: number): void {
     if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) {
       return;
@@ -83,14 +87,17 @@ export class Terrain {
     ] = value;
   }
 
+  /** Reports whether a tile blocks movement. */
   isBlocked(tx: number, ty: number): boolean {
     return this.get(tx, ty) === ROCK;
   }
 
+  /** Reports whether a fractional world position is blocked. */
   isBlockedAt(x: number, y: number): boolean {
     return this.isBlocked(Math.floor(x), Math.floor(y));
   }
 
+  /** Splits the terrain into chunk buffers for the renderer. */
   chunkData(): ChunkData[] {
     return this.chunks.map((chunk) => ({
       cx: chunk.cx,
@@ -100,6 +107,7 @@ export class Terrain {
     }));
   }
 
+  /** Searches outward for the nearest unblocked tile. */
   nearestFree(
     tx: number,
     ty: number,
@@ -159,6 +167,7 @@ export class Terrain {
     return positions;
   }
 
+  /** Clears a rectangular region to GRASS. */
   clearRect(x: number, y: number, width: number, height: number): void {
     for (let ty = y; ty < y + height; ty += 1) {
       for (let tx = x; tx < x + width; tx += 1) {
@@ -168,6 +177,7 @@ export class Terrain {
   }
 }
 
+/** Builds the seeded 128x128 map with ore and rock patches. */
 export function generateTerrain(seed: number): Terrain {
   const rng = mulberry32(seed);
   const terrain = new Terrain(MAP_W, MAP_H);
@@ -197,6 +207,7 @@ export function generateTerrain(seed: number): Terrain {
   return terrain;
 }
 
+/** Paints a circular ore patch. */
 function oreBlob(
   terrain: Terrain,
   rng: () => number,
@@ -217,6 +228,7 @@ function oreBlob(
   }
 }
 
+/** Paints a circular rock obstacle. */
 function rockBlob(
   terrain: Terrain,
   cx: number,
@@ -234,6 +246,7 @@ function rockBlob(
   }
 }
 
+/** Samples a free tile, falling back to the map centre. */
 export function randomFreeTile(
   terrain: Terrain,
   rng: () => number
@@ -249,4 +262,23 @@ export function randomFreeTile(
     Math.floor(terrain.width / 2),
     Math.floor(terrain.height / 2)
   );
+}
+
+/** Maps a terrain tile to its script-visible resource kind, if any. */
+export function resourceKindAt(
+  terrain: Terrain,
+  x: number,
+  y: number
+): ResourceKind | null {
+  const tile = terrain.get(x, y);
+  if (tile === IRON) {
+    return "iron_vein";
+  }
+  if (tile === COPPER) {
+    return "copper_vein";
+  }
+  if (tile === COAL) {
+    return "coal_vein";
+  }
+  return null;
 }

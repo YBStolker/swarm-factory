@@ -8,6 +8,7 @@ export class Camera {
   private cy: number;
   private zoom = 0.9;
 
+  /** Centres the camera on the map. */
   constructor(
     private readonly worldWidth: number,
     private readonly worldHeight: number
@@ -16,12 +17,14 @@ export class Camera {
     this.cy = worldHeight / 2;
   }
 
+  /** Pans by screen pixels converted to world units. */
   pan(dxScreen: number, dyScreen: number): void {
     this.cx -= dxScreen / this.zoom;
     this.cy -= dyScreen / this.zoom;
     this.clampCenter();
   }
 
+  /** Zooms around a screen anchor and keeps it stable. */
   zoomAt(
     screenX: number,
     screenY: number,
@@ -42,6 +45,7 @@ export class Camera {
     this.clampCenter();
   }
 
+  /** Converts a screen point into world pixels. */
   screenToWorld(
     screenX: number,
     screenY: number,
@@ -54,6 +58,7 @@ export class Camera {
     };
   }
 
+  /** Applies the camera transform to a Pixi container. */
   apply(container: Container, viewWidth: number, viewHeight: number): void {
     container.scale.set(this.zoom);
     container.position.set(
@@ -81,6 +86,7 @@ export class Camera {
     return this.zoom;
   }
 
+  /** Keeps the camera centre inside the map. */
   private clampCenter(): void {
     this.cx = Math.min(this.worldWidth, Math.max(0, this.cx));
     this.cy = Math.min(this.worldHeight, Math.max(0, this.cy));

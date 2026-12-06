@@ -57,6 +57,43 @@ test("hand-crafts from the inventory", async ({ page }) => {
     .toBe(before + 1);
 });
 
+test("opens the editor, type-checks, and deploys a program", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("200");
+
+  await page.getByTestId("script-open").click();
+  const dialog = page.getByRole("dialog", { name: "robot program" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("outline")).toBeVisible();
+  await expect(dialog.getByText("clean")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "close" }).click();
+
+  const canvas = page.locator("canvas").first();
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.getByRole("button", { name: "pause" }).click();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(async () => Number(await page.getByTestId("selection-count").textContent()))
+    .toBeGreaterThan(0);
+
+  await page.getByTestId("script-open").click();
+  await page.getByTestId("script-deploy").click();
+  await expect(page.getByTestId("deploy-result")).toContainText(
+    /deployed miner to \d+ robot/
+  );
+  await expect(page.getByTestId("script-status")).toContainText("miner");
+  await expect(page.getByTestId("script-status")).toContainText("running");
+});
+
 test("builds a drill on ore, fuels it, and collects output", async ({
   page,
 }) => {

@@ -1,0 +1,228 @@
+import {
+  INTERACT_RADIUS,
+  ITEM_KINDS,
+  RECIPES_BY_ID,
+  RESOURCE_KINDS,
+  SCAN_RADIUS,
+  STRUCTURE_KINDS,
+  type ItemKind,
+  type RecipeId,
+  type StructureKind,
+} from "../content";
+import {
+  ScriptArray,
+  ScriptIntent,
+  ScriptNative,
+  ScriptObject,
+  frozenObject,
+  type IntentOp,
+  type ScriptValue,
+} from "./value";
+
+/** A tile coordinate returned by a host lookup. */
+export interface TilePoint {
+  x: number;
+  y: number;
+}
+
+/** The simulation services the context exposes to one robot. */
+export interface ScriptHost {
+  id: number;
+  x: number;
+  y: number;
+  capacity: number;
+  time: number;
+  memory: ScriptObject;
+  random(): number;
+  log(message: string): void;
+  carrying(item: ItemKind): number;
+  scan(kind: string): ScriptArray;
+  structureTile(id: number): TilePoint | null;
+  resourceTile(id: number): TilePoint | null;
+  robotTile(id: number): TilePoint | null;
+  isInRange(id: number): boolean;
+  action(): ScriptObject | null;
+  distanceTo(x: number, y: number): number;
+  intent(op: IntentOp): ScriptIntent;
+}
+
+/**
+ * Builds the frozen `ctx` object for one evaluation. Every command closes over
+ * the host adapter, so user code never receives a live entity or a host
+ * function it can inspect.
+ */
+export function createContext(host: ScriptHost): ScriptObject {
+  const context = new ScriptObject();
+  context.props.set("id", host.id);
+  context.props.set("pos", frozenObject([["x", Math.floor(host.x)], ["y", Math.floor(host.y)]]));
+  context.props.set("capacity", host.capacity);
+  context.props.set("scanRadius", SCAN_RADIUS);
+  context.props.set("interactRadius", INTERACT_RADIUS);
+  context.props.set("time", host.time);
+  context.props.set("memory", host.memory);
+  context.props.set("action", host.action());
+  context.props.set("carrying", new ScriptNative("carrying", (interpreter, args) => {
+    const item = itemArg(interpreter, args[0], "carrying");
+    return host.carrying(item);
+  }));
+  context.props.set("has", new ScriptNative("has", (interpreter, args) => {
+    const item = itemArg(interpreter, args[0], "has");
+    const count = interpreter.number(args[1] ?? 0, "has");
+    return host.carrying(item) >= count;
+  }));
+  context.props.set("scan", new ScriptNative("scan", (interpreter, args) => {
+    const kind = interpreter.string(args[0], "scan");
+    if (!isWorldKind(kind)) {
+      interpreter.halt(`scan cannot find \`${kind}\`; pass a structure, robot, or resource kind`);
+    }
+    return host.scan(kind);
+  }));
+  context.props.set("isInRange", new ScriptNative("isInRange", (interpreter, args) => {
+    const id = interpreter.number(args[0], "isInRange");
+    return host.isInRange(id);
+  }));
+  context.props.set("distanceTo", new ScriptNative("distanceTo", (interpreter, args) => {
+    const tile = tileArg(interpreter, args[0], "distanceTo");
+    return host.distanceTo(tile.x, tile.y);
+  }));
+  context.props.set("log", new ScriptNative("log", (interpreter, args) => {
+    host.log(interpreter.string(args[0], "log"));
+    return undefined;
+  }));
+  context.props.set("random", new ScriptNative("random", () => host.random()));
+  context.props.set("wait", new ScriptNative("wait", (interpreter, args) => {
+    const ms = Math.max(0, Math.min(60_000, interpreter.number(args[0] ?? 0, "wait")));
+    return host.intent({ kind: "wait", ms });
+  }));
+  context.props.set("moveTo", new ScriptNative("moveTo", (interpreter, args) => {
+    const tile = tileArg(interpreter, args[0], "moveTo");
+    return host.intent({ kind: "move", x: tile.x, y: tile.y });
+  }));
+  context.props.set("mine", new ScriptNative("mine", (interpreter, args) => {
+    const id = interpreter.number(args[0], "mine");
+    const tile = host.resourceTile(id);
+    return host.intent({ kind: "mine", x: tile?.x ?? -1, y: tile?.y ?? -1 });
+  }));
+  context.props.set("put", new ScriptNative("put", (interpreter, args) => {
+    const id = interpreter.number(args[0], "put");
+    const item = itemArg(interpreter, args[1], "put");
+    const count = optionalCount(interpreter, args[2], "put");
+    const tile = host.structureTile(id);
+    return host.intent({
+      kind: "put",
+      x: tile?.x ?? -1,
+      y: tile?.y ?? -1,
+      item,
+      count,
+    });
+  }));
+  context.props.set("take", new ScriptNative("take", (interpreter, args) => {
+    const id = interpreter.number(args[0], "take");
+    const item = itemArg(interpreter, args[1], "take");
+    const count = optionalCount(interpreter, args[2], "take");
+    const tile = host.structureTile(id);
+    return host.intent({
+      kind: "take",
+      x: tile?.x ?? -1,
+      y: tile?.y ?? -1,
+      item,
+      count,
+    });
+  }));
+  context.props.set("build", new ScriptNative("build", (interpreter, args) => {
+    const kind = interpreter.string(args[0], "build");
+    if (!isBuildKind(kind)) {
+      interpreter.halt(`build cannot create \`${kind}\`; pass a structure or "robot"`);
+    }
+    const tile = tileArg(interpreter, args[1], "build");
+    const recipe = optionalRecipe(interpreter, args[2]);
+    return host.intent({
+      kind: "build",
+      structure: kind,
+      x: tile.x,
+      y: tile.y,
+      recipe,
+    });
+  }));
+  context.frozen = true;
+  return context;
+}
+
+/** Validates an item kind argument and returns its canonical name. */
+function itemArg(
+  interpreter: { halt(message: string): never },
+  value: ScriptValue,
+  where: string
+): ItemKind {
+  if (typeof value !== "string" || !ITEM_KINDS.includes(value as ItemKind)) {
+    interpreter.halt(`${where} expects an item kind such as "iron_ore"`);
+  }
+  return value as ItemKind;
+}
+
+/** Reads an optional positive item count, rejecting negatives and fractions. */
+function optionalCount(
+  interpreter: { halt(message: string): never; number(value: ScriptValue, where: string): number },
+  value: ScriptValue,
+  where: string
+): number | null {
+  if (value === undefined) {
+    return null;
+  }
+  const count = Math.floor(interpreter.number(value, where));
+  if (count <= 0) {
+    interpreter.halt(`${where} count must be a positive whole number`);
+  }
+  return count;
+}
+
+/** Validates an optional assembler recipe name. */
+function optionalRecipe(
+  interpreter: { halt(message: string): never },
+  value: ScriptValue
+): RecipeId | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (typeof value !== "string" || RECIPES_BY_ID[value as RecipeId] === undefined) {
+    interpreter.halt("build expects a recipe id such as \"iron_gear\"");
+  }
+  return value as RecipeId;
+}
+
+/** Reads a Tile-shaped object from user code. */
+function tileArg(
+  interpreter: { halt(message: string): never; number(value: ScriptValue, where: string): number },
+  value: ScriptValue,
+  where: string
+): TilePoint {
+  if (!(value instanceof ScriptObject)) {
+    interpreter.halt(`${where} expects a Tile such as { x: 10, y: 20 }`);
+  }
+  const x = value.get("x");
+  const y = value.get("y");
+  if (x === undefined || y === undefined) {
+    interpreter.halt(`${where} expects a Tile with x and y`);
+  }
+  return {
+    x: Math.floor(interpreter.number(x, where)),
+    y: Math.floor(interpreter.number(y, where)),
+  };
+}
+
+/** True for the three object families that scan can return. */
+function isWorldKind(kind: string): boolean {
+  return (
+    kind === "robot" ||
+    isBuildKind(kind) ||
+    (RESOURCE_KINDS as readonly string[]).includes(kind)
+  );
+}
+
+/** True for structure kinds plus the buildable robot entity. */
+function isBuildKind(kind: string): boolean {
+  return kind === "robot" || STRUCTURE_KINDS.includes(kind as StructureKind);
+}
+
+/** Re-exported so callers can type a host without importing content. */
+export type { StructureKind };

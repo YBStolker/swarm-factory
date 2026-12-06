@@ -1,7 +1,9 @@
 import type {
+  DeployMessage,
   FromWorker,
   GroundState,
   ResourceState,
+  ScriptRobotState,
   Speed,
   StructureState,
   WorldStateMessage,
@@ -34,6 +36,8 @@ export interface Stats {
   selection: RobotView[];
   world: WorldStateMessage | null;
   target: TargetView | null;
+  scripts: Readonly<Record<number, ScriptRobotState>>;
+  deploy: DeployMessage | null;
 }
 
 export interface Client {
@@ -48,6 +52,9 @@ export interface Client {
   deconstruct(x: number, y: number): void;
   deposit(x: number, y: number, item: ItemKind, count: number): void;
   cancelOrders(ids: readonly number[]): void;
+  deploy(ids: readonly number[], source: string, name: string): void;
+  watch(ids: readonly number[]): void;
+  rename(id: number, name: string): void;
   destroy(): void;
 }
 
@@ -55,6 +62,7 @@ const STATS_INTERVAL_MS = 200;
 const FPS_INTERVAL_MS = 500;
 const MINIMAP_INTERVAL_MS = 100;
 
+/** Creates the Pixi scene, sim worker, minimap, and render loop. */
 export async function createClient(
   canvas: HTMLCanvasElement,
   minimapCanvas: HTMLCanvasElement,
@@ -65,20 +73,27 @@ export async function createClient(
   let selected = new Set<number>();
   let latestSnapshot: WorldStateMessage | null = null;
   let targetTile: WorldTarget | null = null;
+  let scripts: Record<number, ScriptRobotState> = {};
+  let deployResult: DeployMessage | null = null;
 
   const scene: Scene = await createScene(canvas, host, {
+    /** Tracks selected ids and asks the worker for their script state. */
     onSelection(ids): void {
       selected = new Set(ids);
+      worker.postMessage({ type: "watch", ids });
     },
+    /** Sends a move order for the current selection. */
     onMoveOrder(x, y): void {
       const ids = scene.selection.slice();
       if (ids.length > 0) {
         worker.postMessage({ type: "move", ids, x, y });
       }
     },
+    /** Stores the world tile selected in the scene. */
     onTarget(target): void {
       targetTile = target;
     },
+    /** Sends a harvest, take, or put order for the selection. */
     onOrder(tool, x, y): void {
       const ids = scene.selection.slice();
       if (ids.length === 0) {
@@ -90,9 +105,11 @@ export async function createClient(
           : { type: tool, ids, x, y }
       );
     },
+    /** Sends a deconstruct command for one tile. */
     onDeconstruct(x, y): void {
       worker.postMessage({ type: "deconstruct", x, y });
     },
+    /** Sends a player placement command. */
     onPlace(kind, x, y, rotation, recipe): void {
       worker.postMessage({
         type: "place",
@@ -103,6 +120,7 @@ export async function createClient(
         recipe: recipe ?? undefined,
       });
     },
+    /** Returns to select mode after cancelling a build. */
     onCancelBuild(): void {
       scene.setTool("select");
       onToolChange("select");
@@ -133,6 +151,21 @@ export async function createClient(
     if (message.type === "state") {
       latestSnapshot = message;
       scene.setWorldState(message);
+      return;
+    }
+    if (message.type === "deployResult") {
+      deployResult = message;
+      if (message.ok) {
+        worker.postMessage({ type: "watch", ids: message.applied });
+      }
+      return;
+    }
+    if (message.type === "scripts") {
+      const next: Record<number, ScriptRobotState> = { ...scripts };
+      for (const robot of message.robots) {
+        next[robot.id] = robot;
+      }
+      scripts = next;
       return;
     }
     scene.pushSnapshot(message);
@@ -176,6 +209,8 @@ export async function createClient(
         selection: scene.getRobotViews(scene.selection),
         world: latestSnapshot,
         target: resolveTarget(latestSnapshot, targetTile),
+        scripts,
+        deploy: deployResult,
       });
     }
 
@@ -185,26 +220,32 @@ export async function createClient(
   frameHandle = requestAnimationFrame(loop);
 
   return {
+    /** Changes simulation speed and notifies the worker. */
     setSpeed(next: Speed): void {
       speed = next;
       worker.postMessage({ type: "speed", speed: next });
     },
+    /** Pins or resumes the selected robots. */
     setWork(ids: readonly number[], working: boolean): void {
       if (ids.length > 0) {
         worker.postMessage({ type: "work", ids, working });
       }
     },
+    /** Enables or disables wandering for the selection. */
     setWander(ids: readonly number[], enabled: boolean): void {
       if (ids.length > 0) {
         worker.postMessage({ type: "wander", ids, enabled });
       }
     },
+    /** Changes the scene input tool. */
     setTool(tool: SceneTool, build: BuildSpec | null = null): void {
       scene.setTool(tool, build);
     },
+    /** Rotates the build ghost and returns its new rotation. */
     rotateBuild(): number {
       return scene.rotateBuild();
     },
+    /** Sends a mine, take, or put order from the target panel. */
     order(tool: "mine" | "take" | "put", x: number, y: number): void {
       const ids = scene.selection.slice();
       if (ids.length > 0) {
@@ -215,23 +256,43 @@ export async function createClient(
         );
       }
     },
+    /** Requests one hand-craft. */
     craft(recipe: RecipeId): void {
       worker.postMessage({ type: "craft", recipe });
     },
+    /** Requests collection at one tile. */
     collect(x: number, y: number): void {
       worker.postMessage({ type: "collect", x, y });
     },
+    /** Requests deconstruction at one tile. */
     deconstruct(x: number, y: number): void {
       worker.postMessage({ type: "deconstruct", x, y });
     },
+    /** Deposits inventory items into a structure. */
     deposit(x: number, y: number, item: ItemKind, count: number): void {
       worker.postMessage({ type: "deposit", x, y, item, count });
     },
+    /** Cancels executor actions for the selection. */
     cancelOrders(ids: readonly number[]): void {
       if (ids.length > 0) {
         worker.postMessage({ type: "cancel", ids });
       }
     },
+    /** Compiles a program and assigns it to selected robots. */
+    deploy(ids: readonly number[], source: string, name: string): void {
+      if (ids.length > 0) {
+        worker.postMessage({ type: "deploy", ids, source, name });
+      }
+    },
+    /** Subscribes the inspector to script updates for robot ids. */
+    watch(ids: readonly number[]): void {
+      worker.postMessage({ type: "watch", ids });
+    },
+    /** Names one robot. */
+    rename(id: number, name: string): void {
+      worker.postMessage({ type: "rename", id, name });
+    },
+    /** Stops the render loop and terminates both workers. */
     destroy(): void {
       destroyed = true;
       cancelAnimationFrame(frameHandle);
@@ -241,6 +302,7 @@ export async function createClient(
   };
 }
 
+/** Joins a tile with its current structure, resource, and drop. */
 function resolveTarget(
   world: WorldStateMessage | null,
   tile: WorldTarget | null

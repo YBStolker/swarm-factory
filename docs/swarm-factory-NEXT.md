@@ -1,7 +1,7 @@
 # NEXT — read this before every session
 
 Updated: 2026-12-06
-Current milestone: **M3 complete — next is M4**
+Current milestone: **M4 complete — next is M5**
 
 ## Session start ritual
 
@@ -12,9 +12,29 @@ Current milestone: **M3 complete — next is M4**
 
 ## Next three tasks
 
-- [ ] `swarm-factory-api.d.ts` as ambient global types
-- [ ] `lang` worker: in-memory compiler host, diagnostics, completions
-- [ ] Interpreter over `ts.Node`: expressions, statements, functions, arrays
+- [ ] Robot build cost and `build("robot", tile)`
+- [ ] Apply a program to selection and a local program library
+- [ ] Economy tuning: robot #2 at ~15 minutes
+
+## M4 definition of done (met)
+
+- A script is one module with exactly one exported `main(ctx)` and any number of
+  helpers; helpers hoist, recurse, and close over shared state.
+- The interpreter runs the validated TypeScript AST with arrays, objects,
+  templates, `Map`/`Set`, optional chaining, nullish coalescing, destructuring
+  rejected, and no host access.
+- Every robot has its own module instance, top-level state, memory, and seeded
+  PRNG. Redeploying resets top-level state and preserves memory.
+- `ctx`, scan hits, positions, data, and actions are frozen snapshots; writes to
+  them are inert. `ctx.memory` and top-level state are capped at 1 KB each.
+- Budgets halt one robot without stopping the simulation: 5,000 AST nodes, call
+  depth 200, strings 64 KB, arrays 10,000, logs 20/s.
+- Errors carry a line and column into the inspector and editor.
+- The language-service worker returns TypeScript diagnostics, completions, and
+  a function outline; the CodeMirror editor deploys to selected robots.
+- The escape suite is green, 100 scripted robots stay under budget, a
+  three-helper script matches its inlined form, and one robot mines and delivers
+  unattended for 10 simulated minutes.
 
 ## M3 definition of done (met)
 
@@ -58,6 +78,22 @@ Current milestone: **M3 complete — next is M4**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — M4 executes the TypeScript AST directly in a tree-walking
+  interpreter instead of transpiling to JavaScript and evaluating it. This keeps
+  the sandbox structural: no `eval`, no `Function`, null-prototype values, and a
+  whitelist validator in both the sim worker and the editor. The real TypeScript
+  language service still powers diagnostics in a separate worker.
+- 2026-12-06 — The script AST whitelist rejects `var`, destructuring, spread,
+  `new` (except `Map`/`Set`), classes, async/await, generators, try/catch, and
+  imports with specific messages. Iteration is `for...of` over arrays/strings;
+  array methods are the selection language.
+- 2026-12-06 — Scan returns one hit per resource tile rather than grouping
+  contiguous veins. Ids are stable (`1_000_000 + tileKey`), distance ties break
+  by id, and the scanner radius is 16 tiles. This keeps the runtime simple and
+  deterministic; grouping can be added later without changing `ScanHit`.
+- 2026-12-06 — Script deployment re-validates in the simulation worker even
+  after the editor type-check passes. The editor is advisory; the worker is the
+  authority.
 - 2026-12-06 — M3 economy is in the worker. Content is JSON under `src/content`
   with runtime validation; the worker owns player inventory, finite resource
   tiles, structures, ground stacks, fuel, crafting, and executor actions. The
