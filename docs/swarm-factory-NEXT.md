@@ -1,0 +1,202 @@
+# NEXT — read this before every session
+
+Updated: 2026-12-06
+Current milestone: **M3 complete — next is M4**
+
+## Session start ritual
+
+1. Read this file top to bottom.
+2. Run the test suite. If it is red, fix that first — nothing else.
+3. Pick the first unchecked task below.
+4. Work in one sitting. Do not start a second milestone.
+
+## Next three tasks
+
+- [ ] `swarm-factory-api.d.ts` as ambient global types
+- [ ] `lang` worker: in-memory compiler host, diagnostics, completions
+- [ ] Interpreter over `ts.Node`: expressions, statements, functions, arrays
+
+## M3 definition of done (met)
+
+- JSON content files for items, recipes, structures, and the starting inventory,
+  validated at load.
+- Finite iron, copper, and coal tiles; drills mine them into output buffers.
+- Furnaces smelt ore with coal fuel; assemblers run a chosen recipe; chests
+  store items.
+- Ground stacks, structure input/output buffers, and a coal fuel slot.
+- Build mode with snapped ghost, validity check, rotation, and deconstruction
+  into a collectable ground stack.
+- Player inventory, hand-crafting, and a recipe browser.
+- Manual tools for mine/harvest, put, take, and deconstruct, plus direct
+  structure deposit/collect.
+- Executor actions have target identity, progress/done/failed state, are
+  preempted by a different target, and preserve progress when the same target is
+  re-issued.
+- Strict `mine` range check; manual harvest approaches first. Put, take, and
+  build approach and interact.
+- Playable by hand with zero scripts.
+
+## M2 definition of done (met)
+
+- One 128×128 chunked map with blocking tiles.
+- 200 robots in a columnar store with a per-tick spatial hash.
+- A* pathfinding with a bounded cache, continuous movement and separation.
+- Click select, box select, hover highlight, inspector, minimap.
+- Working robots are immovable and do not receive separation.
+- Same seed + input log produces the same replay hash.
+- 200 robots render at 60 fps in a headed Chromium window.
+
+## M0 definition of done (historical)
+
+
+- One robot, one ore patch, one furnace, one `<textarea>`.
+- Pressing Run swaps the active `main()` implementation.
+- The robot mines ore, carries it, and fills the furnace unattended.
+- A script using a helper function runs identically to one that inlines it.
+- Two runs from the same seed produce the same result.
+- I have played it for ten minutes and written down whether it is fun.
+
+## Decisions made (append-only)
+
+- 2026-12-06 — M3 economy is in the worker. Content is JSON under `src/content`
+  with runtime validation; the worker owns player inventory, finite resource
+  tiles, structures, ground stacks, fuel, crafting, and executor actions. The
+  main thread renders `state` messages and sends orders.
+- 2026-12-06 — Structure model: drills mine the resource tile under them;
+  furnaces choose iron or copper ore automatically; assemblers fix their recipe
+  at build time; chests are generic storage. Coal is 10 fuel units, and drills
+  and furnaces burn 1 unit per craft. Assemblers do not burn fuel.
+- 2026-12-06 — Hand-crafting can make every item recipe from the player
+  inventory, with no station requirement. Structures are built by the placement
+  tool and consume their cost directly. This keeps M3 playable without scripts;
+  M4 can tighten station rules once machines have real jobs.
+- 2026-12-06 — Manual `harvest` approaches a resource, while the executor `mine`
+  command is strictly range-checked and fails if the robot is already too far.
+  Put, take, and build approach first. Re-issuing the same action target
+  preserves progress; a different target preempts.
+- 2026-12-06 — Renderer: keep PixiJS. The separate ExcaliburJS 1.0 M2 project
+  was benchmarked and deleted; full results are in plan §12. Pixi held 60 fps
+  and 20 UPS at 512²/3,200 robots, while Excalibur’s main-thread TileMap/A*
+  fell to 4–11 fps and 11.9 UPS. The engine-native branch also needed a custom
+  soft-separation fix because hard Arcade robot collisions deadlocked. M3
+  proceeds on the Pixi worker architecture.
+- 2026-12-05 — M2 robots render as batched, tinted sprites. Rebuilding 200
+  `Graphics` circles per frame spent most of the frame budget; sprites keep the
+  scene at 60 fps in a headed browser.
+- 2026-12-05 — Pathfinding is budgeted at eight searches per tick behind a
+  512-entry LRU. Two hundred wander goals therefore spread over 25 ticks instead
+  of landing on one frame.
+- 2026-11-27 — Script model: `export function main(ctx): Intent | null`,
+  re-evaluated constantly, same goal is a no-op.
+- 2026-11-27 — Scripts may define any number of helper functions; exactly one
+  exported `main` is required. (`do` is a reserved word in JS/TS and cannot be
+  used as a function name.)
+- 2026-11-27 — Each robot owns its own module instance; top-level `let`/`const`
+  persist between calls and are saved with the robot.
+- 2026-11-27 — API is primitive and target-based: `moveTo`, `mine`, `put`,
+  `take`, `build`, `wait`. No `mineNearest`, `deliverTo`, or `craft`; those are
+  the player's first helpers.
+- 2026-11-28 — `nearest`/`nearestMachine` replaced by `scan(kind)`, which
+  returns every object of that kind within the scanner's own `scanRadius`.
+  Range is a robot stat, never a script argument.
+- 2026-11-28 — `mine(id)` no longer walks. It fails with "out of range" unless
+  the vein is within `ctx.interactRadius`; the script must `moveTo` first.
+  `isInRange(id)` answers the same test, so scripts can check before acting.
+- 2026-11-28 — `mineRadius` renamed to `interactRadius`, because `isInRange`
+  is a general interaction test, not a mining one.
+- 2026-11-28 — World objects and items are separate id spaces: veins are
+  `iron_vein`/`copper_vein`/`coal_vein`, and they yield `iron_ore`/
+  `copper_ore`/`coal`. `scan` takes a `WorldKind`, `carrying(item)` takes an
+  `ItemKind`.
+- 2026-11-28 — Terminology is one word, object, with two handles: `ObjectKind`
+  (what it is, what you scan for) and `ObjectId` (which one, what you act on).
+  Four kinds: `ItemKind` (carried), `StructureKind` (placed, occupies tiles),
+  `EntityKind` (placed, moves, occupies no tile), `ResourceKind` (natural,
+  occupies tiles, never built). "Machine" is retired in favour of "structure".
+  `scan` takes `WorldKind` = structure | entity | resource, so `scan("iron_ore")`
+  is a compile error.
+- 2026-11-28 — `ScanHit` is generic over the scanned kind and carries `data`,
+  typed by `ObjectDataMap[K]`. The kind argument drives inference, so player
+  code never writes a type argument: `ctx.scan("furnace")[0].data.progress`
+  autocompletes. `any` was rejected: it compiles, suggests nothing, and turns
+  typos into runtime errors. Bare `ScanHit` (default `K = WorldKind`) still
+  works for helpers, with `data` as the union of shapes.
+- 2026-11-28 — Code style for every example: braces on every `if`, even for a
+  single statement. Applies to the `.d.ts` header, the spike, and missions.
+- 2026-11-28 — Movement is continuous and robots collide, superseding "no robot
+  collision". Position is a float in tile units; `ctx.pos` stays the containing
+  tile. Collision is separation steering from a tick-start snapshot, with
+  repulsion capped below desired speed, so a robot always keeps ≥30% of its
+  speed toward its target: jams slow the factory but cannot stop it, and no
+  command can hang, so `ctx.action` needs no `blocked` flag. Working robots are
+  immovable. Structures block by tile; only robot-vs-robot needs a neighbour
+  query, and a per-tick uniform grid keeps it O(k). Same-engine determinism is
+  maintained by fixed sub-steps, `+ - * / sqrt` only, `(distance, id)` ordering,
+  and a deterministic coincident-position fallback; cross-engine bit equality is
+  best-effort and the replay hash is pinned to one engine.
+- 2026-11-28 — `ctx.carrying` is a method, `carrying(item: ItemKind): number`,
+  superseding the zero-filled record. Returns 0 for an item you carry none of,
+  so reads are total by construction rather than by keeping the type and the
+  fill in sync. It also matches the context's grammar: properties are scalars
+  with no argument (`pos`, `capacity`, `scanRadius`), methods are questions with
+  a subject (`scan`, `has`, `distanceTo`, `carrying`). The record's only
+  remaining advantage was enumerating the hold, which nothing needs yet; add
+  `ctx.items()` if that changes. `RobotData.carrying` stays a record because it
+  is snapshot payload, not a query. Autocomplete is unaffected: a string-literal
+  union parameter completes in the editor.
+- 2026-11-28 — Ranges are Euclidean circles measured centre to centre, not
+  Chebyshev tile counts. `interactRadius` starts at 1.5 so the eight surrounding
+  tiles stay reachable; `ScanHit.distance` and `distanceTo` are Euclidean.
+  Movement is straight-line at a constant speed, so the drawn circle and the
+  tested radius are the same shape.
+- 2026-11-28 — `ctx.tick` removed. `ctx.time` is the only clock and is in
+  milliseconds since world creation, so it survives save/load. `wait(ms)` and
+  `RunningAction.elapsed` (was `since`) follow the same unit. Ticks remain an
+  engine detail — fixed timestep is still how determinism works — but nothing
+  in the scripting API counts them.
+- 2026-11-28 — Robot upgrades are designed but **parked until after v1.0**
+  (plan §11). One upgrade slot per robot; one module fills it; an adapter is
+  itself a module that holds 2+ modules; adapters cannot nest. Upgrades change
+  stats the script already reads (`ctx.capacity`, eval interval), so there is no
+  API surface and no script migration. v1.0 only owes it two cheap things:
+  derived stats rather than hardcoded constants, and a versioned robot record.
+- 2026-11-28 — `ScanHit.data` stays a plain property, deep-cloned and frozen at
+  scan time. A lazy getter was considered and rejected: reading the live entity
+  turns a retained hit into a live window (out-of-range reads, dangling refs,
+  saves that depend on when they were taken), and reading a scan-time copy
+  saves nothing. Only a per-tick immutable world view would be both lazy and
+  safe, and that is an architecture change. The clone is ~100 ns; the worst
+  realistic case is under 1% of the sim budget. Revisit only if scan cloning
+  exceeds ~5% of the sim budget at 100 robots, and then fix it with the
+  per-tick view, not a getter.
+- 2026-11-28 — Also rejected: `getData(id)` (cannot be typed without either an
+  explicit type argument or narrowing on a kind you do not have; range-free
+  reads defeat `scanRadius`) and `scanFilter(kind, fn)` (it is
+  `scan("...").filter(...)`, and a named version is `mineNearest` one step
+  away). Selection is taught with array methods, not API verbs. Subset must
+  guarantee `.filter`, `.find`, `.sort`, `.map`, `.reduce`.
+- 2026-11-27 — `ctx.carrying` is a full record (every key present, zero-filled)
+  so scripts never need `?? 0` just to read a count.
+- 2026-11-27 — Typed TS subset, real `typescript` package as parser + checker.
+- 2026-11-27 — No belts in MVP; robots are the transport layer.
+- 2026-11-27 — No backend, no accounts, IndexedDB + JSON export.
+- 2026-11-27 — No `SharedArrayBuffer`; transferable snapshots only.
+
+## Blocked on
+
+(nothing)
+
+## Don't forget
+
+- The interpreter must never hand a live engine object to user code. Pass frozen
+  clones; accept writes only through `ctx.memory` and top-level state.
+- Determinism from the first commit: fixed timestep, entity-id order, seeded RNG.
+- Helper functions are a first-class feature, not a nicety. If they are awkward
+  in the interpreter, the educational goal is not met.
+- Do not polish the spike. It gets deleted.
+
+## Parking lot
+
+Post-MVP ideas go here, not into the current milestone.
+
+-

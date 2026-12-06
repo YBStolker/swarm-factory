@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest";
+import {
+  ITEM_INDEX,
+  itemCount,
+  type ItemKind,
+  type StructureKind,
+} from "../../src/content";
+import { ROCK, type Terrain } from "../../src/sim/terrain";
+import {
+  applyOrders,
+  createWorld,
+  queueOrder,
+  resourceAmount,
+  resourceKindAt,
+  step,
+  type World,
+} from "../../src/sim/world";
+import { PHASE_FAILED, PHASE_WORK, REASON_OUT_OF_RANGE } from "../../src/sim/protocol";
+
+function freeTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
+  return world.terrain.nearestFree(cx, cy, 20, (x, y) => {
+    if (
+      world.terrain.isBlocked(x, y) ||
+      world.structureAt.has(y * world.terrain.width + x)
+    ) {
+      return true;
+    }
+    for (let id = 0; id < world.robots.count; id += 1) {
+      if (
+        Math.floor(world.robots.x[id]) === x &&
+        Math.floor(world.robots.y[id]) === y
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+function resourceTile(terrain: Terrain, kind: "iron" | "copper" | "coal") {
+  for (let y = 0; y < terrain.height; y += 1) {
+    for (let x = 0; x < terrain.width; x += 1) {
+      if (resourceKindAt(terrain, x, y) === `${kind}_vein`) {
+        return { x, y };
+      }
+    }
+  }
+  throw new Error(`no ${kind} vein`);
+}
+
+function place(
+  world: World,
+  structure: StructureKind,
+  x: number,
+  y: number,
+  recipe?: "iron_gear" | "copper_wire" | "circuit"
+): void {
+  queueOrder(world, {
+    kind: "place",
+    structure,
+    x,
+    y,
+    rotation: 0,
+    recipe,
+  });
+  applyOrders(world);
+}
+
+function deposit(world: World, x: number, y: number, item: ItemKind, count: number) {
+  queueOrder(world, { kind: "deposit", x, y, item, count });
+  applyOrders(world);
+}
+
+function collect(world: World, x: number, y: number) {
+  queueOrder(world, { kind: "collect", x, y });
+  applyOrders(world);
+}
+
+function outputCount(world: World, x: number, y: number, item: ItemKind): number {
+  const structure = world.structureAt.get(y * world.terrain.width + x);
+  return structure?.output[ITEM_INDEX[item]] ?? 0;
+}
+
+function run(world: World, ticks: number) {
+  for (let i = 0; i < ticks; i += 1) {
+    step(world);
+  }
+}
+
+describe("economy", () => {
+  it("drill mines the ore tile under it into its output buffer", () => {
+    const world = createWorld(11, 4);
+    const ore = resourceTile(world.terrain, "iron");
+    const before = resourceAmount(world, ore.x, ore.y);
+    place(world, "drill", ore.x, ore.y);
+    deposit(world, ore.x, ore.y, "coal", 10);
+    run(world, 25);
+
+    expect(outputCount(world, ore.x, ore.y, "iron_ore")).toBeGreaterThan(0);
+    expect(resourceAmount(world, ore.x, ore.y)).toBeLessThan(before);
+  });
+
+  it("furnace turns ore and coal into plates", () => {
+    const world = createWorld(12, 4);
+    const tile = freeTile(world);
+    place(world, "furnace", tile.x, tile.y);
+    deposit(world, tile.x, tile.y, "iron_ore", 2);
+    deposit(world, tile.x, tile.y, "coal", 2);
+    run(world, 45);
+
+    expect(outputCount(world, tile.x, tile.y, "iron_plate")).toBe(1);
+    collect(world, tile.x, tile.y);
+    expect(itemCount(world.inventory, "iron_plate")).toBeGreaterThan(0);
+  });
+
+  it("assembler runs the selected recipe", () => {
+    const world = createWorld(13, 4);
+    const tile = freeTile(world);
+    place(world, "assembler", tile.x, tile.y, "iron_gear");
+    deposit(world, tile.x, tile.y, "iron_plate", 2);
+    run(world, 32);
+
+    expect(outputCount(world, tile.x, tile.y, "iron_gear")).toBe(1);
+  });
+
+  it("hand-crafts a recipe from player inventory", () => {
+    const world = createWorld(14, 4);
+    const before = itemCount(world.inventory, "circuit");
+    queueOrder(world, { kind: "craft", recipe: "circuit" });
+    applyOrders(world);
+    expect(itemCount(world.inventory, "circuit")).toBe(before + 1);
+  });
+
+  it("deconstructs into a ground stack and collects it", () => {
+    const world = createWorld(15, 4);
+    const tile = freeTile(world);
+    place(world, "chest", tile.x, tile.y);
+    deposit(world, tile.x, tile.y, "coal", 5);
+    queueOrder(world, { kind: "deconstruct", x: tile.x, y: tile.y });
+    applyOrders(world);
+
+    const stack = world.ground.get(tile.y * world.terrain.width + tile.x);
+    expect(stack).toBeDefined();
+    const coalBefore = itemCount(world.inventory, "coal");
+    collect(world, tile.x, tile.y);
+    expect(itemCount(world.inventory, "coal")).toBe(coalBefore + 5);
+  });
+
+  it("places only on valid tiles and refuses rock", () => {
+    const world = createWorld(16, 4);
+    let rock = { x: -1, y: -1 };
+    for (let y = 0; y < world.terrain.height && rock.x < 0; y += 1) {
+      for (let x = 0; x < world.terrain.width; x += 1) {
+        if (world.terrain.get(x, y) === ROCK) {
+          rock = { x, y };
+          break;
+        }
+      }
+    }
+    const before = world.structures.length;
+    place(world, "chest", rock.x, rock.y);
+    expect(world.structures.length).toBe(before);
+  });
+
+  it("robot approaches and harvests a resource into cargo", () => {
+    const world = createWorld(17, 4);
+    const ore = resourceTile(world.terrain, "iron");
+    queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
+    run(world, 700);
+
+    const cargo =
+      world.robots.cargoCount(0);
+    expect(cargo).toBeGreaterThan(0);
+    expect(
+      world.robots.carried(0, "iron_ore") +
+        world.robots.carried(0, "copper_ore") +
+        world.robots.carried(0, "coal")
+    ).toBeGreaterThan(0);
+    expect(
+      world.robots.actionPhase[0] === PHASE_WORK ||
+        world.robots.actionPhase[0] >= 3
+    ).toBe(true);
+  });
+
+  it("strict mine fails out of range without walking", () => {
+    const world = createWorld(20, 4);
+    const ore = resourceTile(world.terrain, "iron");
+    const x = world.robots.x[0];
+    const y = world.robots.y[0];
+    queueOrder(world, { kind: "mine", ids: [0], x: ore.x, y: ore.y });
+    applyOrders(world);
+    expect(world.robots.actionPhase[0]).toBe(PHASE_FAILED);
+    expect(world.robots.actionReason[0]).toBe(REASON_OUT_OF_RANGE);
+    expect(world.robots.x[0]).toBe(x);
+    expect(world.robots.y[0]).toBe(y);
+  });
+
+  it("re-issuing the same action preserves its progress", () => {
+    const world = createWorld(21, 4);
+    const ore = resourceTile(world.terrain, "iron");
+    queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
+    run(world, 80);
+    const pathIndex = world.robots.pathIndex[0];
+    const progress = world.robots.actionProgress[0];
+    queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
+    applyOrders(world);
+    expect(world.robots.pathIndex[0]).toBe(pathIndex);
+    expect(world.robots.actionProgress[0]).toBe(progress);
+  });
+
+  it("robot puts cargo into a chest and takes it back", () => {
+    const world = createWorld(18, 4);
+    const free = freeTile(world);
+    place(world, "chest", free.x, free.y);
+    world.robots.x[0] = free.x + 1.5;
+    world.robots.y[0] = free.y + 0.5;
+    world.robots.addCargo(0, "coal", 5);
+
+    queueOrder(world, { kind: "put", ids: [0], x: free.x, y: free.y });
+    run(world, 20);
+    const chest = world.structureAt.get(free.y * world.terrain.width + free.x);
+    expect(chest?.input[ITEM_INDEX.coal]).toBe(5);
+    expect(world.robots.cargoCount(0)).toBe(0);
+
+    queueOrder(world, { kind: "take", ids: [0], x: free.x, y: free.y });
+    run(world, 20);
+    expect(world.robots.carried(0, "coal")).toBe(5);
+  });
+
+  it("robot build command consumes carried materials", () => {
+    const world = createWorld(19, 4);
+    const tile = freeTile(world, 64, 64);
+    world.robots.x[0] = tile.x + 2.5;
+    world.robots.y[0] = tile.y + 0.5;
+    world.robots.addCargo(0, "iron_plate", 4);
+
+    queueOrder(world, {
+      kind: "build",
+      ids: [0],
+      structure: "chest",
+      x: tile.x,
+      y: tile.y,
+      rotation: 0,
+    });
+    run(world, 50);
+    expect(world.structureAt.has(tile.y * world.terrain.width + tile.x)).toBe(
+      true
+    );
+  });
+});

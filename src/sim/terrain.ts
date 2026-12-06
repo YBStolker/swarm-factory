@@ -1,0 +1,252 @@
+import { mulberry32 } from "./rng";
+
+export const MAP_W = 128;
+export const MAP_H = 128;
+export const CHUNK_SIZE = 32;
+
+export const GRASS = 0;
+export const IRON = 1;
+export const COPPER = 2;
+export const COAL = 3;
+export const ROCK = 4;
+
+export interface Chunk {
+  readonly cx: number;
+  readonly cy: number;
+  readonly size: number;
+  readonly tiles: Uint8Array;
+}
+
+export interface ChunkData {
+  cx: number;
+  cy: number;
+  size: number;
+  tiles: Uint8Array;
+}
+
+/**
+ * The map is stored as square chunks, each with its own tile buffer. Systems
+ * never need the whole map at once: blocking tests, pathfinding, spawning and
+ * the renderer all work chunk by chunk.
+ */
+export class Terrain {
+  readonly width: number;
+  readonly height: number;
+  readonly chunkSize: number;
+  readonly chunkCols: number;
+  readonly chunkRows: number;
+  readonly chunks: Chunk[];
+
+  constructor(width: number, height: number, chunkSize = CHUNK_SIZE) {
+    this.width = width;
+    this.height = height;
+    this.chunkSize = chunkSize;
+    this.chunkCols = Math.ceil(width / chunkSize);
+    this.chunkRows = Math.ceil(height / chunkSize);
+    this.chunks = [];
+
+    for (let cy = 0; cy < this.chunkRows; cy += 1) {
+      for (let cx = 0; cx < this.chunkCols; cx += 1) {
+        this.chunks.push({
+          cx,
+          cy,
+          size: chunkSize,
+          tiles: new Uint8Array(chunkSize * chunkSize),
+        });
+      }
+    }
+  }
+
+  get(tx: number, ty: number): number {
+    if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) {
+      return ROCK;
+    }
+    const cx = Math.floor(tx / this.chunkSize);
+    const cy = Math.floor(ty / this.chunkSize);
+    const lx = tx - cx * this.chunkSize;
+    const ly = ty - cy * this.chunkSize;
+    return this.chunks[cy * this.chunkCols + cx].tiles[
+      ly * this.chunkSize + lx
+    ];
+  }
+
+  set(tx: number, ty: number, value: number): void {
+    if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) {
+      return;
+    }
+    const cx = Math.floor(tx / this.chunkSize);
+    const cy = Math.floor(ty / this.chunkSize);
+    const lx = tx - cx * this.chunkSize;
+    const ly = ty - cy * this.chunkSize;
+    this.chunks[cy * this.chunkCols + cx].tiles[
+      ly * this.chunkSize + lx
+    ] = value;
+  }
+
+  isBlocked(tx: number, ty: number): boolean {
+    return this.get(tx, ty) === ROCK;
+  }
+
+  isBlockedAt(x: number, y: number): boolean {
+    return this.isBlocked(Math.floor(x), Math.floor(y));
+  }
+
+  chunkData(): ChunkData[] {
+    return this.chunks.map((chunk) => ({
+      cx: chunk.cx,
+      cy: chunk.cy,
+      size: chunk.size,
+      tiles: chunk.tiles.slice(),
+    }));
+  }
+
+  nearestFree(
+    tx: number,
+    ty: number,
+    maxRadius = 8,
+    blockedAt: (x: number, y: number) => boolean = (x, y) =>
+      this.isBlocked(x, y)
+  ): { x: number; y: number } {
+    const cx = Math.floor(tx);
+    const cy = Math.floor(ty);
+    if (!blockedAt(cx, cy)) {
+      return { x: cx, y: cy };
+    }
+
+    for (let radius = 1; radius <= maxRadius; radius += 1) {
+      for (let y = cy - radius; y <= cy + radius; y += 1) {
+        for (let x = cx - radius; x <= cx + radius; x += 1) {
+          if (Math.abs(x - cx) !== radius && Math.abs(y - cy) !== radius) {
+            continue;
+          }
+          if (!blockedAt(x, y)) {
+            return { x, y };
+          }
+        }
+      }
+    }
+
+    return { x: cx, y: cy };
+  }
+
+  /** Free tile centres around `(tx, ty)`, one robot per tile. */
+  spawnPositions(count: number, tx = Math.floor(MAP_W / 2), ty = Math.floor(MAP_H / 2)): { x: number; y: number }[] {
+    const positions: { x: number; y: number }[] = [];
+    const used = new Set<number>();
+
+    for (let radius = 0; positions.length < count && radius < 64; radius += 1) {
+      for (let y = ty - radius; y <= ty + radius; y += 1) {
+        for (let x = tx - radius; x <= tx + radius; x += 1) {
+          if (Math.abs(x - tx) !== radius && Math.abs(y - ty) !== radius) {
+            continue;
+          }
+          if (this.isBlocked(x, y)) {
+            continue;
+          }
+          const key = y * this.width + x;
+          if (used.has(key)) {
+            continue;
+          }
+          used.add(key);
+          positions.push({ x: x + 0.5, y: y + 0.5 });
+          if (positions.length === count) {
+            return positions;
+          }
+        }
+      }
+    }
+
+    return positions;
+  }
+
+  clearRect(x: number, y: number, width: number, height: number): void {
+    for (let ty = y; ty < y + height; ty += 1) {
+      for (let tx = x; tx < x + width; tx += 1) {
+        this.set(tx, ty, GRASS);
+      }
+    }
+  }
+}
+
+export function generateTerrain(seed: number): Terrain {
+  const rng = mulberry32(seed);
+  const terrain = new Terrain(MAP_W, MAP_H);
+  const cx = Math.floor(MAP_W / 2);
+  const cy = Math.floor(MAP_H / 2);
+
+  // Ore is placed relative to the base so the first factory has something to
+  // work with; rocks are scattered and become the first blocking terrain.
+  oreBlob(terrain, rng, cx + 18, cy - 4, 4, IRON);
+  oreBlob(terrain, rng, cx + 28, cy + 18, 3, IRON);
+  oreBlob(terrain, rng, cx - 12, cy + 20, 3, COPPER);
+  oreBlob(terrain, rng, cx - 26, cy - 10, 3, COPPER);
+  oreBlob(terrain, rng, cx - 4, cy - 22, 3, COAL);
+  oreBlob(terrain, rng, cx + 8, cy + 28, 2, COAL);
+
+  for (let i = 0; i < 9; i += 1) {
+    rockBlob(
+      terrain,
+      Math.floor(rng() * MAP_W),
+      Math.floor(rng() * MAP_H),
+      2 + Math.floor(rng() * 4)
+    );
+  }
+
+  // A clear starting yard keeps the first 200 robots out of the rocks and ore.
+  terrain.clearRect(cx - 12, cy - 12, 24, 24);
+  return terrain;
+}
+
+function oreBlob(
+  terrain: Terrain,
+  rng: () => number,
+  cx: number,
+  cy: number,
+  baseRadius: number,
+  kind: number
+): void {
+  const radius = baseRadius + Math.floor(rng() * 3);
+  for (let y = cy - radius; y <= cy + radius; y += 1) {
+    for (let x = cx - radius; x <= cx + radius; x += 1) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy <= radius * radius) {
+        terrain.set(x, y, kind);
+      }
+    }
+  }
+}
+
+function rockBlob(
+  terrain: Terrain,
+  cx: number,
+  cy: number,
+  radius: number
+): void {
+  for (let y = cy - radius; y <= cy + radius; y += 1) {
+    for (let x = cx - radius; x <= cx + radius; x += 1) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy <= radius * radius) {
+        terrain.set(x, y, ROCK);
+      }
+    }
+  }
+}
+
+export function randomFreeTile(
+  terrain: Terrain,
+  rng: () => number
+): { x: number; y: number } {
+  for (let attempt = 0; attempt < 128; attempt += 1) {
+    const x = Math.floor(rng() * terrain.width);
+    const y = Math.floor(rng() * terrain.height);
+    if (!terrain.isBlocked(x, y)) {
+      return { x, y };
+    }
+  }
+  return terrain.nearestFree(
+    Math.floor(terrain.width / 2),
+    Math.floor(terrain.height / 2)
+  );
+}

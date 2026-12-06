@@ -1,0 +1,44 @@
+{
+  "structures": [
+    {
+      "kind": "drill",
+      "cost": { "iron_plate": 3 },
+      "ticks": 20,
+      "fuelPerCraft": 1,
+      "inputCap": 10,
+      "outputCap": 10,
+      "fuelCap": 50,
+      "capacity": 0
+    },
+    {
+      "kind": "furnace",
+      "cost": { "iron_plate": 6 },
+      "ticks": 40,
+      "fuelPerCraft": 1,
+      "inputCap": 20,
+      "outputCap": 10,
+      "fuelCap": 50,
+      "capacity": 0
+    },
+    {
+      "kind": "assembler",
+      "cost": { "iron_plate": 8, "iron_gear": 4, "circuit": 2 },
+      "ticks": 30,
+      "fuelPerCraft": 0,
+      "inputCap": 20,
+      "outputCap": 10,
+      "fuelCap": 0,
+      "capacity": 0
+    },
+    {
+      "kind": "chest",
+      "cost": { "iron_plate": 4 },
+      "ticks": 0,
+      "fuelPerCraft": 0,
+      "inputCap": 0,
+      "outputCap": 0,
+      "fuelCap": 0,
+      "capacity": 200
+    }
+  ]
+}

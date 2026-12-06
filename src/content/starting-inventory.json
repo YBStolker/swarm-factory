@@ -1,0 +1,12 @@
+{
+  "inventory": {
+    "iron_plate": 24,
+    "copper_plate": 12,
+    "iron_gear": 10,
+    "copper_wire": 4,
+    "circuit": 3,
+    "coal": 40,
+    "iron_ore": 30,
+    "copper_ore": 15
+  }
+}

@@ -1,0 +1,141 @@
+import { expect, test } from "@playwright/test";
+
+test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
+  await page.goto("/");
+
+  const canvas = page.locator("canvas").first();
+  await expect(canvas).toBeVisible();
+  await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("hash")).toHaveText(/^[0-9a-f]{8}$/);
+  await expect(page.getByLabel("minimap")).toBeVisible();
+
+  const tick = page.getByTestId("tick");
+  await expect
+    .poll(async () => Number(await tick.textContent()), { timeout: 10_000 })
+    .toBeGreaterThan(5);
+
+  // Roughly 20 ticks per second, so ~1 second should add about 20.
+  const before = Number(await tick.textContent());
+  await page.waitForTimeout(1000);
+  const after = Number(await tick.textContent());
+  expect(after - before).toBeGreaterThan(10);
+  expect(after - before).toBeLessThan(30);
+
+  await page.getByRole("button", { name: "pause" }).click();
+  const paused = Number(await tick.textContent());
+  await page.waitForTimeout(500);
+  expect(Number(await tick.textContent()) - paused).toBeLessThanOrEqual(2);
+});
+
+test("4x advances four times as fast", async ({ page }) => {
+  await page.goto("/");
+  const tick = page.getByTestId("tick");
+
+  await expect
+    .poll(async () => Number(await tick.textContent()), { timeout: 10_000 })
+    .toBeGreaterThan(2);
+
+  await page.getByRole("button", { name: "4×" }).click();
+  const before = Number(await tick.textContent());
+  await page.waitForTimeout(1000);
+  const after = Number(await tick.textContent());
+
+  // 4x is 80 ticks per second; allow for a slow CI machine.
+  expect(after - before).toBeGreaterThan(40);
+});
+
+test("hand-crafts from the inventory", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("200");
+
+  const ironPlate = page.getByTestId("item-iron_plate");
+  const before = Number(await ironPlate.textContent());
+  await page.getByTestId("craft-iron_plate").click();
+
+  await expect
+    .poll(async () => Number(await ironPlate.textContent()), { timeout: 5_000 })
+    .toBe(before + 1);
+});
+
+test("builds a drill on ore, fuels it, and collects output", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("200");
+
+  await page.getByTestId("build-drill").click();
+  await page.mouse.click(1000, 300);
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "select", exact: true }).click();
+  await page.mouse.click(1000, 300);
+
+  await expect(page.getByTestId("target")).toContainText("drill");
+  await page.getByRole("button", { name: /^coal ×10$/ }).click();
+  await page.getByRole("button", { name: "4×" }).click();
+
+  await expect(page.getByTestId("target")).toContainText("iron_ore", {
+    timeout: 10_000,
+  });
+
+  const before = Number(
+    await page.getByTestId("item-iron_ore").textContent()
+  );
+  await page.getByRole("button", { name: "Collect output" }).click();
+  await expect
+    .poll(
+      async () => Number(await page.getByTestId("item-iron_ore").textContent()),
+      { timeout: 5_000 }
+    )
+    .toBeGreaterThan(before);
+});
+
+test("box select fills the inspector and right-click moves the selection", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect
+    .poll(async () => Number(await page.getByTestId("tick").textContent()), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(5);
+
+  await page.getByRole("button", { name: "pause" }).click();
+
+  const canvas = page.locator("canvas").first();
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+
+  const startX = box.x + box.width * 0.4;
+  const startY = box.y + box.height * 0.4;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.78, box.y + box.height * 0.8, {
+    steps: 8,
+  });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => Number(await page.getByTestId("selection-count").textContent()))
+    .toBeGreaterThan(0);
+  await expect(page.getByTestId("inspector")).toBeVisible();
+
+  // Editor commands apply while paused, so the inspector updates immediately.
+  await page.getByRole("button", { name: "Pin as working" }).click();
+  await expect(
+    page.getByRole("button", { name: "Resume work" })
+  ).toBeVisible({ timeout: 5_000 });
+  await page.getByRole("button", { name: "Resume work" }).click();
+
+  // Right-click is a move order; it is queued while paused and must not throw.
+  await page.mouse.click(
+    box.x + box.width * 0.6,
+    box.y + box.height * 0.5,
+    { button: "right" }
+  );
+  await page.getByRole("button", { name: "1×" }).click();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("tick")).not.toHaveText(/^0$/);
+});

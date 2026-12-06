@@ -1,0 +1,163 @@
+# Swarm Factory
+
+A 2D top-down factory game where you program robots with TypeScript instead of
+placing belts. Browser only, no backend.
+
+The design documents live in [`docs/`](./docs): the plan, the scripting API
+contract, the M0 spike, and the escape suite.
+
+**Status: M3 — Economy & executor.** The worker owns a fixed-step world with a
+finite iron/copper/coal map, 200 robots, player inventory, structures, ground
+stacks, fuel, crafting, and executor actions. You can place and rotate a drill,
+furnace, assembler, or chest, feed it by hand or with robots, let it run, and
+collect its output. There is no scripting yet; M4 adds the TypeScript language
+and editor.
+
+## Run
+
+```
+npm install
+npm run dev        # http://127.0.0.1:5173
+```
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | Vite dev server with HMR |
+| `npm run build` | Type-check, then build to `dist/` |
+| `npm run preview` | Serve the production build on :4173 |
+| `npm test` | Unit tests (Vitest) |
+| `npm run e2e` | Browser smoke tests (Playwright) |
+| `npm run typecheck` | `tsc --noEmit` |
+
+`dist/` is a static bundle with a relative base, so it can be dropped on itch.io
+as-is. Set `E2E_PORT=5181` to run the Playwright suite on another port.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Left click | Select a robot or a world object; click empty ground to clear |
+| Shift + left click | Add or remove one robot |
+| Left drag | Box select |
+| Right drag | Pan the camera |
+| Right click | Move selected robots to that tile |
+| Wheel | Zoom |
+| Build buttons | Choose a structure; left click places, right click cancels |
+| `R` | Rotate the placement ghost |
+| `Escape` | Cancel the current build/tool mode |
+| Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
+
+The inspector pins a selection as working robots (they ignore separation) or
+resumes/stops wandering. It also shows cargo and the current executor action.
+The target panel shows structure buffers, fuel, progress, recipe, and a ground
+drop. It can collect output, deposit from player inventory, deconstruct, or send
+the selected robots to mine/take/put.
+
+## Economy
+
+- **Items.** Iron ore, copper ore, coal, iron plate, copper plate, iron gear,
+  copper wire, circuit.
+- **Resources.** Iron, copper, and coal tiles each hold 200 units. A drill mines
+  the tile under it; when the tile is exhausted the drill stops.
+- **Structures.** Drill (3 iron plate), furnace (6 iron plate), assembler
+  (8 iron plate + 4 iron gear + 2 circuit), chest (4 iron plate). Structures
+  block pathfinding and robot movement.
+- **Recipes.** Furnace: iron/copper ore → plate. Assembler: iron gear, copper
+  wire, circuit. Assemblers fix their recipe at build time.
+- **Fuel.** Coal is 10 fuel units. Drills and furnaces consume 1 fuel per craft;
+  assemblers do not burn fuel. Coal goes to the fuel slot automatically.
+- **Crafting.** The recipe browser hand-crafts any item recipe from player
+  inventory. Structure costs are paid by the placement tool.
+- **Drops.** Deconstructing a structure returns its cost and contents to a
+  ground stack. Ground stacks can be collected from the target panel.
+- **Starting inventory.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate,
+  12 copper plate, 10 iron gear, 4 copper wire, 3 circuit. Enough to build the
+  first drill/furnace and start a loop.
+
+## Executor
+
+Robot orders carry a target identity, approach/work phase, progress, and
+done/failed reason. A different target preempts the current action; re-issuing
+the same target preserves progress. `mine` is strictly range-checked and fails
+if the robot is already out of range; the manual `harvest` tool approaches a
+resource first. `put`, `take`, and `build` always approach and then interact.
+Working robots are immovable. Actions are visible in the inspector.
+
+## Architecture
+
+```
+src/
+  content/   JSON items/recipes/structures/starting inventory + validator
+  sim/       worker: terrain, robots, spatial hash, A*, economy, executor
+  render/    Pixi chunks, structures, ghost, camera, interpolation, minimap
+  ui/        React HUD, inventory, recipes, inspector, target panel
+  client.ts  main-thread glue: worker <-> scene <-> React
+docs/        design documents
+tests/       unit (Vitest) and e2e (Playwright)
+```
+
+The simulation is authoritative and lives in a worker. The main thread never
+mutates game state; it sends orders and receives snapshots.
+
+```
+worker                                   main thread
+  fixed 20 UPS accumulator
+  applyOrders -> executor -> movement
+  structures -> resources -> crafting
+  postMessage(snapshot + state, [transferables])
+        ───────────────────────────────▶  interpolate at 60 fps (Pixi)
+                                          React HUD, inventory, target, minimap
+        ◀───────────────────────────────  orders: move/work/wander/mine/take/
+                                          put/build/place/deconstruct/craft/
+                                          collect/deposit
+```
+
+- **Fixed timestep.** Every tick is 50 ms and identical. Speed multiplies how
+  many ticks run, never the tick size, so 1× and 4× reach the same state at the
+  same tick.
+- **Chunked terrain.** The map is 16 chunks of 32×32 tiles. Blocking is a tile
+  lookup; the renderer culls chunks outside the viewport.
+- **Columnar robots.** Positions, states, goals, paths, cargo, and action fields
+  live in parallel typed arrays. Snapshots are a packed `Float32Array`; the
+  world-state message carries the smaller economy payload.
+- **Spatial hash.** Rebuilt from a tick-start snapshot, so separation is
+  order-independent. Neighbours are visited by `(distance, id)`.
+- **A* + cache.** Eight-connected with no corner cutting, octile heuristic and
+  `(f, h, node)` tie-breaking. Structures feed a blocking predicate and a path
+  cache version. Eight searches run per tick.
+- **Interpolation.** The renderer blends the previous and newest snapshot, which
+  lags one tick but never stutters.
+- **Determinism.** No `Math.random`, no `Date`, no trig in the sim. Seeded
+  `mulberry32`, `+ - * / sqrt` only, and `hashWorld` covers the economy now.
+  The replay test drives the same input log twice and compares hashes.
+
+## M3 checklist
+
+- [x] Item/recipe JSON files, loader, runtime validation
+- [x] Ground stacks, structure buffers, fuel slots
+- [x] Drill/furnace/assembler/chest behavior
+- [x] Placement: snap, ghost, validity, rotation, deconstruct
+- [x] Hand-crafting, inventory UI, recipe browser
+- [x] Executor: target identity, preemption, progress/done/failed
+- [x] Commands: strict mine range check; approach + interact for put/take/build
+- [x] Playable by hand with zero scripts
+
+M2 is still green: chunked terrain, columnar robots, A*, separation, selection,
+inspection, minimap, deterministic replay, and 200 robots at 60 fps in a headed
+window. Not in M3: TypeScript scripts, editor, save/load, missions.
+
+## Notes
+
+- There is no React StrictMode. Its double effect invocation would boot two Pixi
+  renderers and two workers in development; the canvas is owned imperatively.
+- Robots render as batched, tinted sprites rather than per-frame `Graphics`
+  circles. Rebuilding 200 circle meshes every frame cost most of the frame
+  budget; sprites keep the 200-robot scene at 60 fps.
+- Hand-crafting deliberately ignores station requirements in M3. Structures
+  still have their real station recipes, and M4 can tighten hand-crafting once
+  scripts make the loop playable.
+- PixiJS is retained after an ExcaliburJS 1.0 evaluation. The benchmark and
+  decision are in [`docs/swarm-factory-plan.md`](./docs/swarm-factory-plan.md)
+  §12.
+- Headless Chromium caps `requestAnimationFrame` at ~30 fps on this machine, so
+  performance numbers must come from a headed window.

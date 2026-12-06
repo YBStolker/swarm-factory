@@ -1,0 +1,275 @@
+import itemsData from "./items.json";
+import recipesData from "./recipes.json";
+import structuresData from "./structures.json";
+import startingInventoryData from "./starting-inventory.json";
+
+export const ITEM_KINDS = itemsData.items as readonly ItemKind[];
+export type ItemKind =
+  | "iron_ore"
+  | "copper_ore"
+  | "coal"
+  | "iron_plate"
+  | "copper_plate"
+  | "iron_gear"
+  | "copper_wire"
+  | "circuit";
+
+export const ITEM_COUNT = ITEM_KINDS.length;
+export const ITEM_INDEX: Readonly<Record<ItemKind, number>> = Object.freeze(
+  Object.fromEntries(ITEM_KINDS.map((item, index) => [item, index]))
+) as Readonly<Record<ItemKind, number>>;
+
+export const STRUCTURE_KINDS = structuresData.structures.map(
+  (structure) => structure.kind
+) as readonly StructureKind[];
+export type StructureKind = "drill" | "furnace" | "assembler" | "chest";
+export type Station = "furnace" | "assembler";
+
+export type RecipeId =
+  | "iron_plate"
+  | "copper_plate"
+  | "iron_gear"
+  | "copper_wire"
+  | "circuit";
+
+export interface ItemRecipe {
+  readonly id: RecipeId;
+  readonly output: ItemKind;
+  readonly outputCount: number;
+  readonly inputs: Readonly<Partial<Record<ItemKind, number>>>;
+  readonly station: Station;
+  readonly ticks: number;
+  readonly fuel: number;
+}
+
+export interface StructureDef {
+  readonly kind: StructureKind;
+  readonly cost: Readonly<Partial<Record<ItemKind, number>>>;
+  readonly ticks: number;
+  readonly fuelPerCraft: number;
+  readonly inputCap: number;
+  readonly outputCap: number;
+  readonly fuelCap: number;
+  readonly capacity: number;
+}
+
+export const RECIPES = recipesData.recipes as readonly ItemRecipe[];
+export const RECIPES_BY_ID: Readonly<Record<RecipeId, ItemRecipe>> =
+  Object.freeze(
+    Object.fromEntries(RECIPES.map((recipe) => [recipe.id, recipe]))
+  ) as Readonly<Record<RecipeId, ItemRecipe>>;
+
+export const STRUCTURE_DEFS = structuresData.structures as readonly StructureDef[];
+export const STRUCTURE_DEFS_BY_KIND: Readonly<
+  Record<StructureKind, StructureDef>
+> = Object.freeze(
+  Object.fromEntries(
+    STRUCTURE_DEFS.map((structure) => [structure.kind, structure])
+  )
+) as Readonly<Record<StructureKind, StructureDef>>;
+
+export const COAL_FUEL = 10;
+export const ROBOT_CAPACITY = 50;
+export const INTERACT_RADIUS = 1.5;
+export const MINE_TICKS = 10;
+export const TRANSFER_TICKS = 10;
+
+export const RESOURCE_KINDS = [
+  "iron_vein",
+  "copper_vein",
+  "coal_vein",
+] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+
+export const RESOURCE_ITEM: Readonly<Record<ResourceKind, ItemKind>> =
+  Object.freeze({
+    iron_vein: "iron_ore",
+    copper_vein: "copper_ore",
+    coal_vein: "coal",
+  });
+
+export const STARTING_INVENTORY = inventoryFrom(
+  startingInventoryData.inventory as Partial<Record<ItemKind, number>>
+);
+
+export function emptyInventory(): number[] {
+  return new Array<number>(ITEM_COUNT).fill(0);
+}
+
+export function inventoryFrom(
+  record: Partial<Record<ItemKind, number>>
+): number[] {
+  const inventory = emptyInventory();
+  for (const item of ITEM_KINDS) {
+    inventory[ITEM_INDEX[item]] = Math.max(0, record[item] ?? 0);
+  }
+  return inventory;
+}
+
+export function inventoryToRecord(
+  inventory: readonly number[]
+): Record<ItemKind, number> {
+  const record = {} as Record<ItemKind, number>;
+  for (const item of ITEM_KINDS) {
+    record[item] = inventory[ITEM_INDEX[item]] ?? 0;
+  }
+  return record;
+}
+
+export function addItem(
+  inventory: number[],
+  item: ItemKind,
+  count: number
+): void {
+  inventory[ITEM_INDEX[item]] += Math.max(0, count);
+}
+
+export function removeItem(
+  inventory: number[],
+  item: ItemKind,
+  count: number
+): void {
+  inventory[ITEM_INDEX[item]] = Math.max(
+    0,
+    inventory[ITEM_INDEX[item]] - Math.max(0, count)
+  );
+}
+
+export function itemCount(inventory: readonly number[], item: ItemKind): number {
+  return inventory[ITEM_INDEX[item]] ?? 0;
+}
+
+export function inventoryCount(
+  inventory: readonly number[] | Readonly<Record<string, number>>
+): number {
+  if (Array.isArray(inventory)) {
+    return inventory.reduce((sum, count) => sum + count, 0);
+  }
+  return Object.values(inventory).reduce(
+    (sum, count) => sum + (typeof count === "number" ? count : 0),
+    0
+  );
+}
+
+export function canAfford(
+  inventory: readonly number[],
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): boolean {
+  for (const item of ITEM_KINDS) {
+    if (itemCount(inventory, item) < (cost[item] ?? 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function payCost(
+  inventory: number[],
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): boolean {
+  if (!canAfford(inventory, cost)) {
+    return false;
+  }
+  for (const item of ITEM_KINDS) {
+    removeItem(inventory, item, cost[item] ?? 0);
+  }
+  return true;
+}
+
+export function grantCost(
+  inventory: number[],
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): void {
+  for (const item of ITEM_KINDS) {
+    addItem(inventory, item, cost[item] ?? 0);
+  }
+}
+
+export function validateContent(): void {
+  validateItems();
+  validateRecipes();
+  validateStructures();
+}
+
+function validateItems(): void {
+  if (ITEM_KINDS.length === 0) {
+    throw new Error("content: no items defined");
+  }
+  const seen = new Set<string>();
+  for (const item of ITEM_KINDS) {
+    if (seen.has(item)) {
+      throw new Error(`content: duplicate item ${item}`);
+    }
+    seen.add(item);
+  }
+}
+
+function validateRecipes(): void {
+  const seen = new Set<string>();
+  for (const recipe of RECIPES) {
+    if (seen.has(recipe.id)) {
+      throw new Error(`content: duplicate recipe ${recipe.id}`);
+    }
+    seen.add(recipe.id);
+    if (!ITEM_KINDS.includes(recipe.output)) {
+      throw new Error(`content: recipe ${recipe.id} has unknown output`);
+    }
+    if (!Number.isInteger(recipe.outputCount) || recipe.outputCount <= 0) {
+      throw new Error(`content: recipe ${recipe.id} has invalid output count`);
+    }
+    if (recipe.ticks <= 0) {
+      throw new Error(`content: recipe ${recipe.id} has invalid ticks`);
+    }
+    if (recipe.station !== "furnace" && recipe.station !== "assembler") {
+      throw new Error(`content: recipe ${recipe.id} has invalid station`);
+    }
+    let inputs = 0;
+    for (const item of ITEM_KINDS) {
+      const count = recipe.inputs[item];
+      if (count === undefined) {
+        continue;
+      }
+      if (!Number.isInteger(count) || count <= 0) {
+        throw new Error(`content: recipe ${recipe.id} has invalid input ${item}`);
+      }
+      inputs += count;
+    }
+    if (inputs === 0) {
+      throw new Error(`content: recipe ${recipe.id} has no inputs`);
+    }
+  }
+}
+
+function validateStructures(): void {
+  const seen = new Set<string>();
+  for (const structure of STRUCTURE_DEFS) {
+    if (seen.has(structure.kind)) {
+      throw new Error(`content: duplicate structure ${structure.kind}`);
+    }
+    seen.add(structure.kind);
+    if (structure.ticks < 0 || structure.fuelPerCraft < 0) {
+      throw new Error(`content: structure ${structure.kind} has invalid timing`);
+    }
+    if (
+      structure.inputCap < 0 ||
+      structure.outputCap < 0 ||
+      structure.fuelCap < 0 ||
+      structure.capacity < 0
+    ) {
+      throw new Error(`content: structure ${structure.kind} has invalid capacity`);
+    }
+    for (const item of ITEM_KINDS) {
+      const count = structure.cost[item];
+      if (count === undefined) {
+        continue;
+      }
+      if (!Number.isInteger(count) || count <= 0) {
+        throw new Error(
+          `content: structure ${structure.kind} has invalid cost ${item}`
+        );
+      }
+    }
+  }
+}
+
+validateContent();

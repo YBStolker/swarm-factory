@@ -1,0 +1,49 @@
+{
+  "recipes": [
+    {
+      "id": "iron_plate",
+      "output": "iron_plate",
+      "outputCount": 1,
+      "inputs": { "iron_ore": 1 },
+      "station": "furnace",
+      "ticks": 40,
+      "fuel": 1
+    },
+    {
+      "id": "copper_plate",
+      "output": "copper_plate",
+      "outputCount": 1,
+      "inputs": { "copper_ore": 1 },
+      "station": "furnace",
+      "ticks": 40,
+      "fuel": 1
+    },
+    {
+      "id": "iron_gear",
+      "output": "iron_gear",
+      "outputCount": 1,
+      "inputs": { "iron_plate": 2 },
+      "station": "assembler",
+      "ticks": 30,
+      "fuel": 0
+    },
+    {
+      "id": "copper_wire",
+      "output": "copper_wire",
+      "outputCount": 2,
+      "inputs": { "copper_plate": 1 },
+      "station": "assembler",
+      "ticks": 30,
+      "fuel": 0
+    },
+    {
+      "id": "circuit",
+      "output": "circuit",
+      "outputCount": 1,
+      "inputs": { "copper_wire": 1, "iron_plate": 1 },
+      "station": "assembler",
+      "ticks": 45,
+      "fuel": 0
+    }
+  ]
+}

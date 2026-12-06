@@ -1,0 +1,1493 @@
+import {
+  COAL_FUEL,
+  INTERACT_RADIUS,
+  ITEM_COUNT,
+  ITEM_INDEX,
+  ITEM_KINDS,
+  MINE_TICKS,
+  RECIPES_BY_ID,
+  RESOURCE_ITEM,
+  ROBOT_CAPACITY,
+  STARTING_INVENTORY,
+  STRUCTURE_DEFS,
+  STRUCTURE_DEFS_BY_KIND,
+  TRANSFER_TICKS,
+  addItem,
+  canAfford,
+  emptyInventory,
+  itemCount,
+  payCost,
+  removeItem,
+  type ItemKind,
+  type RecipeId,
+  type ResourceKind,
+  type StructureKind,
+} from "../content";
+import {
+  MAX_PATH,
+  Robots,
+  SEPARATION_RADIUS,
+  SpatialHash,
+  moveToward,
+} from "./entities";
+import { PathCache, type Path } from "./path";
+import {
+  ACTION_BUILD,
+  ACTION_MINE,
+  ACTION_NONE,
+  ACTION_PUT,
+  ACTION_TAKE,
+  PHASE_APPROACH,
+  PHASE_DONE,
+  PHASE_FAILED,
+  PHASE_WORK,
+  REASON_EMPTY,
+  REASON_FULL,
+  REASON_INVALID_TILE,
+  REASON_MISSING_ITEMS,
+  REASON_NONE,
+  REASON_NO_TARGET,
+  REASON_OUT_OF_RANGE,
+  REASON_UNREACHABLE,
+  STATE_IDLE,
+  STATE_MOVING,
+  STATE_WORKING,
+  TICK_MS,
+} from "./protocol";
+import { mulberry32 } from "./rng";
+import {
+  COAL,
+  COPPER,
+  IRON,
+  ROCK,
+  generateTerrain,
+  type Terrain,
+} from "./terrain";
+
+export const ROBOT_COUNT = 200;
+export const PATH_BUDGET = 8;
+const SUB_STEPS = 4;
+const SEPARATION_CAP = 0.65;
+const WANDER_RETRY_TICKS = 30;
+const RESOURCE_AMOUNT = 200;
+
+export type Order =
+  | { kind: "move"; ids: readonly number[]; x: number; y: number }
+  | { kind: "work"; ids: readonly number[]; working: boolean }
+  | { kind: "wander"; ids: readonly number[]; enabled: boolean }
+  | { kind: "mine"; ids: readonly number[]; x: number; y: number }
+  | { kind: "harvest"; ids: readonly number[]; x: number; y: number }
+  | {
+      kind: "take";
+      ids: readonly number[];
+      x: number;
+      y: number;
+      item?: ItemKind;
+    }
+  | {
+      kind: "put";
+      ids: readonly number[];
+      x: number;
+      y: number;
+      item?: ItemKind;
+    }
+  | {
+      kind: "build";
+      ids: readonly number[];
+      structure: StructureKind;
+      x: number;
+      y: number;
+      rotation: number;
+      recipe?: RecipeId;
+    }
+  | { kind: "cancel"; ids: readonly number[] }
+  | {
+      kind: "place";
+      structure: StructureKind;
+      x: number;
+      y: number;
+      rotation: number;
+      recipe?: RecipeId;
+    }
+  | { kind: "deconstruct"; x: number; y: number }
+  | { kind: "craft"; recipe: RecipeId }
+  | { kind: "collect"; x: number; y: number }
+  | {
+      kind: "deposit";
+      x: number;
+      y: number;
+      item: ItemKind;
+      count: number;
+    };
+
+interface PathRequest {
+  id: number;
+  goalX: number;
+  goalY: number;
+  version: number;
+}
+
+interface ActionExtra {
+  structure?: StructureKind;
+  rotation?: number;
+  recipe?: RecipeId;
+}
+
+export interface Structure {
+  id: number;
+  kind: StructureKind;
+  x: number;
+  y: number;
+  rotation: number;
+  input: number[];
+  output: number[];
+  fuel: number;
+  progress: number;
+  recipe: RecipeId | null;
+}
+
+export interface GroundStack {
+  x: number;
+  y: number;
+  items: number[];
+}
+
+export interface World {
+  seed: number;
+  tick: number;
+  time: number;
+  terrain: Terrain;
+  robots: Robots;
+  spatial: SpatialHash;
+  paths: PathCache;
+  rng: () => number;
+  orders: Order[];
+  requests: PathRequest[];
+  inventory: number[];
+  resources: Uint16Array;
+  structures: Structure[];
+  structureAt: Map<number, Structure>;
+  ground: Map<number, GroundStack>;
+  nextStructureId: number;
+  pathVersion: number;
+  actionExtra: Map<number, ActionExtra>;
+  notice: string;
+  noticeTick: number;
+}
+
+export function createWorld(seed: number, robotCount = ROBOT_COUNT): World {
+  const terrain = generateTerrain(seed);
+  const robots = new Robots();
+  const positions = terrain.spawnPositions(robotCount);
+
+  if (positions.length < robotCount) {
+    throw new Error(`not enough free tiles for ${robotCount} robots`);
+  }
+
+  for (let id = 0; id < robotCount; id += 1) {
+    robots.add(positions[id].x, positions[id].y);
+    // Stagger the first wander goals so 200 A* searches do not land on one tick.
+    robots.waitTicks[id] = (id * 7) % 60;
+  }
+
+  const resources = new Uint16Array(terrain.width * terrain.height);
+  for (let y = 0; y < terrain.height; y += 1) {
+    for (let x = 0; x < terrain.width; x += 1) {
+      if (resourceKindAt(terrain, x, y) !== null) {
+        resources[y * terrain.width + x] = RESOURCE_AMOUNT;
+      }
+    }
+  }
+
+  return {
+    seed,
+    tick: 0,
+    time: 0,
+    terrain,
+    robots,
+    spatial: new SpatialHash(terrain.width, terrain.height),
+    paths: new PathCache(),
+    rng: mulberry32(seed ^ 0x51ed270b),
+    orders: [],
+    requests: [],
+    inventory: [...STARTING_INVENTORY],
+    resources,
+    structures: [],
+    structureAt: new Map(),
+    ground: new Map(),
+    nextStructureId: 1,
+    pathVersion: 0,
+    actionExtra: new Map(),
+    notice: "",
+    noticeTick: -1,
+  };
+}
+
+export function queueOrder(world: World, order: Order): void {
+  world.orders.push(order);
+}
+
+/**
+ * One fixed step. Deterministic: no wall clock, no Math.random, no trig. The
+ * only floating-point operations in the world are `+ - * / sqrt`.
+ */
+export function step(world: World): void {
+  world.tick += 1;
+  world.time = world.tick * TICK_MS;
+
+  applyOrders(world);
+  updateActions(world);
+  processPathRequests(world);
+
+  // Snapshot every robot before any robot moves. Separation reads this
+  // snapshot, so the result does not depend on visitation order.
+  world.spatial.rebuild(world.robots);
+  moveRobots(world);
+  updateIdleRobots(world);
+  updateStructures(world);
+}
+
+export function applyOrders(world: World): void {
+  if (world.orders.length === 0) {
+    return;
+  }
+
+  const robots = world.robots;
+  const orders = world.orders;
+  world.orders = [];
+
+  for (const order of orders) {
+    if (
+      order.kind === "place" ||
+      order.kind === "deconstruct" ||
+      order.kind === "craft" ||
+      order.kind === "collect" ||
+      order.kind === "deposit"
+    ) {
+      applyPlayerOrder(world, order);
+      continue;
+    }
+
+    for (const id of order.ids) {
+      if (!isRobot(robots, id)) {
+        continue;
+      }
+
+      if (order.kind === "move") {
+        robots.version[id] += 1;
+        robots.clearPath(id);
+        robots.clearAction(id);
+        robots.pinned[id] = 0;
+        robots.working[id] = 0;
+        robots.wander[id] = 0;
+        robots.waitTicks[id] = 0;
+        const goal = nearestFreeTile(
+          world,
+          Math.floor(order.x),
+          Math.floor(order.y)
+        );
+        robots.goalX[id] = goal.x;
+        robots.goalY[id] = goal.y;
+        robots.state[id] = STATE_MOVING;
+        requestPath(world, id, goal.x, goal.y);
+      } else if (order.kind === "work") {
+        robots.clearAction(id);
+        robots.pinned[id] = order.working ? 1 : 0;
+        robots.working[id] = order.working ? 1 : 0;
+        if (order.working) {
+          robots.clearPath(id);
+          robots.state[id] = STATE_WORKING;
+        } else {
+          robots.state[id] =
+            robots.pathIndex[id] < robots.pathLength[id]
+              ? STATE_MOVING
+              : STATE_IDLE;
+          if (robots.wander[id] === 1 && robots.pathLength[id] === 0) {
+            robots.waitTicks[id] = 0;
+          }
+        }
+      } else if (order.kind === "wander") {
+        robots.wander[id] = order.enabled ? 1 : 0;
+        if (order.enabled && robots.pathLength[id] === 0) {
+          robots.waitTicks[id] = 0;
+        }
+      } else if (order.kind === "mine" || order.kind === "harvest") {
+        setAction(
+          world,
+          id,
+          ACTION_MINE,
+          order.x,
+          order.y,
+          255,
+          { structure: undefined },
+          order.kind === "harvest"
+        );
+      } else if (order.kind === "take" || order.kind === "put") {
+        const structure = structureAt(world, order.x, order.y);
+        if (structure === null) {
+          setActionFailure(world, id, REASON_NO_TARGET);
+          continue;
+        }
+        const itemIndex =
+          order.item === undefined ? 255 : ITEM_INDEX[order.item];
+        setAction(
+          world,
+          id,
+          order.kind === "take" ? ACTION_TAKE : ACTION_PUT,
+          structure.x,
+          structure.y,
+          itemIndex,
+          { structure: undefined }
+        );
+      } else if (order.kind === "build") {
+        const recipe = order.recipe;
+        setAction(world, id, ACTION_BUILD, order.x, order.y, 255, {
+          structure: order.structure,
+          rotation: order.rotation,
+          recipe,
+        });
+      } else {
+        robots.clearPath(id);
+        robots.clearAction(id);
+        robots.pinned[id] = 0;
+        robots.working[id] = 0;
+        robots.wander[id] = 0;
+        robots.state[id] = STATE_IDLE;
+      }
+    }
+  }
+}
+
+function applyPlayerOrder(
+  world: World,
+  order:
+    | {
+        kind: "place";
+        structure: StructureKind;
+        x: number;
+        y: number;
+        rotation: number;
+        recipe?: RecipeId;
+      }
+    | { kind: "deconstruct"; x: number; y: number }
+    | { kind: "craft"; recipe: RecipeId }
+    | { kind: "collect"; x: number; y: number }
+    | {
+        kind: "deposit";
+        x: number;
+        y: number;
+        item: ItemKind;
+        count: number;
+      }
+): void {
+  if (order.kind === "place") {
+    placePlayerStructure(
+      world,
+      order.structure,
+      order.x,
+      order.y,
+      order.rotation,
+      order.recipe
+    );
+  } else if (order.kind === "deconstruct") {
+    deconstructStructure(world, order.x, order.y);
+  } else if (order.kind === "craft") {
+    craftItem(world, order.recipe);
+  } else if (order.kind === "collect") {
+    collectAt(world, order.x, order.y);
+  } else {
+    depositPlayerItem(world, order.x, order.y, order.item, order.count);
+  }
+}
+
+function setAction(
+  world: World,
+  id: number,
+  action: number,
+  targetX: number,
+  targetY: number,
+  itemIndex: number,
+  extra: ActionExtra,
+  allowApproach = true
+): void {
+  const robots = world.robots;
+  const currentExtra = world.actionExtra.get(id);
+  const sameTarget =
+    robots.action[id] === action &&
+    robots.actionTargetX[id] === targetX &&
+    robots.actionTargetY[id] === targetY &&
+    (action !== ACTION_PUT && action !== ACTION_TAKE
+      ? true
+      : robots.actionItem[id] === itemIndex) &&
+    (action !== ACTION_BUILD
+      ? true
+      : currentExtra?.structure === extra.structure &&
+        currentExtra?.recipe === extra.recipe &&
+        currentExtra?.rotation === extra.rotation);
+  const phase = robots.actionPhase[id];
+  if (
+    sameTarget &&
+    (phase === PHASE_APPROACH || phase === PHASE_WORK)
+  ) {
+    return;
+  }
+
+  robots.version[id] += 1;
+  robots.clearPath(id);
+  robots.clearAction(id);
+  robots.action[id] = action;
+  robots.actionPhase[id] = PHASE_APPROACH;
+  robots.actionProgress[id] = 0;
+  robots.actionTargetX[id] = targetX;
+  robots.actionTargetY[id] = targetY;
+  robots.actionReason[id] = REASON_NONE;
+  robots.actionItem[id] = itemIndex;
+  robots.pinned[id] = 0;
+  robots.working[id] = 0;
+  robots.wander[id] = 0;
+  robots.waitTicks[id] = 0;
+  world.actionExtra.set(id, extra);
+
+  if (action === ACTION_MINE) {
+    if (resourceAmount(world, targetX, targetY) <= 0) {
+      failAction(world, id, REASON_NO_TARGET);
+      return;
+    }
+  } else if (action === ACTION_BUILD) {
+    if (extra.structure === undefined) {
+      failAction(world, id, REASON_INVALID_TILE);
+      return;
+    }
+  } else {
+    if (structureAt(world, targetX, targetY) === null) {
+      failAction(world, id, REASON_NO_TARGET);
+      return;
+    }
+  }
+
+  if (inRange(world, id, targetX, targetY)) {
+    startWork(world, id);
+    return;
+  }
+
+  if (!allowApproach) {
+    failAction(world, id, REASON_OUT_OF_RANGE);
+    return;
+  }
+
+  const allowTarget = action === ACTION_MINE;
+  const approach = findApproachTile(world, id, targetX, targetY, allowTarget);
+  if (approach === null) {
+    failAction(world, id, REASON_UNREACHABLE);
+    return;
+  }
+
+  robots.goalX[id] = approach.x;
+  robots.goalY[id] = approach.y;
+  robots.state[id] = STATE_MOVING;
+  requestPath(world, id, approach.x, approach.y);
+}
+
+function startWork(world: World, id: number): void {
+  const robots = world.robots;
+  robots.actionPhase[id] = PHASE_WORK;
+  robots.actionProgress[id] = 0;
+  robots.working[id] = 1;
+  robots.state[id] = STATE_WORKING;
+  robots.clearPath(id);
+}
+
+function finishAction(world: World, id: number, failed: boolean, reason: number): void {
+  const robots = world.robots;
+  robots.actionPhase[id] = failed ? PHASE_FAILED : PHASE_DONE;
+  robots.actionReason[id] = reason;
+  robots.actionProgress[id] = failed ? 0 : 1;
+  robots.working[id] = 0;
+  robots.state[id] = STATE_IDLE;
+}
+
+function failAction(world: World, id: number, reason: number): void {
+  finishAction(world, id, true, reason);
+}
+
+function setActionFailure(world: World, id: number, reason: number): void {
+  const robots = world.robots;
+  robots.clearPath(id);
+  robots.clearAction(id);
+  robots.actionReason[id] = reason;
+  robots.actionPhase[id] = PHASE_FAILED;
+  robots.working[id] = 0;
+  robots.state[id] = STATE_IDLE;
+}
+
+function updateActions(world: World): void {
+  const robots = world.robots;
+
+  for (let id = 0; id < robots.count; id += 1) {
+    if (robots.action[id] === ACTION_NONE) {
+      continue;
+    }
+
+    const phase = robots.actionPhase[id];
+    if (phase === PHASE_DONE || phase === PHASE_FAILED) {
+      continue;
+    }
+
+    if (robots.pinned[id] === 1) {
+      continue;
+    }
+
+    if (phase === PHASE_APPROACH) {
+      if (robots.pending[id] === 1) {
+        continue;
+      }
+      if (robots.pathIndex[id] < robots.pathLength[id]) {
+        robots.state[id] = STATE_MOVING;
+        continue;
+      }
+      if (
+        inRange(
+          world,
+          id,
+          robots.actionTargetX[id],
+          robots.actionTargetY[id]
+        )
+      ) {
+        startWork(world, id);
+      } else {
+        failAction(world, id, REASON_OUT_OF_RANGE);
+      }
+      continue;
+    }
+
+    if (phase === PHASE_WORK) {
+      robots.working[id] = 1;
+      robots.state[id] = STATE_WORKING;
+      runActionWork(world, id);
+    }
+  }
+}
+
+function runActionWork(world: World, id: number): void {
+  const robots = world.robots;
+  const action = robots.action[id];
+  const targetX = robots.actionTargetX[id];
+  const targetY = robots.actionTargetY[id];
+
+  if (action === ACTION_MINE) {
+    const amount = resourceAmount(world, targetX, targetY);
+    const kind = resourceKindAt(world.terrain, targetX, targetY);
+    if (amount <= 0 || kind === null) {
+      failAction(world, id, REASON_NO_TARGET);
+      return;
+    }
+    const item = RESOURCE_ITEM[kind];
+    if (robots.cargoSpace(id) <= 0) {
+      finishAction(world, id, false, REASON_FULL);
+      return;
+    }
+    robots.actionProgress[id] += 1 / MINE_TICKS;
+    if (robots.actionProgress[id] < 1) {
+      return;
+    }
+    robots.actionProgress[id] = 0;
+    robots.addCargo(id, item, 1);
+    setResourceAmount(world, targetX, targetY, amount - 1);
+    if (resourceAmount(world, targetX, targetY) <= 0 || robots.cargoSpace(id) <= 0) {
+      finishAction(world, id, false, REASON_NONE);
+    }
+    return;
+  }
+
+  if (action === ACTION_BUILD) {
+    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    if (robots.actionProgress[id] < 1) {
+      return;
+    }
+    const extra = world.actionExtra.get(id);
+    if (extra === undefined || extra.structure === undefined) {
+      failAction(world, id, REASON_INVALID_TILE);
+      return;
+    }
+    const problem = structurePlacementProblem(
+      world,
+      extra.structure,
+      targetX,
+      targetY,
+      extra.recipe
+    );
+    if (problem !== null) {
+      failAction(world, id, problem);
+      return;
+    }
+    const def = STRUCTURE_DEFS_BY_KIND[extra.structure];
+    if (!canAffordRobotCargo(robots, id, def.cost)) {
+      failAction(world, id, REASON_MISSING_ITEMS);
+      return;
+    }
+    payRobotCargo(robots, id, def.cost);
+    addStructure(
+      world,
+      extra.structure,
+      targetX,
+      targetY,
+      extra.rotation ?? 0,
+      extra.recipe
+    );
+    finishAction(world, id, false, REASON_NONE);
+    return;
+  }
+
+  const structure = structureAt(world, targetX, targetY);
+  if (structure === null) {
+    failAction(world, id, REASON_NO_TARGET);
+    return;
+  }
+
+  if (action === ACTION_PUT) {
+    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    if (robots.actionProgress[id] < 1) {
+      return;
+    }
+    const itemFilter = robots.actionItem[id];
+    let accepted = 0;
+    let offered = 0;
+    for (let index = 0; index < ITEM_COUNT; index += 1) {
+      if (itemFilter !== 255 && index !== itemFilter) {
+        continue;
+      }
+      const count = robots.cargo[id * ITEM_COUNT + index];
+      if (count <= 0) {
+        continue;
+      }
+      offered += count;
+      const item = ITEM_KINDS[index];
+      const moved = depositToStructure(structure, item, count);
+      robots.removeCargo(id, item, moved);
+      accepted += moved;
+    }
+    if (offered === 0) {
+      failAction(world, id, REASON_EMPTY);
+    } else if (accepted === 0) {
+      failAction(world, id, REASON_FULL);
+    } else {
+      finishAction(world, id, false, REASON_NONE);
+    }
+    return;
+  }
+
+  if (action === ACTION_TAKE) {
+    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    if (robots.actionProgress[id] < 1) {
+      return;
+    }
+    const itemFilter = robots.actionItem[id];
+    let moved = 0;
+    for (let index = 0; index < ITEM_COUNT; index += 1) {
+      if (itemFilter !== 255 && index !== itemFilter) {
+        continue;
+      }
+      if (robots.cargoSpace(id) <= 0) {
+        break;
+      }
+      const item = ITEM_KINDS[index];
+      const available = withdrawableCount(structure, index);
+      if (available <= 0) {
+        continue;
+      }
+      const amount = Math.min(available, robots.cargoSpace(id));
+      const taken = withdrawFromStructure(structure, item, amount);
+      robots.addCargo(id, item, taken);
+      moved += taken;
+    }
+    if (moved === 0) {
+      failAction(
+        world,
+        id,
+        robots.cargoSpace(id) <= 0 ? REASON_FULL : REASON_EMPTY
+      );
+    } else {
+      finishAction(world, id, false, REASON_NONE);
+    }
+  }
+}
+
+function requestPath(world: World, id: number, goalX: number, goalY: number): void {
+  world.robots.pending[id] = 1;
+  world.requests.push({
+    id,
+    goalX,
+    goalY,
+    version: world.robots.version[id],
+  });
+}
+
+function processPathRequests(world: World): void {
+  let budget = PATH_BUDGET;
+  const requests = world.requests;
+  const robots = world.robots;
+  const blocked = (x: number, y: number): boolean => blockedAt(world, x, y);
+
+  while (budget > 0 && requests.length > 0) {
+    const request = requests.shift() as PathRequest;
+    if (request.version !== robots.version[request.id]) {
+      continue;
+    }
+
+    robots.pending[request.id] = 0;
+    const path: Path | null = world.paths.get(
+      world.terrain,
+      Math.floor(robots.x[request.id]),
+      Math.floor(robots.y[request.id]),
+      request.goalX,
+      request.goalY,
+      world.pathVersion,
+      blocked
+    );
+
+    if (path === null) {
+      robots.state[request.id] = STATE_IDLE;
+      robots.waitTicks[request.id] = WANDER_RETRY_TICKS;
+      if (robots.actionPhase[request.id] === PHASE_APPROACH) {
+        failAction(world, request.id, REASON_UNREACHABLE);
+      }
+    } else {
+      robots.setPath(request.id, path);
+    }
+    budget -= 1;
+  }
+}
+
+function moveRobots(world: World): void {
+  const robots = world.robots;
+
+  for (let id = 0; id < robots.count; id += 1) {
+    if (robots.working[id] === 1) {
+      robots.state[id] = STATE_WORKING;
+      continue;
+    }
+
+    const speed = robots.speed[id];
+    const stepLength = (speed * TICK_MS) / 1000;
+    let desiredX = 0;
+    let desiredY = 0;
+
+    if (robots.pathIndex[id] < robots.pathLength[id]) {
+      const wx = robots.waypointX(id);
+      const wy = robots.waypointY(id);
+      const dx = wx - robots.x[id];
+      const dy = wy - robots.y[id];
+      const distance = Math.sqrt(dx * dx + dy * dy);
+
+      if (distance <= stepLength) {
+        robots.x[id] = wx;
+        robots.y[id] = wy;
+        robots.pathIndex[id] += 1;
+      } else if (distance > 0) {
+        desiredX = (dx / distance) * stepLength;
+        desiredY = (dy / distance) * stepLength;
+      }
+    }
+
+    const [sepX, sepY] = separation(
+      world,
+      id,
+      stepLength * SEPARATION_CAP
+    );
+
+    const moveX = desiredX + sepX;
+    const moveY = desiredY + sepY;
+    if (moveX !== 0 || moveY !== 0) {
+      moveToward(
+        robots,
+        id,
+        moveX,
+        moveY,
+        world.terrain,
+        SUB_STEPS,
+        (x, y) => blockedAt(world, x, y)
+      );
+    }
+
+    if (robots.pathIndex[id] < robots.pathLength[id]) {
+      robots.state[id] = STATE_MOVING;
+    } else {
+      robots.state[id] = STATE_IDLE;
+    }
+  }
+}
+
+function separation(
+  world: World,
+  id: number,
+  cap: number
+): [number, number] {
+  const spatial = world.spatial;
+  const sx = spatial.x(id);
+  const sy = spatial.y(id);
+  const neighbours = spatial.query(sx, sy, SEPARATION_RADIUS);
+
+  let pushX = 0;
+  let pushY = 0;
+
+  for (const other of neighbours) {
+    if (other === id) {
+      continue;
+    }
+    const dx = sx - spatial.x(other);
+    const dy = sy - spatial.y(other);
+    const distance2 = dx * dx + dy * dy;
+
+    if (distance2 <= 0) {
+      // Coincident robots cannot produce a direction; choose one by id.
+      if (id < other) {
+        pushX -= 1;
+      } else {
+        pushX += 1;
+      }
+      continue;
+    }
+
+    const distance = Math.sqrt(distance2);
+    if (distance >= SEPARATION_RADIUS) {
+      continue;
+    }
+    const strength = (SEPARATION_RADIUS - distance) / SEPARATION_RADIUS;
+    pushX += (dx / distance) * strength;
+    pushY += (dy / distance) * strength;
+  }
+
+  const pushLength = Math.sqrt(pushX * pushX + pushY * pushY);
+  if (pushLength <= 0) {
+    return [0, 0];
+  }
+
+  return [(pushX / pushLength) * cap, (pushY / pushLength) * cap];
+}
+
+function updateIdleRobots(world: World): void {
+  const robots = world.robots;
+
+  for (let id = 0; id < robots.count; id += 1) {
+    if (robots.working[id] === 1 || robots.pinned[id] === 1) {
+      robots.state[id] = STATE_WORKING;
+      continue;
+    }
+    if (
+      robots.action[id] !== ACTION_NONE &&
+      robots.actionPhase[id] !== PHASE_DONE &&
+      robots.actionPhase[id] !== PHASE_FAILED
+    ) {
+      continue;
+    }
+    if (robots.pathIndex[id] < robots.pathLength[id]) {
+      robots.state[id] = STATE_MOVING;
+      continue;
+    }
+
+    if (robots.wander[id] === 0) {
+      continue;
+    }
+
+    if (robots.waitTicks[id] > 0) {
+      robots.waitTicks[id] -= 1;
+      continue;
+    }
+
+    if (robots.pending[id] === 1) {
+      continue;
+    }
+
+    const goal = wanderGoal(world, id);
+    requestPath(world, id, goal.x, goal.y);
+    robots.waitTicks[id] = WANDER_RETRY_TICKS;
+  }
+}
+
+function wanderGoal(world: World, id: number): { x: number; y: number } {
+  const robots = world.robots;
+  let best = nearestFreeTile(
+    world,
+    Math.floor(world.terrain.width / 2),
+    Math.floor(world.terrain.height / 2)
+  );
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const x = Math.floor(world.rng() * world.terrain.width);
+    const y = Math.floor(world.rng() * world.terrain.height);
+    if (blockedAt(world, x + 0.5, y + 0.5)) {
+      continue;
+    }
+    const dx = x - robots.x[id];
+    const dy = y - robots.y[id];
+    if (dx * dx + dy * dy > 100) {
+      return { x, y };
+    }
+    best = { x, y };
+  }
+
+  return best;
+}
+
+function updateStructures(world: World): void {
+  for (const structure of world.structures) {
+    const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
+    if (structure.kind === "chest" || def.ticks <= 0) {
+      continue;
+    }
+
+    if (structure.kind === "drill") {
+      const resourceKind = resourceKindAt(world.terrain, structure.x, structure.y);
+      const amount = resourceAmount(world, structure.x, structure.y);
+      if (
+        resourceKind === null ||
+        amount <= 0 ||
+        structure.fuel < def.fuelPerCraft ||
+        totalItems(structure.output) >= def.outputCap
+      ) {
+        structure.progress = 0;
+        continue;
+      }
+
+      structure.progress += 1 / def.ticks;
+      if (structure.progress < 1) {
+        continue;
+      }
+      structure.progress = 0;
+      const item = RESOURCE_ITEM[resourceKind];
+      const index = ITEM_INDEX[item];
+      structure.output[index] += 1;
+      structure.fuel -= def.fuelPerCraft;
+      setResourceAmount(world, structure.x, structure.y, amount - 1);
+      continue;
+    }
+
+    if (structure.kind === "furnace") {
+      const recipe =
+        structure.input[ITEM_INDEX.iron_ore] > 0
+          ? RECIPES_BY_ID.iron_plate
+          : structure.input[ITEM_INDEX.copper_ore] > 0
+            ? RECIPES_BY_ID.copper_plate
+            : null;
+      if (
+        recipe === null ||
+        structure.fuel < recipe.fuel ||
+        totalItems(structure.output) >= def.outputCap
+      ) {
+        structure.progress = 0;
+        continue;
+      }
+      structure.progress += 1 / recipe.ticks;
+      if (structure.progress < 1) {
+        continue;
+      }
+      const inputTotal = totalItems(structure.input);
+      if (inputTotal < 1) {
+        structure.progress = 0;
+        continue;
+      }
+      const input = recipe.inputs;
+      if (!canAfford(structure.input, input)) {
+        structure.progress = 0;
+        continue;
+      }
+      payCost(structure.input, input);
+      structure.fuel -= recipe.fuel;
+      structure.output[ITEM_INDEX[recipe.output]] += recipe.outputCount;
+      structure.progress = 0;
+      continue;
+    }
+
+    if (structure.kind === "assembler" && structure.recipe !== null) {
+      const recipe = RECIPES_BY_ID[structure.recipe];
+      if (
+        recipe === undefined ||
+        totalItems(structure.output) + recipe.outputCount > def.outputCap ||
+        !canAfford(structure.input, recipe.inputs)
+      ) {
+        structure.progress = 0;
+        continue;
+      }
+      structure.progress += 1 / recipe.ticks;
+      if (structure.progress < 1) {
+        continue;
+      }
+      payCost(structure.input, recipe.inputs);
+      structure.output[ITEM_INDEX[recipe.output]] += recipe.outputCount;
+      structure.progress = 0;
+    }
+  }
+}
+
+function placePlayerStructure(
+  world: World,
+  kind: StructureKind,
+  x: number,
+  y: number,
+  rotation: number,
+  recipe?: RecipeId
+): void {
+  const problem = structurePlacementProblem(world, kind, x, y, recipe);
+  if (problem !== null) {
+    setNotice(world, placementProblemText(problem));
+    return;
+  }
+
+  const def = STRUCTURE_DEFS_BY_KIND[kind];
+  if (!payCost(world.inventory, def.cost)) {
+    setNotice(world, `Missing materials for ${kind}`);
+    return;
+  }
+
+  addStructure(world, kind, x, y, rotation, recipe);
+  setNotice(world, `${kind} placed`);
+}
+
+function addStructure(
+  world: World,
+  kind: StructureKind,
+  x: number,
+  y: number,
+  rotation: number,
+  recipe?: RecipeId
+): Structure {
+  const structure: Structure = {
+    id: world.nextStructureId,
+    kind,
+    x,
+    y,
+    rotation: rotation & 3,
+    input: emptyInventory(),
+    output: emptyInventory(),
+    fuel: 0,
+    progress: 0,
+    recipe: kind === "assembler" ? recipe ?? "iron_gear" : null,
+  };
+  world.nextStructureId += 1;
+  world.structures.push(structure);
+  world.structureAt.set(tileKey(world, x, y), structure);
+  blockPathCache(world);
+  return structure;
+}
+
+function deconstructStructure(world: World, x: number, y: number): void {
+  const structure = structureAt(world, x, y);
+  if (structure === null) {
+    setNotice(world, "No structure there");
+    return;
+  }
+
+  world.structures = world.structures.filter((entry) => entry !== structure);
+  world.structureAt.delete(tileKey(world, x, y));
+  blockPathCache(world);
+
+  const stack = groundStack(world, x, y);
+  for (const item of ITEM_KINDS) {
+    const index = ITEM_INDEX[item];
+    addItem(
+      stack.items,
+      item,
+      STRUCTURE_DEFS_BY_KIND[structure.kind].cost[item] ?? 0
+    );
+    addItem(stack.items, item, structure.input[index]);
+    addItem(stack.items, item, structure.output[index]);
+  }
+  const coal = Math.floor(structure.fuel / COAL_FUEL);
+  if (coal > 0) {
+    addItem(stack.items, "coal", coal);
+  }
+  setNotice(world, `${structure.kind} deconstructed; collect the drop`);
+}
+
+function craftItem(world: World, recipeId: RecipeId): void {
+  const recipe = RECIPES_BY_ID[recipeId];
+  if (recipe === undefined) {
+    setNotice(world, "Unknown recipe");
+    return;
+  }
+  if (!payCost(world.inventory, recipe.inputs)) {
+    setNotice(world, `Missing materials for ${recipeId}`);
+    return;
+  }
+  addItem(world.inventory, recipe.output, recipe.outputCount);
+  setNotice(world, `Crafted ${recipe.output} x${recipe.outputCount}`);
+}
+
+function collectAt(world: World, x: number, y: number): void {
+  const key = tileKey(world, x, y);
+  const ground = world.ground.get(key);
+  if (ground !== undefined) {
+    for (const item of ITEM_KINDS) {
+      addItem(world.inventory, item, ground.items[ITEM_INDEX[item]]);
+    }
+    world.ground.delete(key);
+    setNotice(world, "Collected dropped items");
+    return;
+  }
+
+  const structure = structureAt(world, x, y);
+  if (structure === null) {
+    setNotice(world, "Nothing to collect");
+    return;
+  }
+
+  let moved = 0;
+  for (const item of ITEM_KINDS) {
+    const index = ITEM_INDEX[item];
+    const source =
+      structure.kind === "chest" ? structure.input : structure.output;
+    const count = source[index];
+    if (count > 0 && structure.kind === "chest") {
+      structure.input[index] = 0;
+    } else if (count > 0) {
+      structure.output[index] = 0;
+    }
+    addItem(world.inventory, item, count);
+    moved += count;
+  }
+  setNotice(world, moved > 0 ? "Collected output" : "Nothing to collect");
+}
+
+function depositPlayerItem(
+  world: World,
+  x: number,
+  y: number,
+  item: ItemKind,
+  count: number
+): void {
+  const structure = structureAt(world, x, y);
+  if (structure === null) {
+    setNotice(world, "No structure there");
+    return;
+  }
+  const available = itemCount(world.inventory, item);
+  const amount = Math.min(available, Math.max(0, count));
+  const moved = depositToStructure(structure, item, amount);
+  if (moved <= 0) {
+    setNotice(world, "Structure is full");
+    return;
+  }
+  removeItem(world.inventory, item, moved);
+  setNotice(world, `Deposited ${moved} ${item}`);
+}
+
+function depositToStructure(
+  structure: Structure,
+  item: ItemKind,
+  count: number
+): number {
+  const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
+  if (count <= 0) {
+    return 0;
+  }
+
+  if (structure.kind === "chest") {
+    const index = ITEM_INDEX[item];
+    const room = Math.max(0, def.capacity - totalItems(structure.input));
+    const moved = Math.min(count, room);
+    structure.input[index] += moved;
+    return moved;
+  }
+
+  if (structure.kind === "drill" && item !== "coal") {
+    return 0;
+  }
+  if (
+    structure.kind === "furnace" &&
+    item !== "iron_ore" &&
+    item !== "copper_ore" &&
+    item !== "coal"
+  ) {
+    return 0;
+  }
+  if (structure.kind === "assembler") {
+    const recipe =
+      structure.recipe === null ? null : RECIPES_BY_ID[structure.recipe];
+    if (recipe === null || (recipe.inputs[item] ?? 0) <= 0) {
+      return 0;
+    }
+  }
+
+  if (item === "coal" && def.fuelCap > 0) {
+    const fuelRoom = Math.max(0, def.fuelCap - structure.fuel);
+    const moved = Math.min(count, Math.floor(fuelRoom / COAL_FUEL));
+    structure.fuel += moved * COAL_FUEL;
+    return moved;
+  }
+
+  const index = ITEM_INDEX[item];
+  const room = Math.max(0, def.inputCap - totalItems(structure.input));
+  const moved = Math.min(count, room);
+  structure.input[index] += moved;
+  return moved;
+}
+
+function withdrawableCount(structure: Structure, index: number): number {
+  return structure.kind === "chest"
+    ? structure.input[index]
+    : structure.output[index];
+}
+
+function withdrawFromStructure(
+  structure: Structure,
+  item: ItemKind,
+  count: number
+): number {
+  const index = ITEM_INDEX[item];
+  const source = structure.kind === "chest" ? structure.input : structure.output;
+  const moved = Math.min(source[index], Math.max(0, count));
+  source[index] -= moved;
+  return moved;
+}
+
+function blockPathCache(world: World): void {
+  world.pathVersion += 1;
+  world.paths.clear();
+}
+
+function structureAt(
+  world: World,
+  x: number,
+  y: number
+): Structure | null {
+  return world.structureAt.get(tileKey(world, x, y)) ?? null;
+}
+
+function groundStack(world: World, x: number, y: number): GroundStack {
+  const key = tileKey(world, x, y);
+  let stack = world.ground.get(key);
+  if (stack === undefined) {
+    stack = { x, y, items: emptyInventory() };
+    world.ground.set(key, stack);
+  }
+  return stack;
+}
+
+function blockedAt(world: World, x: number, y: number): boolean {
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (world.terrain.isBlocked(tx, ty)) {
+    return true;
+  }
+  return world.structureAt.has(tileKey(world, tx, ty));
+}
+
+function nearestFreeTile(
+  world: World,
+  x: number,
+  y: number,
+  maxRadius = 8
+): { x: number; y: number } {
+  return world.terrain.nearestFree(x, y, maxRadius, (tx, ty) =>
+    blockedAt(world, tx + 0.5, ty + 0.5)
+  );
+}
+
+function findApproachTile(
+  world: World,
+  id: number,
+  targetX: number,
+  targetY: number,
+  allowTarget: boolean
+): { x: number; y: number } | null {
+  const candidates: { x: number; y: number }[] = [];
+  if (
+    allowTarget &&
+    !blockedAt(world, targetX + 0.5, targetY + 0.5)
+  ) {
+    candidates.push({ x: targetX, y: targetY });
+  }
+
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (dx === 0 && dy === 0) {
+        continue;
+      }
+      const x = targetX + dx;
+      const y = targetY + dy;
+      if (!blockedAt(world, x + 0.5, y + 0.5)) {
+        candidates.push({ x, y });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  const robots = world.robots;
+  candidates.sort((a, b) => {
+    const adx = a.x - robots.x[id];
+    const ady = a.y - robots.y[id];
+    const bdx = b.x - robots.x[id];
+    const bdy = b.y - robots.y[id];
+    return adx * adx + ady * ady - (bdx * bdx + bdy * bdy);
+  });
+  return candidates[0];
+}
+
+function inRange(world: World, id: number, x: number, y: number): boolean {
+  const robots = world.robots;
+  const dx = robots.x[id] - (x + 0.5);
+  const dy = robots.y[id] - (y + 0.5);
+  return dx * dx + dy * dy <= INTERACT_RADIUS * INTERACT_RADIUS;
+}
+
+function structurePlacementProblem(
+  world: World,
+  kind: StructureKind,
+  x: number,
+  y: number,
+  recipe?: RecipeId
+): number | null {
+  if (
+    x < 0 ||
+    y < 0 ||
+    x >= world.terrain.width ||
+    y >= world.terrain.height
+  ) {
+    return REASON_INVALID_TILE;
+  }
+  if (world.terrain.get(x, y) === ROCK) {
+    return REASON_INVALID_TILE;
+  }
+  if (world.structureAt.has(tileKey(world, x, y))) {
+    return REASON_INVALID_TILE;
+  }
+  if (world.ground.has(tileKey(world, x, y))) {
+    return REASON_INVALID_TILE;
+  }
+  for (let id = 0; id < world.robots.count; id += 1) {
+    if (
+      Math.floor(world.robots.x[id]) === x &&
+      Math.floor(world.robots.y[id]) === y
+    ) {
+      return REASON_INVALID_TILE;
+    }
+  }
+  if (kind === "drill") {
+    const amount = resourceAmount(world, x, y);
+    if (amount <= 0 || resourceKindAt(world.terrain, x, y) === null) {
+      return REASON_INVALID_TILE;
+    }
+  }
+  if (kind === "assembler") {
+    const chosen = recipe ?? "iron_gear";
+    const itemRecipe = RECIPES_BY_ID[chosen];
+    if (itemRecipe === undefined || itemRecipe.station !== "assembler") {
+      return REASON_INVALID_TILE;
+    }
+  }
+  return null;
+}
+
+function placementProblemText(reason: number): string {
+  if (reason === REASON_INVALID_TILE) {
+    return "Cannot place there";
+  }
+  return "Cannot place";
+}
+
+export function resourceKindAt(
+  terrain: Terrain,
+  x: number,
+  y: number
+): ResourceKind | null {
+  const tile = terrain.get(x, y);
+  if (tile === IRON) {
+    return "iron_vein";
+  }
+  if (tile === COPPER) {
+    return "copper_vein";
+  }
+  if (tile === COAL) {
+    return "coal_vein";
+  }
+  return null;
+}
+
+export function resourceAmount(world: World, x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
+    return 0;
+  }
+  return world.resources[y * world.terrain.width + x];
+}
+
+function setResourceAmount(
+  world: World,
+  x: number,
+  y: number,
+  amount: number
+): void {
+  if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
+    return;
+  }
+  world.resources[y * world.terrain.width + x] = Math.max(0, amount);
+}
+
+function tileKey(world: World, x: number, y: number): number {
+  return y * world.terrain.width + x;
+}
+
+function totalItems(inventory: readonly number[]): number {
+  let total = 0;
+  for (const count of inventory) {
+    total += count;
+  }
+  return total;
+}
+
+function isRobot(robots: Robots, id: number): boolean {
+  return Number.isInteger(id) && id >= 0 && id < robots.count;
+}
+
+function canAffordRobotCargo(
+  robots: Robots,
+  id: number,
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): boolean {
+  for (const item of ITEM_KINDS) {
+    if (robots.carried(id, item) < (cost[item] ?? 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function payRobotCargo(
+  robots: Robots,
+  id: number,
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): void {
+  for (const item of ITEM_KINDS) {
+    robots.removeCargo(id, item, cost[item] ?? 0);
+  }
+}
+
+export function setNotice(world: World, message: string): void {
+  world.notice = message;
+  world.noticeTick = world.tick;
+}
+
+/** Convenience for tests and the inspector: remaining path length. */
+export function remainingPath(robots: Robots, id: number): number {
+  return Math.max(0, Math.min(MAX_PATH, robots.pathLength[id]) - robots.pathIndex[id]);
+}
+
+export function structureCost(kind: StructureKind): Readonly<
+  Partial<Record<ItemKind, number>>
+> {
+  return STRUCTURE_DEFS_BY_KIND[kind].cost;
+}
+
+export function structureDefinition(kind: StructureKind) {
+  return STRUCTURE_DEFS_BY_KIND[kind];
+}
+
+export function structureList(): readonly StructureKind[] {
+  return STRUCTURE_DEFS.map((def) => def.kind);
+}
+
+export function robotCapacity(): number {
+  return ROBOT_CAPACITY;
+}

@@ -1,0 +1,1135 @@
+import {
+  Application,
+  CanvasSource,
+  Container,
+  Graphics,
+  Sprite,
+  Texture,
+} from "pixi.js";
+import {
+  ITEM_INDEX,
+  ITEM_KINDS,
+  ITEM_COUNT,
+  RECIPES_BY_ID,
+  STRUCTURE_DEFS_BY_KIND,
+  canAfford,
+  type ItemKind,
+  type RecipeId,
+  type StructureKind,
+} from "../content";
+import type {
+  ChunkMessage,
+  GroundState,
+  ResourceState,
+  SnapshotMessage,
+  StructureState,
+  TerrainMessage,
+  WorldStateMessage,
+} from "../sim/protocol";
+import {
+  KIND_ROBOT,
+  R_ACTION,
+  R_ACTION_ITEM,
+  R_ACTION_PHASE,
+  R_ACTION_PROGRESS,
+  R_ACTION_REASON,
+  R_ACTION_X,
+  R_ACTION_Y,
+  R_CARGO,
+  R_GOAL_X,
+  R_GOAL_Y,
+  R_ID,
+  R_KIND,
+  R_PATH_INDEX,
+  R_PATH_LENGTH,
+  R_PINNED,
+  R_SPEED,
+  R_STATE,
+  R_WANDER,
+  R_WORKING,
+  R_X,
+  R_Y,
+  ROBOT_STRIDE,
+  STATE_MOVING,
+  STATE_WORKING,
+  TICK_MS,
+} from "../sim/protocol";
+import {
+  COAL,
+  COPPER,
+  IRON,
+  MAP_H,
+  MAP_W,
+  ROCK,
+} from "../sim/terrain";
+import { Camera } from "./camera";
+import { alphaFor, lerp } from "./interpolate";
+
+export const TILE = 32;
+const MAP_PX_W = MAP_W * TILE;
+const MAP_PX_H = MAP_H * TILE;
+
+const GRID_ALPHA = 0.045;
+const ROBOT_RADIUS = 6;
+const PICK_RADIUS = 0.5;
+const DRAG_THRESHOLD = 5;
+
+const COLORS = {
+  grass: [22, 30, 26] as const,
+  iron: [122, 78, 48] as const,
+  copper: [176, 98, 52] as const,
+  coal: [48, 54, 62] as const,
+  rock: [58, 66, 78] as const,
+  idle: 0x718096,
+  moving: 0x4da3ff,
+  working: 0xf0a43a,
+  selected: 0xf5f9ff,
+  hover: 0x9bd7ff,
+  marquee: 0x6fb8ff,
+};
+
+const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
+  drill: 0x2dd4bf,
+  furnace: 0xf59e0b,
+  assembler: 0xa78bfa,
+  chest: 0xb08968,
+};
+
+const ITEM_COLORS: Readonly<Record<ItemKind, number>> = {
+  iron_ore: 0x9a6b46,
+  copper_ore: 0xc4743a,
+  coal: 0x4b5563,
+  iron_plate: 0xb8c2cc,
+  copper_plate: 0xd98a55,
+  iron_gear: 0x8fa3b8,
+  copper_wire: 0xe0a36a,
+  circuit: 0x6ee7b7,
+};
+
+export type SceneTool =
+  | "select"
+  | "mine"
+  | "take"
+  | "put"
+  | "deconstruct"
+  | "build";
+
+export interface BuildSpec {
+  kind: StructureKind;
+  recipe: RecipeId | null;
+  rotation: number;
+}
+
+export interface WorldTarget {
+  x: number;
+  y: number;
+}
+
+export interface RobotView {
+  id: number;
+  x: number;
+  y: number;
+  state: number;
+  speed: number;
+  pathIndex: number;
+  pathLength: number;
+  goalX: number;
+  goalY: number;
+  working: boolean;
+  wandering: boolean;
+  pinned: boolean;
+  action: number;
+  actionPhase: number;
+  actionProgress: number;
+  actionX: number;
+  actionY: number;
+  actionReason: number;
+  actionItem: number;
+  cargo: number[];
+}
+
+export interface Viewport {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface SceneEvents {
+  onSelection(ids: readonly number[]): void;
+  onMoveOrder(x: number, y: number): void;
+  onTarget(target: WorldTarget | null): void;
+  onOrder(tool: "mine" | "take" | "put", x: number, y: number): void;
+  onDeconstruct(x: number, y: number): void;
+  onPlace(
+    kind: StructureKind,
+    x: number,
+    y: number,
+    rotation: number,
+    recipe: RecipeId | null
+  ): void;
+  onCancelBuild(): void;
+}
+
+export interface Scene {
+  setTerrain(message: TerrainMessage): void;
+  setWorldState(message: WorldStateMessage): void;
+  pushSnapshot(message: SnapshotMessage): void;
+  setTool(tool: SceneTool, build?: BuildSpec | null): void;
+  rotateBuild(): number;
+  render(now: number): void;
+  getRobotViews(ids: readonly number[]): RobotView[];
+  getAllRobotViews(): RobotView[];
+  getViewport(): Viewport;
+  readonly selection: readonly number[];
+  readonly tick: number;
+  readonly time: number;
+  readonly count: number;
+  readonly hash: number;
+  destroy(): void;
+}
+
+interface ChunkSprite {
+  sprite: Sprite;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export async function createScene(
+  canvas: HTMLCanvasElement,
+  host: HTMLElement,
+  events: SceneEvents
+): Promise<Scene> {
+  const app = new Application();
+  await app.init({
+    canvas,
+    resizeTo: host,
+    autoStart: false,
+    antialias: false,
+    background: 0x0b0e13,
+    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    autoDensity: true,
+  });
+
+  const worldLayer = new Container();
+  const terrainLayer = new Container();
+  const gridLayer = new Container();
+  const groundLayer = new Container();
+  const structureLayer = new Container();
+  const buildLayer = new Graphics();
+  const robotLayer = new Container();
+  const ringLayer = new Container();
+  const overlayLayer = new Graphics();
+  worldLayer.addChild(
+    terrainLayer,
+    gridLayer,
+    groundLayer,
+    structureLayer,
+    buildLayer,
+    robotLayer,
+    ringLayer
+  );
+  app.stage.addChild(worldLayer, overlayLayer);
+
+  const robotTexture = makeCircleTexture();
+  const ringTexture = makeRingTexture();
+  const robotSprites: Sprite[] = [];
+  const ringSprites: Sprite[] = [];
+
+  const camera = new Camera(MAP_PX_W, MAP_PX_H);
+  let chunkSprites: ChunkSprite[] = [];
+
+  let previous: Float32Array | null = null;
+  let current: Float32Array | null = null;
+  let currentCount = 0;
+  let receivedAt = 0;
+  let latestTick = 0;
+  let latestTime = 0;
+  let latestHash = 0;
+
+  let worldState: WorldStateMessage | null = null;
+  let terrainKinds = new Uint8Array(0);
+  let terrainWidth = MAP_W;
+  let terrainHeight = MAP_H;
+  const structureTiles = new Map<number, StructureState>();
+  const resourceTiles = new Map<number, ResourceState>();
+  const groundTiles = new Map<number, GroundState>();
+
+  let tool: SceneTool = "select";
+  let buildSpec: BuildSpec | null = null;
+  let hoverTile: WorldTarget | null = null;
+  let selectedTile: WorldTarget | null = null;
+
+  const selected = new Set<number>();
+  let selectedOrder: number[] = [];
+  let hovered: number | null = null;
+
+  let dragMode: "none" | "pan" | "box" = "none";
+  let dragButton = 0;
+  let downX = 0;
+  let downY = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let marquee: { x: number; y: number; w: number; h: number } | null = null;
+
+  function setTerrain(message: TerrainMessage): void {
+    terrainLayer.removeChildren();
+    chunkSprites = message.chunks.map((chunk) => buildTerrainChunk(chunk));
+    for (const entry of chunkSprites) {
+      terrainLayer.addChild(entry.sprite);
+    }
+
+    terrainWidth = message.width;
+    terrainHeight = message.height;
+    terrainKinds = new Uint8Array(terrainWidth * terrainHeight);
+    for (const chunk of message.chunks) {
+      const tiles = new Uint8Array(chunk.tiles);
+      for (let ly = 0; ly < chunk.size; ly += 1) {
+        for (let lx = 0; lx < chunk.size; lx += 1) {
+          const wx = chunk.cx * chunk.size + lx;
+          const wy = chunk.cy * chunk.size + ly;
+          if (wx < terrainWidth && wy < terrainHeight) {
+            terrainKinds[wy * terrainWidth + wx] = tiles[ly * chunk.size + lx];
+          }
+        }
+      }
+    }
+
+    gridLayer.removeChildren();
+    gridLayer.addChild(buildGrid(message.width, message.height));
+  }
+
+  function setWorldState(message: WorldStateMessage): void {
+    worldState = message;
+    structureTiles.clear();
+    resourceTiles.clear();
+    groundTiles.clear();
+
+    for (const structure of message.structures) {
+      structureTiles.set(structure.y * terrainWidth + structure.x, structure);
+    }
+    for (const resource of message.resources) {
+      resourceTiles.set(resource.y * terrainWidth + resource.x, resource);
+    }
+    for (const stack of message.ground) {
+      groundTiles.set(stack.y * terrainWidth + stack.x, stack);
+    }
+
+    redrawStructures();
+    redrawGround();
+  }
+
+  function pushSnapshot(message: SnapshotMessage): void {
+    previous = current;
+    current = new Float32Array(message.entities);
+    currentCount = message.count;
+    receivedAt = performance.now();
+    latestTick = message.tick;
+    latestTime = message.time;
+    latestHash = message.hash;
+
+    if (selected.size > 0) {
+      const alive = new Set<number>();
+      for (let i = 0; i < currentCount; i += 1) {
+        alive.add(current[i * ROBOT_STRIDE + R_ID]);
+      }
+      for (const id of selected) {
+        if (!alive.has(id)) {
+          selected.delete(id);
+        }
+      }
+      if (selected.size !== selectedOrder.length) {
+        selectedOrder = Array.from(selected).sort((a, b) => a - b);
+        events.onSelection(selectedOrder);
+      }
+    }
+  }
+
+  function redrawStructures(): void {
+    structureLayer.removeChildren();
+    const structures = worldState?.structures ?? [];
+    for (const structure of structures) {
+      const graphic = new Graphics();
+      drawStructure(graphic, structure);
+      graphic.position.set(structure.x * TILE, structure.y * TILE);
+      structureLayer.addChild(graphic);
+    }
+  }
+
+  function drawStructure(graphic: Graphics, structure: StructureState): void {
+    const color = STRUCTURE_COLORS[structure.kind];
+    graphic
+      .roundRect(3, 3, TILE - 6, TILE - 6, 4)
+      .fill({ color, alpha: 0.92 })
+      .stroke({ width: 1, color: 0x0b0e13, alpha: 0.8 });
+
+    const dirs = [
+      [0, -1],
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ] as const;
+    const dir = dirs[structure.rotation & 3];
+    const cx = TILE / 2;
+    const cy = TILE / 2;
+    graphic
+      .moveTo(cx, cy)
+      .lineTo(cx + dir[0] * 9, cy + dir[1] * 9)
+      .stroke({ width: 3, color: 0x0b0e13, alpha: 0.7 });
+
+    if (structure.progress > 0) {
+      graphic
+        .rect(4, 4, (TILE - 8) * Math.min(1, structure.progress), 3)
+        .fill({ color: 0xf8fafc, alpha: 0.9 });
+    }
+    if (structure.fuel > 0) {
+      graphic
+        .rect(4, TILE - 7, Math.min(1, structure.fuel / 50) * (TILE - 8), 3)
+        .fill({ color: 0xfbbf24, alpha: 0.9 });
+    }
+  }
+
+  function redrawGround(): void {
+    groundLayer.removeChildren();
+    const stacks = worldState?.ground ?? [];
+    for (const stack of stacks) {
+      const graphic = new Graphics();
+      let slot = 0;
+      for (const item of ITEM_KINDS) {
+        const count = stack.items[ITEM_INDEX[item]];
+        if (count <= 0) {
+          continue;
+        }
+        const offset = 6 + slot * 6;
+        graphic
+          .rect(offset, 12, 4, 8)
+          .fill({ color: ITEM_COLORS[item], alpha: 1 });
+        slot += 1;
+        if (slot >= 4) {
+          break;
+        }
+      }
+      graphic.position.set(stack.x * TILE, stack.y * TILE);
+      groundLayer.addChild(graphic);
+    }
+  }
+
+  function tileKey(x: number, y: number): number {
+    return y * terrainWidth + x;
+  }
+
+  function structureAtTile(x: number, y: number): StructureState | null {
+    return structureTiles.get(tileKey(x, y)) ?? null;
+  }
+
+  function resourceAtTile(x: number, y: number): ResourceState | null {
+    return resourceTiles.get(tileKey(x, y)) ?? null;
+  }
+
+  function groundAtTile(x: number, y: number): GroundState | null {
+    return groundTiles.get(tileKey(x, y)) ?? null;
+  }
+
+  function canPlaceHere(x: number, y: number, spec: BuildSpec): boolean {
+    if (x < 0 || y < 0 || x >= terrainWidth || y >= terrainHeight) {
+      return false;
+    }
+    if (terrainKinds[tileKey(x, y)] === ROCK) {
+      return false;
+    }
+    if (structureTiles.has(tileKey(x, y)) || groundTiles.has(tileKey(x, y))) {
+      return false;
+    }
+    for (let i = 0; i < currentCount; i += 1) {
+      const offset = i * ROBOT_STRIDE;
+      if (
+        Math.floor(current?.[offset + R_X] ?? -1) === x &&
+        Math.floor(current?.[offset + R_Y] ?? -1) === y
+      ) {
+        return false;
+      }
+    }
+    if (worldState === null) {
+      return false;
+    }
+    const def = STRUCTURE_DEFS_BY_KIND[spec.kind];
+    if (!canAfford(worldState.inventory, def.cost)) {
+      return false;
+    }
+    if (spec.kind === "drill") {
+      const resource = resourceAtTile(x, y);
+      if (resource === null || resource.amount <= 0) {
+        return false;
+      }
+    }
+    if (spec.kind === "assembler") {
+      if (spec.recipe === null) {
+        return false;
+      }
+      const recipe = RECIPES_BY_ID[spec.recipe];
+      if (recipe === undefined || recipe.station !== "assembler") {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function render(now: number): void {
+    if (current === null) {
+      app.renderer.render(app.stage);
+      return;
+    }
+
+    const blend =
+      previous !== null && previous.length === current.length ? previous : null;
+    const alpha = blend !== null ? alphaFor(now - receivedAt, TICK_MS) : 1;
+
+    overlayLayer.clear();
+    ensureRobotSprites(currentCount);
+
+    const view = camera.visibleBounds(app.screen.width, app.screen.height);
+    cullChunks(view);
+
+    for (let i = 0; i < currentCount; i += 1) {
+      const offset = i * ROBOT_STRIDE;
+      const sprite = robotSprites[i];
+      const ring = ringSprites[i];
+
+      if (current[offset + R_KIND] !== KIND_ROBOT) {
+        sprite.visible = false;
+        ring.visible = false;
+        continue;
+      }
+
+      let x = current[offset + R_X];
+      let y = current[offset + R_Y];
+      if (blend !== null && alpha < 1) {
+        x = lerp(blend[offset + R_X], x, alpha);
+        y = lerp(blend[offset + R_Y], y, alpha);
+      }
+
+      const state = current[offset + R_STATE];
+      const color =
+        state === STATE_WORKING
+          ? COLORS.working
+          : state === STATE_MOVING
+            ? COLORS.moving
+            : COLORS.idle;
+
+      sprite.visible = true;
+      sprite.position.set(x * TILE + TILE / 2, y * TILE + TILE / 2);
+      sprite.tint = color;
+
+      const id = current[offset + R_ID];
+      const isSelected = selected.has(id);
+      const isHovered = hovered === id;
+      ring.visible = isSelected || isHovered;
+      if (ring.visible) {
+        ring.position.set(x * TILE + TILE / 2, y * TILE + TILE / 2);
+        ring.tint = isSelected ? COLORS.selected : COLORS.hover;
+        ring.alpha = isSelected ? 1 : 0.7;
+      }
+    }
+
+    for (let i = currentCount; i < robotSprites.length; i += 1) {
+      robotSprites[i].visible = false;
+      ringSprites[i].visible = false;
+    }
+
+    if (marquee !== null) {
+      overlayLayer
+        .rect(marquee.x, marquee.y, marquee.w, marquee.h)
+        .fill({ color: COLORS.marquee, alpha: 0.12 })
+        .stroke({ width: 1, color: COLORS.marquee, alpha: 0.8 });
+    }
+
+    buildLayer.clear();
+    if (selectedTile !== null) {
+      buildLayer
+        .rect(
+          selectedTile.x * TILE + 1,
+          selectedTile.y * TILE + 1,
+          TILE - 2,
+          TILE - 2
+        )
+        .stroke({ width: 2, color: COLORS.selected, alpha: 0.9 });
+    }
+    if (tool === "build" && buildSpec !== null && hoverTile !== null) {
+      const valid = canPlaceHere(hoverTile.x, hoverTile.y, buildSpec);
+      const color = valid ? 0x4ade80 : 0xef4444;
+      buildLayer
+        .rect(
+          hoverTile.x * TILE + 2,
+          hoverTile.y * TILE + 2,
+          TILE - 4,
+          TILE - 4
+        )
+        .fill({ color, alpha: 0.3 })
+        .stroke({ width: 2, color, alpha: 0.9 });
+      const dirs = [
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+      ] as const;
+      const dir = dirs[buildSpec.rotation & 3];
+      const cx = hoverTile.x * TILE + TILE / 2;
+      const cy = hoverTile.y * TILE + TILE / 2;
+      buildLayer
+        .moveTo(cx, cy)
+        .lineTo(cx + dir[0] * 10, cy + dir[1] * 10)
+        .stroke({ width: 3, color, alpha: 0.9 });
+    }
+
+    camera.apply(worldLayer, app.screen.width, app.screen.height);
+    app.renderer.render(app.stage);
+  }
+
+  function cullChunks(view: Viewport): void {
+    for (const entry of chunkSprites) {
+      entry.sprite.visible =
+        entry.x + entry.width >= view.x &&
+        entry.y + entry.height >= view.y &&
+        entry.x <= view.x + view.width &&
+        entry.y <= view.y + view.height;
+    }
+  }
+
+  function ensureRobotSprites(count: number): void {
+    while (robotSprites.length < count) {
+      const sprite = new Sprite(robotTexture);
+      sprite.anchor.set(0.5);
+      sprite.width = ROBOT_RADIUS * 2 + 2;
+      sprite.height = ROBOT_RADIUS * 2 + 2;
+      robotLayer.addChild(sprite);
+      robotSprites.push(sprite);
+
+      const ring = new Sprite(ringTexture);
+      ring.anchor.set(0.5);
+      ring.width = ROBOT_RADIUS * 2 + 8;
+      ring.height = ROBOT_RADIUS * 2 + 8;
+      ring.visible = false;
+      ringLayer.addChild(ring);
+      ringSprites.push(ring);
+    }
+  }
+
+  function updateHover(screenX: number, screenY: number): void {
+    if (current === null) {
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const world = camera.screenToWorld(
+      screenX,
+      screenY,
+      rect.width,
+      rect.height
+    );
+    const id = pickRobot(world.x, world.y);
+    if (id !== hovered) {
+      hovered = id;
+      canvas.style.cursor = id === null ? "" : "pointer";
+    }
+  }
+
+  function pickRobot(worldX: number, worldY: number): number | null {
+    if (current === null) {
+      return null;
+    }
+    const tx = worldX / TILE - 0.5;
+    const ty = worldY / TILE - 0.5;
+    let best: number | null = null;
+    let bestDistance = PICK_RADIUS * PICK_RADIUS;
+
+    for (let i = 0; i < currentCount; i += 1) {
+      const offset = i * ROBOT_STRIDE;
+      if (current[offset + R_KIND] !== KIND_ROBOT) {
+        continue;
+      }
+      const dx = current[offset + R_X] - tx;
+      const dy = current[offset + R_Y] - ty;
+      const distance = dx * dx + dy * dy;
+      if (distance <= bestDistance) {
+        bestDistance = distance;
+        best = current[offset + R_ID];
+      }
+    }
+
+    return best;
+  }
+
+  function select(ids: Iterable<number>, additive: boolean): void {
+    if (!additive) {
+      selected.clear();
+    }
+    for (const id of ids) {
+      selected.add(id);
+    }
+    selectedOrder = Array.from(selected).sort((a, b) => a - b);
+    events.onSelection(selectedOrder);
+  }
+
+  function setTool(next: SceneTool, build: BuildSpec | null = null): void {
+    tool = next;
+    buildSpec = build;
+    marquee = null;
+    dragMode = "none";
+    if (next !== "select" && selectedTile !== null) {
+      selectedTile = null;
+      events.onTarget(null);
+    }
+    canvas.style.cursor =
+      next === "build" ? "copy" : next === "select" ? "" : "crosshair";
+  }
+
+  function rotateBuild(): number {
+    if (buildSpec === null) {
+      return 0;
+    }
+    buildSpec = {
+      ...buildSpec,
+      rotation: (buildSpec.rotation + 1) & 3,
+    };
+    return buildSpec.rotation;
+  }
+
+  function tileAtPoint(x: number, y: number): WorldTarget {
+    const rect = canvas.getBoundingClientRect();
+    const world = camera.screenToWorld(x, y, rect.width, rect.height);
+    return {
+      x: Math.floor(world.x / TILE),
+      y: Math.floor(world.y / TILE),
+    };
+  }
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "r" || event.key === "R") {
+      if (tool === "build") {
+        rotateBuild();
+        event.preventDefault();
+      }
+    } else if (event.key === "Escape") {
+      if (tool !== "select") {
+        events.onCancelBuild();
+        event.preventDefault();
+      }
+    }
+  };
+
+  function pointFromEvent(event: PointerEvent): { x: number; y: number } {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  const onPointerDown = (event: PointerEvent): void => {
+    const point = pointFromEvent(event);
+    downX = point.x;
+    downY = point.y;
+    lastX = point.x;
+    lastY = point.y;
+    dragButton = event.button;
+
+    if (event.button === 1 || event.button === 2) {
+      dragMode = "pan";
+      canvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (event.button === 0) {
+      if (tool === "select") {
+        dragMode = "box";
+        marquee = null;
+        canvas.setPointerCapture(event.pointerId);
+      } else {
+        dragMode = "none";
+        marquee = null;
+      }
+    }
+  };
+
+  const onPointerMove = (event: PointerEvent): void => {
+    const point = pointFromEvent(event);
+    const tile = tileAtPoint(point.x, point.y);
+    hoverTile =
+      tile.x >= 0 &&
+      tile.y >= 0 &&
+      tile.x < terrainWidth &&
+      tile.y < terrainHeight
+        ? tile
+        : null;
+
+    if (dragMode === "pan") {
+      camera.pan(point.x - lastX, point.y - lastY);
+      lastX = point.x;
+      lastY = point.y;
+      return;
+    }
+
+    if (dragMode === "box") {
+      const dx = point.x - downX;
+      const dy = point.y - downY;
+      if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) {
+        marquee = {
+          x: Math.min(downX, point.x),
+          y: Math.min(downY, point.y),
+          w: Math.abs(dx),
+          h: Math.abs(dy),
+        };
+      }
+    }
+
+    if (tool === "select") {
+      updateHover(point.x, point.y);
+    }
+  };
+
+  const onPointerUp = (event: PointerEvent): void => {
+    const point = pointFromEvent(event);
+    const moved =
+      Math.abs(point.x - downX) > DRAG_THRESHOLD ||
+      Math.abs(point.y - downY) > DRAG_THRESHOLD;
+    const rect = canvas.getBoundingClientRect();
+    const tile = tileAtPoint(point.x, point.y);
+
+    if (dragMode === "pan") {
+      if (dragButton === 2 && !moved) {
+        if (tool === "build") {
+          events.onCancelBuild();
+        } else if (selectedOrder.length > 0) {
+          events.onMoveOrder(tile.x, tile.y);
+        }
+      }
+    } else if (dragMode === "box") {
+      if (moved && marquee !== null) {
+        const a = camera.screenToWorld(
+          marquee.x,
+          marquee.y,
+          rect.width,
+          rect.height
+        );
+        const b = camera.screenToWorld(
+          marquee.x + marquee.w,
+          marquee.y + marquee.h,
+          rect.width,
+          rect.height
+        );
+        const minX = a.x / TILE - 0.5;
+        const minY = a.y / TILE - 0.5;
+        const maxX = b.x / TILE - 0.5;
+        const maxY = b.y / TILE - 0.5;
+        const hits: number[] = [];
+        if (current !== null) {
+          for (let i = 0; i < currentCount; i += 1) {
+            const offset = i * ROBOT_STRIDE;
+            const x = current[offset + R_X];
+            const y = current[offset + R_Y];
+            if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+              hits.push(current[offset + R_ID]);
+            }
+          }
+        }
+        select(hits, event.shiftKey);
+        selectedTile = null;
+        events.onTarget(null);
+      } else {
+        const world = camera.screenToWorld(
+          point.x,
+          point.y,
+          rect.width,
+          rect.height
+        );
+        const hit = pickRobot(world.x, world.y);
+        if (hit !== null) {
+          if (event.shiftKey) {
+            if (selected.has(hit)) {
+              selected.delete(hit);
+              selectedOrder = Array.from(selected).sort((a, b) => a - b);
+              events.onSelection(selectedOrder);
+            } else {
+              select([hit], true);
+            }
+          } else {
+            select([hit], false);
+          }
+          selectedTile = null;
+          events.onTarget(null);
+        } else {
+          const target =
+            structureAtTile(tile.x, tile.y) ??
+            resourceAtTile(tile.x, tile.y) ??
+            groundAtTile(tile.x, tile.y);
+          if (target !== null) {
+            selectedTile = tile;
+            events.onTarget(tile);
+          } else {
+            selectedTile = null;
+            events.onTarget(null);
+          }
+          if (!event.shiftKey) {
+            select([], false);
+          }
+        }
+      }
+    } else if (dragMode === "none" && dragButton === 0 && tool !== "select") {
+      selectedTile = tile;
+      events.onTarget(tile);
+      if (tool === "build") {
+        if (buildSpec !== null && canPlaceHere(tile.x, tile.y, buildSpec)) {
+          events.onPlace(
+            buildSpec.kind,
+            tile.x,
+            tile.y,
+            buildSpec.rotation,
+            buildSpec.recipe
+          );
+        }
+      } else if (tool === "deconstruct") {
+        events.onDeconstruct(tile.x, tile.y);
+      } else {
+        events.onOrder(tool, tile.x, tile.y);
+      }
+    }
+
+    marquee = null;
+    dragMode = "none";
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const onPointerCancel = (event: PointerEvent): void => {
+    marquee = null;
+    dragMode = "none";
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const onPointerLeave = (): void => {
+    hovered = null;
+    hoverTile = null;
+    canvas.style.cursor =
+      tool === "build" ? "copy" : tool === "select" ? "" : "crosshair";
+  };
+
+  const onWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const factor = Math.exp(-event.deltaY * 0.0015);
+    camera.zoomAt(
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      factor,
+      rect.width,
+      rect.height
+    );
+  };
+
+  const onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+  };
+
+  canvas.addEventListener("pointerdown", onPointerDown);
+  canvas.addEventListener("pointermove", onPointerMove);
+  canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("pointercancel", onPointerCancel);
+  canvas.addEventListener("pointerleave", onPointerLeave);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+  canvas.addEventListener("contextmenu", onContextMenu);
+  window.addEventListener("keydown", onKeyDown);
+
+  function getRobotViews(ids: readonly number[]): RobotView[] {
+    if (current === null || ids.length === 0) {
+      return [];
+    }
+    const wanted = new Set(ids);
+    const views: RobotView[] = [];
+    for (let i = 0; i < currentCount; i += 1) {
+      const offset = i * ROBOT_STRIDE;
+      const id = current[offset + R_ID];
+      if (!wanted.has(id)) {
+        continue;
+      }
+      views.push({
+        id,
+        x: current[offset + R_X],
+        y: current[offset + R_Y],
+        state: current[offset + R_STATE],
+        speed: current[offset + R_SPEED],
+        pathIndex: current[offset + R_PATH_INDEX],
+        pathLength: current[offset + R_PATH_LENGTH],
+        goalX: current[offset + R_GOAL_X],
+        goalY: current[offset + R_GOAL_Y],
+        working: current[offset + R_WORKING] === 1,
+        wandering: current[offset + R_WANDER] === 1,
+        pinned: current[offset + R_PINNED] === 1,
+        action: current[offset + R_ACTION],
+        actionPhase: current[offset + R_ACTION_PHASE],
+        actionProgress: current[offset + R_ACTION_PROGRESS],
+        actionX: current[offset + R_ACTION_X],
+        actionY: current[offset + R_ACTION_Y],
+        actionReason: current[offset + R_ACTION_REASON],
+        actionItem: current[offset + R_ACTION_ITEM],
+        cargo: Array.from(
+          current.subarray(offset + R_CARGO, offset + R_CARGO + ITEM_COUNT)
+        ),
+      });
+    }
+    views.sort((a, b) => a.id - b.id);
+    return views;
+  }
+
+  function getViewport(): Viewport {
+    return camera.visibleBounds(app.screen.width, app.screen.height);
+  }
+
+  function getAllRobotViews(): RobotView[] {
+    const ids: number[] = [];
+    for (let i = 0; i < currentCount; i += 1) {
+      ids.push(i);
+    }
+    return getRobotViews(ids);
+  }
+
+  function destroy(): void {
+    canvas.removeEventListener("pointerdown", onPointerDown);
+    canvas.removeEventListener("pointermove", onPointerMove);
+    canvas.removeEventListener("pointerup", onPointerUp);
+    canvas.removeEventListener("pointercancel", onPointerCancel);
+    canvas.removeEventListener("pointerleave", onPointerLeave);
+    canvas.removeEventListener("wheel", onWheel);
+    canvas.removeEventListener("contextmenu", onContextMenu);
+    window.removeEventListener("keydown", onKeyDown);
+    app.destroy(true, { children: true });
+  }
+
+  return {
+    setTerrain,
+    setWorldState,
+    pushSnapshot,
+    setTool,
+    rotateBuild,
+    render,
+    getRobotViews,
+    getAllRobotViews,
+    getViewport,
+    get selection(): readonly number[] {
+      return selectedOrder;
+    },
+    get tick(): number {
+      return latestTick;
+    },
+    get time(): number {
+      return latestTime;
+    },
+    get count(): number {
+      return currentCount;
+    },
+    get hash(): number {
+      return latestHash;
+    },
+    destroy,
+  };
+}
+
+function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
+  const tiles = new Uint8Array(chunk.tiles);
+  const canvas = document.createElement("canvas");
+  canvas.width = chunk.size;
+  canvas.height = chunk.size;
+
+  const context = canvas.getContext("2d");
+  if (context === null) {
+    throw new Error("2d canvas context unavailable");
+  }
+
+  const image = context.createImageData(chunk.size, chunk.size);
+  for (let i = 0; i < tiles.length; i += 1) {
+    const kind = tiles[i];
+    const color =
+      kind === IRON
+        ? COLORS.iron
+        : kind === COPPER
+          ? COLORS.copper
+          : kind === COAL
+            ? COLORS.coal
+            : kind === ROCK
+              ? COLORS.rock
+              : COLORS.grass;
+    const offset = i * 4;
+    image.data[offset] = color[0];
+    image.data[offset + 1] = color[1];
+    image.data[offset + 2] = color[2];
+    image.data[offset + 3] = 255;
+  }
+  context.putImageData(image, 0, 0);
+
+  const source = new CanvasSource({ resource: canvas });
+  source.scaleMode = "nearest";
+  const sprite = new Sprite(new Texture({ source }));
+  const x = chunk.cx * chunk.size * TILE;
+  const y = chunk.cy * chunk.size * TILE;
+  const width = chunk.size * TILE;
+  const height = chunk.size * TILE;
+  sprite.position.set(x, y);
+  sprite.width = width;
+  sprite.height = height;
+
+  return { sprite, x, y, width, height };
+}
+
+function buildGrid(width: number, height: number): Graphics {
+  const grid = new Graphics();
+  const w = width * TILE;
+  const h = height * TILE;
+
+  for (let x = 0; x <= width; x += 1) {
+    grid.moveTo(x * TILE, 0).lineTo(x * TILE, h);
+  }
+  for (let y = 0; y <= height; y += 1) {
+    grid.moveTo(0, y * TILE).lineTo(w, y * TILE);
+  }
+
+  grid.stroke({ width: 1, color: 0xffffff, alpha: GRID_ALPHA });
+  return grid;
+}
+
+function makeCircleTexture(): Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 32;
+  const context = canvas.getContext("2d");
+  if (context === null) {
+    throw new Error("2d canvas context unavailable");
+  }
+  context.beginPath();
+  context.arc(16, 16, 12, 0, Math.PI * 2);
+  context.fillStyle = "#ffffff";
+  context.fill();
+  return canvasTexture(canvas);
+}
+
+function makeRingTexture(): Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 32;
+  const context = canvas.getContext("2d");
+  if (context === null) {
+    throw new Error("2d canvas context unavailable");
+  }
+  context.beginPath();
+  context.arc(16, 16, 12, 0, Math.PI * 2);
+  context.strokeStyle = "#ffffff";
+  context.lineWidth = 3;
+  context.stroke();
+  return canvasTexture(canvas);
+}
+
+function canvasTexture(canvas: HTMLCanvasElement): Texture {
+  const source = new CanvasSource({ resource: canvas });
+  source.scaleMode = "linear";
+  return new Texture({ source });
+}

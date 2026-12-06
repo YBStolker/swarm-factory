@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { hashWorld } from "../../src/sim/hash";
+import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
+import { MAP_H, MAP_W, ROCK } from "../../src/sim/terrain";
+import { createWorld, queueOrder, step } from "../../src/sim/world";
+
+function run(seed: number, ticks: number): number {
+  const world = createWorld(seed, 48);
+  for (let i = 0; i < ticks; i += 1) {
+    step(world);
+  }
+  return hashWorld(world);
+}
+
+function runWithOrders(seed: number, reverse: boolean): number {
+  const world = createWorld(seed, 64);
+  const ids = [0, 1, 2, 3, 4, 5, 6, 7];
+  const goals = reverse
+    ? [
+        { x: 20, y: 20 },
+        { x: 90, y: 90 },
+        { x: 20, y: 90 },
+        { x: 90, y: 20 },
+      ]
+    : [
+        { x: 90, y: 20 },
+        { x: 20, y: 90 },
+        { x: 90, y: 90 },
+        { x: 20, y: 20 },
+      ];
+
+  for (let tick = 1; tick <= 240; tick += 1) {
+    if (tick === 5 || tick === 45 || tick === 90) {
+      const goal = goals[(tick / 5) % goals.length];
+      queueOrder(world, {
+        kind: "move",
+        ids: tick === 90 ? ids.slice(0, 4) : ids,
+        x: goal.x,
+        y: goal.y,
+      });
+    }
+    step(world);
+  }
+
+  return hashWorld(world);
+}
+
+describe("world", () => {
+  it("reaches an identical state for the same seed", () => {
+    expect(run(1234, 400)).toBe(run(1234, 400));
+  });
+
+  it("reaches a different state for a different seed", () => {
+    expect(run(1234, 400)).not.toBe(run(9999, 400));
+  });
+
+  it("replays the same input log identically", () => {
+    expect(runWithOrders(77, false)).toBe(runWithOrders(77, false));
+    expect(runWithOrders(77, false)).not.toBe(runWithOrders(77, true));
+  });
+
+  it("advances time by exactly one fixed tick", () => {
+    const world = createWorld(1, 8);
+    step(world);
+    expect(world.tick).toBe(1);
+    expect(world.time).toBe(50);
+  });
+
+  it("spawns the full colony on free tiles", () => {
+    const world = createWorld(7);
+    expect(world.robots.count).toBe(200);
+    for (let id = 0; id < world.robots.count; id += 1) {
+      expect(world.terrain.isBlockedAt(world.robots.x[id], world.robots.y[id])).toBe(
+        false
+      );
+    }
+  });
+
+  it("keeps robots inside the map and out of rocks", () => {
+    const world = createWorld(7, 48);
+    for (let i = 0; i < 1200; i += 1) {
+      step(world);
+    }
+    for (let id = 0; id < world.robots.count; id += 1) {
+      const x = world.robots.x[id];
+      const y = world.robots.y[id];
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThan(MAP_W);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThan(MAP_H);
+      expect(Number.isFinite(x)).toBe(true);
+      expect(Number.isFinite(y)).toBe(true);
+      expect(world.terrain.get(Math.floor(x), Math.floor(y))).not.toBe(ROCK);
+    }
+  });
+
+  it("pins working robots in place", () => {
+    const world = createWorld(3, 32);
+    for (let i = 0; i < 10; i += 1) {
+      step(world);
+    }
+
+    const id = 0;
+    const x = world.robots.x[id];
+    const y = world.robots.y[id];
+    queueOrder(world, { kind: "work", ids: [id], working: true });
+    for (let i = 0; i < 100; i += 1) {
+      step(world);
+    }
+
+    expect(world.robots.working[id]).toBe(1);
+    expect(world.robots.state[id]).toBe(STATE_WORKING);
+    expect(world.robots.x[id]).toBe(x);
+    expect(world.robots.y[id]).toBe(y);
+  });
+
+  it("accepts a move order and leaves wandering mode", () => {
+    const world = createWorld(5, 24);
+    const id = 0;
+    const startX = world.robots.x[id];
+    const startY = world.robots.y[id];
+    const goal = world.terrain.nearestFree(
+      Math.floor(startX) + 6,
+      Math.floor(startY)
+    );
+
+    queueOrder(world, { kind: "move", ids: [id], x: goal.x, y: goal.y });
+    for (let i = 0; i < 160; i += 1) {
+      step(world);
+    }
+
+    expect(world.robots.wander[id]).toBe(0);
+    expect(world.robots.goalX[id]).toBe(goal.x);
+    expect(world.robots.goalY[id]).toBe(goal.y);
+    expect(
+      Math.abs(world.robots.x[id] - startX) +
+        Math.abs(world.robots.y[id] - startY)
+    ).toBeGreaterThan(2);
+    expect(world.robots.state[id]).not.toBe(STATE_MOVING);
+  });
+
+  it("runs 200 robots without leaving the deterministic path", () => {
+    const world = createWorld(0x5eed);
+    for (let i = 0; i < 300; i += 1) {
+      step(world);
+    }
+    expect(world.robots.count).toBe(200);
+    expect(Number.isFinite(hashWorld(world))).toBe(true);
+    expect(world.paths.misses).toBeGreaterThan(0);
+  });
+});

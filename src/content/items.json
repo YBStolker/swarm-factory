@@ -1,0 +1,12 @@
+{
+  "items": [
+    "iron_ore",
+    "copper_ore",
+    "coal",
+    "iron_plate",
+    "copper_plate",
+    "iron_gear",
+    "copper_wire",
+    "circuit"
+  ]
+}
