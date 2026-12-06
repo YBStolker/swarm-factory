@@ -348,7 +348,7 @@ export async function createScene(
 
   }
 
-  /** Stores economy state and redraws structures and drops. */
+  /** Stores economy state and redraws structures. */
   function setWorldState(message: WorldStateMessage): void {
     worldState = message;
     structureTiles.clear();

@@ -87,15 +87,17 @@ Hubs and chests show their shared storage capacity instead of processing state.
   2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
   pathfinding and robot movement; the hub cannot be built or deconstructed.
 - **Recipes.** Furnace: iron/copper ore → plate. Assembler: iron gear, copper
-  wire, circuit. Assemblers fix their recipe at build time.
+  wire, circuit. Assemblers fix their recipe at build time. Producers keep their
+  output in a capped buffer and pause when it is full; items never spill onto
+  the ground.
 - **Fuel.** Coal is 10 fuel units. Drills and furnaces consume 1 fuel per craft;
   assemblers do not burn fuel. Coal goes to the fuel slot automatically.
 - **Crafting.** The recipe browser hand-crafts from the selected robots'
   combined cargo and puts the output back into that cargo. Placement,
   deconstruction, and direct deposit/collect all use the selected robots.
-- **Deconstruction.** Deconstructing a structure moves its cost and contents
-  into the selected robots. If they cannot hold everything, the structure stays
-  intact.
+- **Deconstruction.** Deconstructing a structure refunds its build cost into
+  the selected robots but destroys every stored input, output, and fuel unit.
+  If the selected robots cannot hold the refund, the structure stays intact.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
   2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
   "robot", tile)` pays from the building robot's cargo. New robots start idle

@@ -350,7 +350,7 @@ export async function createClient(
   };
 }
 
-/** Joins a tile with its current structure, resource, and drop. */
+/** Joins a tile with its current structure or resource. */
 function resolveTarget(
   world: WorldStateMessage | null,
   tile: WorldTarget | null

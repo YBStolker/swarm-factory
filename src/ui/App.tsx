@@ -883,7 +883,7 @@ function actionFailureHelp(reason: number): string {
     case 5:
       return "Missing materials. Carry the full build cost or craft the parts.";
     case 6:
-      return "Invalid tile. Rocks, structures, drops, and robots block placement.";
+      return "Invalid tile. Rocks, structures, and robots block placement.";
     case 7:
       return "Unreachable. Pick a target with a walkable approach tile.";
     default:
@@ -937,7 +937,7 @@ interface TargetDetailsProps {
   onDeposit(item: ItemKind): void;
 }
 
-/** Renders the selected tile's structure, drop, or resource. */
+/** Renders the selected tile's structure or resource. */
 function TargetDetails({
   target,
   inventory,
@@ -1070,6 +1070,7 @@ function StructureDetails({
           <button
             type="button"
             disabled={!hasSelection}
+            title="Refunds the build cost; stored contents are lost"
             onClick={onDeconstruct}
           >
             Deconstruct

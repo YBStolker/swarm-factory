@@ -1617,7 +1617,10 @@ function spawnRobot(world: World, x: number, y: number): void {
   world.robots.state[id] = STATE_IDLE;
 }
 
-/** Moves a deconstructed structure's cost and contents into selected robots. */
+/**
+ * Removes a structure, returning its build cost to selected robots. Stored
+ * inputs, outputs, and fuel are destroyed with it.
+ */
 function deconstructStructure(
   world: World,
   ids: readonly number[],
@@ -1640,14 +1643,10 @@ function deconstructStructure(
   }
 
   const returned = emptyInventory();
+  const cost = STRUCTURE_DEFS_BY_KIND[structure.kind].cost;
   for (const item of ITEM_KINDS) {
-    const index = ITEM_INDEX[item];
-    returned[index] =
-      (STRUCTURE_DEFS_BY_KIND[structure.kind].cost[item] ?? 0) +
-      structure.input[index] +
-      structure.output[index];
+    returned[ITEM_INDEX[item]] = cost[item] ?? 0;
   }
-  returned[ITEM_INDEX.coal] += Math.floor(structure.fuel / COAL_FUEL);
   const total = returned.reduce((sum, count) => sum + count, 0);
   const space = selected.reduce(
     (sum, id) => sum + world.robots.cargoSpace(id),
@@ -1666,7 +1665,7 @@ function deconstructStructure(
   for (const item of ITEM_KINDS) {
     addToSelection(world, selected, item, returned[ITEM_INDEX[item]]);
   }
-  setNotice(world, `${structure.kind} deconstructed into robot cargo`);
+  setNotice(world, `${structure.kind} deconstructed; stored contents lost`);
 }
 
 /** Hand-crafts one recipe using materials carried by selected robots. */

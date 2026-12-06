@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ITEM_INDEX,
+  STRUCTURE_DEFS_BY_KIND,
   type ItemKind,
   type StructureKind,
 } from "../../src/content";
@@ -29,6 +30,11 @@ function totalCargo(world: World, item: ItemKind): number {
     total += world.robots.carried(id, item);
   }
   return total;
+}
+
+/** Sums every slot in an inventory. */
+function totalItems(inventory: readonly number[]): number {
+  return inventory.reduce((sum, count) => sum + count, 0);
 }
 
 /** Empties every robot so cargo assertions start from a known state. */
@@ -192,12 +198,13 @@ describe("economy", () => {
     expect(totalCargo(world, "circuit")).toBe(before + 1);
   });
 
-  it("deconstructs into selected robot cargo", () => {
+  it("refunds the build cost but destroys stored contents", () => {
     const world = createWorld(15, 4);
     const tile = freeTile(world);
     place(world, "chest", tile.x, tile.y);
     deposit(world, tile.x, tile.y, "coal", 5);
     const coalBefore = totalCargo(world, "coal");
+    const plateBefore = totalCargo(world, "iron_plate");
     queueOrder(world, {
       kind: "deconstruct",
       ids: allIds(world),
@@ -208,7 +215,24 @@ describe("economy", () => {
 
     expect(world.structures).toHaveLength(1);
     expect(world.structures[0].kind).toBe("hub");
-    expect(totalCargo(world, "coal")).toBe(coalBefore + 5);
+    expect(totalCargo(world, "coal")).toBe(coalBefore);
+    expect(totalCargo(world, "iron_plate")).toBe(plateBefore + 4);
+    expect(world.notice).toContain("contents lost");
+  });
+
+  it("stops producing when the output buffer is full", () => {
+    const world = createWorld(26, 4);
+    const ore = resourceTile(world.terrain, "iron");
+    place(world, "drill", ore.x, ore.y);
+    deposit(world, ore.x, ore.y, "coal", 50);
+    run(world, 600);
+
+    const drill = world.structureAt.get(ore.y * world.terrain.width + ore.x);
+    expect(drill).toBeDefined();
+    expect(totalItems(drill?.output ?? [])).toBe(
+      STRUCTURE_DEFS_BY_KIND.drill.outputCap
+    );
+    expect(world.structures).toHaveLength(2);
   });
 
   it("places only on valid tiles and refuses rock", () => {

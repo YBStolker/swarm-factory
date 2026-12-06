@@ -31,7 +31,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 - Five missions check world predicates, show hints, and capture a retry
   checkpoint.
-- Saves are versioned and validated; they include resources, structures, ground,
+- Saves are versioned and validated; they include resources, structures,
   robots, paths, actions, scripts, memory, top-level state, and PRNG state.
 - Save/load, JSON export/import, and 30-second IndexedDB autosave work.
 - Save/load is deterministic across another 200 ticks in tests.
@@ -78,10 +78,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - Finite iron, copper, and coal tiles; drills mine them into output buffers.
 - Furnaces smelt ore with coal fuel; assemblers run a chosen recipe; chests
   store items.
-- Ground stacks, structure input/output buffers, and a coal fuel slot.
+- Structure input/output buffers, storage buildings, and a coal fuel slot.
 - Build mode with snapped ghost, validity check, rotation, and deconstruction
-  into a collectable ground stack.
-- Player inventory, hand-crafting, and a recipe browser.
+  that refunds the build cost but destroys stored contents.
+- Hand-crafting from selected robot cargo and a recipe browser.
 - Manual tools for mine/harvest, put, take, and deconstruct, plus direct
   structure deposit/collect.
 - Executor actions have target identity, progress/done/failed state, are
@@ -113,6 +113,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — Items never exist on the ground. Producers store their output in
+  a capped buffer and pause when full instead of spilling. Deconstructing a
+  structure refunds only its build cost; stored inputs, outputs, and fuel are
+  destroyed with the building. The refund is still blocked if selected robots
+  cannot carry it.
 - 2026-12-06 — The script editor is now a permanently docked pane beside the
   map instead of a modal. One draggable separator resizes the two panes, and the
   editor header has buttons for a horizontal (stacked) or vertical
