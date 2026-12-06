@@ -37,6 +37,7 @@ function makeHost(options: RunOptions = {}): ScriptHost {
     action: () => null,
     distanceTo: () => 0,
     intent: (op: IntentOp) => new ScriptIntent(op),
+    check: () => ({ possible: true, reason: "ok" }),
     ...options.host,
   };
 }
@@ -306,6 +307,33 @@ describe("interpreter", () => {
     );
     expect(outcome.error).toBeNull();
     expect(instance.serializeMemory()).toEqual({ action: "mine", carried: 5, range: true });
+  });
+
+  it("check returns feasibility for null and intents", () => {
+    let seen: IntentOp | null = null;
+    const { instance, outcome } = run(
+      `
+      export function main(ctx: RobotContext): Intent | null {
+        ctx.memory.idle = ctx.check(null);
+        ctx.memory.moving = ctx.check(ctx.moveTo({ x: 4, y: 5 }));
+        return null;
+      }
+    `,
+      {
+        host: {
+          check: (op) => {
+            seen = op;
+            return { possible: false, reason: "blocked" };
+          },
+        },
+      }
+    );
+    expect(outcome.error).toBeNull();
+    expect(seen).toEqual({ kind: "move", x: 4, y: 5 });
+    expect(instance.serializeMemory()).toEqual({
+      idle: { possible: true, reason: "No action" },
+      moving: { possible: false, reason: "blocked" },
+    });
   });
 });
 

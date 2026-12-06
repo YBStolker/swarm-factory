@@ -19,7 +19,6 @@ import {
 } from "../../src/sim/world";
 import {
   PHASE_FAILED,
-  PHASE_WORK,
   REASON_HANDS_BUSY,
   REASON_OUT_OF_RANGE,
   REASON_PLAN_INCOMPLETE,
@@ -156,8 +155,20 @@ function place(
       deposit(world, x, y, item, count);
     }
   }
+  const spot = hexNeighbors(x, y).find(
+    (neighbor) =>
+      !world.terrain.isBlocked(neighbor.x, neighbor.y) &&
+      !world.structureAt.has(neighbor.y * world.terrain.width + neighbor.x)
+  );
+  if (spot !== undefined) {
+    const center = hexCenter(spot.x, spot.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+  }
   queueOrder(world, { kind: "construct", ids: [0], x, y });
-  run(world, 600);
+  run(world, 100);
 }
 
 function deposit(world: World, x: number, y: number, item: ItemKind, count: number) {
@@ -344,26 +355,41 @@ describe("economy", () => {
     expect(world.structures.length).toBe(before);
   });
 
-  it("robot approaches and harvests a resource into cargo", () => {
+  it("robot harvests only when already in range", () => {
     const world = createWorld(17, 4);
     clearCargo(world);
     const ore = nearestResourceTile(world, "iron");
     queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
-    run(world, 700);
+    run(world, 20);
+    expect(world.robots.actionReason[0]).toBe(REASON_OUT_OF_RANGE);
+    expect(world.robots.cargoCount(0)).toBe(0);
 
-    const cargo =
-      world.robots.cargoCount(0);
-    expect(cargo).toBeGreaterThan(0);
+    const spot = hexNeighbors(ore.x, ore.y).find(
+      (neighbor) =>
+        !world.terrain.isBlocked(neighbor.x, neighbor.y) &&
+        !world.structureAt.has(
+          neighbor.y * world.terrain.width + neighbor.x
+        )
+    );
+    expect(spot).toBeDefined();
+    if (spot === undefined) {
+      return;
+    }
+    const center = hexCenter(spot.x, spot.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+    queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
+    run(world, 20);
+
+    expect(world.robots.cargoCount(0)).toBeGreaterThan(0);
     expect(world.robots.heldItem(0)).not.toBeNull();
     expect(
       world.robots.carried(0, "iron_ore") +
         world.robots.carried(0, "copper_ore") +
         world.robots.carried(0, "coal")
     ).toBeGreaterThan(0);
-    expect(
-      world.robots.actionPhase[0] === PHASE_WORK ||
-        world.robots.actionPhase[0] >= 3
-    ).toBe(true);
   });
 
   it("strict mine fails out of range without walking", () => {
@@ -382,13 +408,27 @@ describe("economy", () => {
   it("re-issuing the same action preserves its progress", () => {
     const world = createWorld(21, 4);
     const ore = resourceTile(world.terrain, "iron");
+    const spot = hexNeighbors(ore.x, ore.y).find(
+      (neighbor) =>
+        !world.terrain.isBlocked(neighbor.x, neighbor.y) &&
+        !world.structureAt.has(
+          neighbor.y * world.terrain.width + neighbor.x
+        )
+    );
+    expect(spot).toBeDefined();
+    if (spot === undefined) {
+      return;
+    }
+    const center = hexCenter(spot.x, spot.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
     queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
-    run(world, 80);
-    const pathIndex = world.robots.pathIndex[0];
+    run(world, 3);
     const progress = world.robots.actionProgress[0];
     queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
     applyOrders(world);
-    expect(world.robots.pathIndex[0]).toBe(pathIndex);
     expect(world.robots.actionProgress[0]).toBe(progress);
   });
 
@@ -455,7 +495,45 @@ describe("economy", () => {
       y: hub.y,
       item: "coal",
     });
-    run(world, 300);
+    run(world, 20);
+    expect(hub.input[ITEM_INDEX.coal]).toBe(coalBefore);
+    expect(world.robots.actionReason[0]).toBe(REASON_OUT_OF_RANGE);
+
+    let spot: { x: number; y: number } | null = null;
+    for (const tile of hub.tiles) {
+      for (const neighbor of hexNeighbors(tile.x, tile.y)) {
+        if (
+          world.structureAt.has(
+            neighbor.y * world.terrain.width + neighbor.x
+          ) ||
+          world.terrain.isBlocked(neighbor.x, neighbor.y)
+        ) {
+          continue;
+        }
+        spot = neighbor;
+        break;
+      }
+      if (spot !== null) {
+        break;
+      }
+    }
+    expect(spot).not.toBeNull();
+    if (spot === null) {
+      return;
+    }
+    const adjacent = hexCenter(spot.x, spot.y);
+    world.robots.x[0] = adjacent.x;
+    world.robots.y[0] = adjacent.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+    queueOrder(world, {
+      kind: "put",
+      ids: [0],
+      x: hub.x,
+      y: hub.y,
+      item: "coal",
+    });
+    run(world, 20);
     expect(hub.input[ITEM_INDEX.coal]).toBe(coalBefore + 5);
     expect(world.robots.carried(0, "coal")).toBe(0);
 

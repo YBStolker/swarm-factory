@@ -26,6 +26,12 @@ export interface TilePoint {
   y: number;
 }
 
+/** The result of asking whether an intent can run right now. */
+export interface CheckResult {
+  possible: boolean;
+  reason: string;
+}
+
 /** The simulation services the context exposes to one robot. */
 export interface ScriptHost {
   id: number;
@@ -47,6 +53,7 @@ export interface ScriptHost {
   action(): ScriptObject | null;
   distanceTo(x: number, y: number): number;
   intent(op: IntentOp): ScriptIntent;
+  check(op: IntentOp): CheckResult;
 }
 
 /**
@@ -93,6 +100,27 @@ export function createContext(host: ScriptHost): ScriptObject {
     return undefined;
   }));
   context.props.set("random", new ScriptNative("random", () => host.random()));
+  context.props.set(
+    "check",
+    new ScriptNative("check", (interpreter, args) => {
+      const value = args[0];
+      if (value === null || value === undefined) {
+        return frozenObject([
+          ["possible", true],
+          ["reason", "No action"],
+        ]);
+      }
+      if (!(value instanceof ScriptIntent)) {
+        interpreter.halt("check expects an Intent returned by a ctx command, or null");
+      }
+      const intent = value as ScriptIntent;
+      const result = host.check(intent.op);
+      return frozenObject([
+        ["possible", result.possible],
+        ["reason", result.reason],
+      ]);
+    })
+  );
   context.props.set("wait", new ScriptNative("wait", (interpreter, args) => {
     const ms = Math.max(0, Math.min(60_000, interpreter.number(args[0] ?? 0, "wait")));
     return host.intent({ kind: "wait", ms });

@@ -378,6 +378,50 @@ describe("scripting runtime", () => {
     expect(state.error).toBeNull();
   });
 
+  it("check reports atomic action feasibility without moving", () => {
+    const world = createWorld(112, 1);
+    const site = findMineSite(world);
+    placeRobot(world, 0, site.robot.x, site.robot.y);
+
+    const source = `
+      export function main(ctx: RobotContext): Intent | null {
+        const veins = ctx.scan("iron_vein");
+        if (veins.length === 0) { return null; }
+        const result = ctx.check(ctx.mine(veins[0].id));
+        ctx.memory.possible = result.possible;
+        ctx.memory.reason = result.reason;
+        return null;
+      }
+    `;
+    world.script.deploy([0], source, "checker", world.seed);
+    step(world);
+    const before = world.script.states([0])[0].memory as {
+      possible: boolean;
+      reason: string;
+    };
+    expect(before.possible).toBe(true);
+
+    const away = world.terrain.nearestFree(
+      site.vein.x + 5,
+      site.vein.y,
+      2,
+      (x, y) =>
+        world.terrain.isBlocked(x, y) ||
+        world.structureAt.has(y * world.terrain.width + x)
+    );
+    const awayCenter = hexCenter(away.x, away.y);
+    world.robots.x[0] = awayCenter.x;
+    world.robots.y[0] = awayCenter.y;
+    step(world);
+    const outside = world.script.states([0])[0].memory as {
+      possible: boolean;
+      reason: string;
+    };
+    expect(outside.possible).toBe(false);
+    expect(outside.reason).toBe("out of range");
+    expect(world.robots.x[0]).toBe(awayCenter.x);
+  });
+
   it("robot places a plan and later constructs it", () => {
     const world = createWorld(111, 1);
     const target = world.terrain.nearestFree(70, 64, 12, (x, y) => {
@@ -389,6 +433,15 @@ describe("scripting runtime", () => {
       }
       return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
     });
+    const spot = hexNeighbors(target.x, target.y).find(
+      (neighbor) =>
+        world.terrain.get(neighbor.x, neighbor.y) !== ROCK &&
+        !world.structureAt.has(neighbor.y * world.terrain.width + neighbor.x)
+    );
+    expect(spot).toBeDefined();
+    if (spot !== undefined) {
+      placeRobot(world, 0, spot.x, spot.y);
+    }
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {

@@ -252,8 +252,8 @@
  *
  *   moveTo(tile)        walk to a tile
  *   mine(id)            mine a resource you are already in range of
- *   put(id, item)       walk to a structure and insert items
- *   take(id, item)      walk to a structure and withdraw items
+ *   put(id, item)       insert items into a structure in range
+ *   take(id, item)      withdraw items from a structure in range
  *   build(kind, tile)   place a construction plan on a tile
  *   construct(id)       finish a fully supplied construction plan
  *   craft(recipe)       hand-craft from reachable inputs, holding the product
@@ -482,6 +482,13 @@ interface Intent {
   readonly [IntentBrand]: never;
 }
 
+/** The answer from ctx.check: can this intent run right now? */
+interface CheckResult {
+  readonly possible: boolean;
+  /** "ok" when possible; otherwise a short failure reason. */
+  readonly reason: string;
+}
+
 interface RobotContext {
   /** Stable id. Also the evaluation order: lower ids are evaluated first. */
   readonly id: ObjectId;
@@ -566,6 +573,17 @@ interface RobotContext {
   // --- Commands -----------------------------------------------------------
   // Each returns an Intent. Re-returning the same target is a no-op, so a
   // command keeps running until it completes, fails, or is replaced.
+  //
+  // Commands are atomic: none walks toward its target. If the target is out of
+  // interaction range the command fails with "out of range"; call moveTo first.
+  // Use check() to test an intent without issuing it.
+
+  /**
+   * Tests an intent against the current world without issuing it. `null` means
+   * "no action" and is always possible. The check uses the same rules as the
+   * executor, including range, materials, hands, capacity, and plan state.
+   */
+  check(intent: Intent | null): CheckResult;
 
   /** Stand still for a number of milliseconds, rounded up to a sim step. */
   wait(ms: number): Intent;
@@ -586,26 +604,26 @@ interface RobotContext {
   mine(id: ObjectId): Intent;
 
   /**
-   * Walk to a structure and insert up to n (default: everything carried) of
-   * the item. Coal goes to the structure's fuel slot. Fails if the structure
-   * is full.
+   * Insert up to n (default: everything carried) of the item into a structure
+   * that is already in interaction range. Coal goes to the fuel slot. Fails
+   * outside range or when the structure is full.
    */
   put(id: ObjectId, item: ItemKind, n?: number): Intent;
 
-  /** Walk to a structure and withdraw up to n (default: as much as fits). */
+  /** Withdraw up to n (default: as much as fits) from a structure in range. */
   take(id: ObjectId, item: ItemKind, n?: number): Intent;
 
   /**
-   * Walk to a tile and place a construction plan for a structure, or build a
-   * robot directly from carried items. Plans are free to place; supplying their
-   * exact build cost and then calling construct finishes them. Assembler plans
+   * Place a construction plan at a tile in interaction range, or build a robot
+   * directly from carried items. Plans are free to place; supplying their exact
+   * build cost and then calling construct finishes them. Assembler plans
    * require a recipe.
    */
   build(kind: BuildKind, tile: Tile, recipe?: RecipeId): Intent;
 
   /**
-   * Walk to a fully supplied construction plan and finish the building. Fails
-   * while the plan is missing materials.
+   * Finish a fully supplied construction plan in interaction range. Fails while
+   * the plan is missing materials or the robot is out of range.
    */
   construct(id: ObjectId): Intent;
 

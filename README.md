@@ -151,12 +151,12 @@ do not burn fuel. The map is finite: each ore tile holds 200 units.
 
 ## Executor
 
-Robot orders carry a target identity, approach/work phase, progress, and
-done/failed reason. A different target preempts the current action; re-issuing
-the same target preserves progress. `mine` is strictly range-checked and fails
-if the robot is already out of range; the manual `harvest` tool approaches a
-resource first. `put`, `take`, and `build` always approach and then interact.
-Working robots are immovable. Actions are visible in the inspector.
+Robot orders carry a target identity, progress, and done/failed reason. A
+different target preempts the current action; re-issuing the same target
+preserves progress. Every action is atomic: it never walks toward its target.
+If the target is outside interaction range, the order fails immediately with
+"out of range". Move first, then issue the action. Working robots are immovable.
+Actions are visible in the inspector.
 
 ## Scripting
 
@@ -166,10 +166,15 @@ hoisted, may recurse, and close over per-robot top-level state. Each robot gets
 its own module instance; two robots running the same source never share state.
 
 The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
-`distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `wait`, `log`,
+`distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `construct`, `craft`,
+`check`, `wait`, `log`,
 `random`, `time`, and `memory`. `build` accepts structures and `"robot"`. The
 script chooses targets and timing; the executor runs one intent per robot and
 preserves progress when the same intent is returned again.
+
+`ctx.check(intent)` returns `{ possible, reason }` using the same range,
+material, hand, capacity, and plan rules as the executor, without issuing the
+intent. Scripts use it to decide whether to move first or choose another task.
 
 The editor shows TypeScript diagnostics (syntax, types, and missing API names),
 completions from the API contract, and a function outline. Deploy installs the

@@ -194,7 +194,8 @@ Do not polish it. Do not keep it. See `swarm-factory-m0-spike.md`.
 - [x] Placement mode: snap, ghost, validity, rotate, deconstruct (6 h)
 - [x] Hand-crafting, inventory UI, recipe browser (6 h)
 - [x] **Executor**: target identity, preemption, progress/done/failed, commitment window (8 h)
-- [x] **Commands**: range check for `mine`; approach + interact for `put`, `take`, `build` (6 h)
+- [x] **Commands**: atomic range checks for `mine`, `put`, `take`, `build`,
+  `construct`, and `craft`; movement is separate (6 h)
 
 **Exit:** you can play the whole game by hand, with zero code.
 

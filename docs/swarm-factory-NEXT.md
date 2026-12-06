@@ -90,8 +90,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - Executor actions have target identity, progress/done/failed state, are
   preempted by a different target, and preserve progress when the same target is
   re-issued.
-- Strict `mine` range check; manual harvest approaches first. Put, take, and
-  build approach and interact.
+- Every executor action is atomic: mine, put, take, build, construct, and craft
+  never walk toward their target. They fail immediately when out of range.
+  `ctx.check(intent)` previews the executor's verdict as
+  `{ possible, reason }`.
 - Playable by hand with zero scripts.
 
 ## M2 definition of done (met)
@@ -116,6 +118,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — Robot actions are atomic. `mine`, `put`, `take`, `build`,
+  `construct`, and `craft` only run when their target is already in interaction
+  range; they never move the robot first. `moveTo` is the only movement command.
+  `ctx.check(intent | null)` returns `{ possible, reason }` using the same
+  validation as the executor without issuing the action.
 - 2026-12-06 — Structures are now built in two stages. Player placement and
   `ctx.build(kind, tile)` create a plan; plans block their tiles and store only
   the exact build-cost item counts, capped per item. Materials are delivered by

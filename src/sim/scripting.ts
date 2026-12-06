@@ -21,7 +21,12 @@ import type { ScriptRobotState } from "./protocol";
 import type { Structure, World } from "./world";
 import { resourceKindAt } from "./terrain";
 import { hexCenter, hexTileAt } from "./hex";
-import { createContext, type ScriptHost, type TilePoint } from "../vm/context";
+import {
+  createContext,
+  type CheckResult,
+  type ScriptHost,
+  type TilePoint,
+} from "../vm/context";
 import { ModuleInstance, type RunOutcome } from "../vm/interpreter";
 import { compileProgram, type CompiledProgram, type ScriptDiagnostic } from "../vm/validate";
 import {
@@ -33,6 +38,7 @@ import {
   type IntentOp,
   type ScriptValue,
 } from "../vm/value";
+
 /** Resource ids are offset so they never collide with robot or structure ids. */
 export const RESOURCE_ID_BASE = 1_000_000;
 
@@ -201,14 +207,17 @@ export class ScriptRuntime {
   }
 
   /** Evaluates every robot with a program in ascending id order. */
-  evaluate(world: World): Array<{ id: number; intent: ScriptIntent }> {
+  evaluate(
+    world: World,
+    check: (id: number, intent: IntentOp) => CheckResult
+  ): Array<{ id: number; intent: ScriptIntent }> {
     const intents: Array<{ id: number; intent: ScriptIntent }> = [];
     for (let id = 0; id < world.robots.count; id += 1) {
       const script = this.robots.get(id);
       if (script === undefined || script.instance.error !== null) {
         continue;
       }
-      const host = this.makeHost(world, id, script.instance);
+      const host = this.makeHost(world, id, script.instance, check);
       const context = createContext(host);
       const outcome = script.instance.run(context);
       script.outcome = outcome;
@@ -323,7 +332,12 @@ export class ScriptRuntime {
   }
 
   /** Builds the host adapter for one robot evaluation. */
-  private makeHost(world: World, id: number, instance: ModuleInstance): ScriptHost {
+  private makeHost(
+    world: World,
+    id: number,
+    instance: ModuleInstance,
+    checkIntent: (id: number, intent: IntentOp) => CheckResult
+  ): ScriptHost {
     const robots = world.robots;
     const tile = hexTileAt(robots.x[id], robots.y[id]);
     return {
@@ -357,6 +371,7 @@ export class ScriptRuntime {
       action: () => actionSnapshot(world, id),
       distanceTo: (x: number, y: number) => distanceToTile(world, id, x, y),
       intent: (op: IntentOp) => new ScriptIntent(op),
+      check: (op: IntentOp) => checkIntent(id, op),
     };
   }
 }

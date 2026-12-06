@@ -284,20 +284,22 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.mouse.click(990, 160);
   await expect(page.getByTestId("target")).toContainText("drill plan");
   await page.getByTestId("deposit-iron_plate").click();
-  await page.getByTestId("construct-plan").click();
   await page.getByRole("button", { name: /^4/ }).click();
-  await expect(page.getByTestId("target")).not.toContainText("plan", {
-    timeout: 15_000,
-  });
 
-  // The hub has moved with the camera; its right edge is still visible.
+  // Fetch coal before the crew moves, while the hub is still easy to click.
   await page.mouse.click(370, 220);
   await expect(page.getByTestId("target")).toContainText("hub");
   await page.getByTestId("withdraw-coal").click();
   await expect(page.getByTestId("notice")).toContainText("Collected storage");
-
   await page.mouse.click(990, 160);
-  await expect(page.getByTestId("target")).toContainText("drill");
+  await expect(page.getByTestId("target")).toContainText("drill plan");
+
+  await page.mouse.click(990, 160, { button: "right" });
+  await page.waitForTimeout(2500);
+  await page.getByTestId("construct-plan").click();
+  await expect(page.getByTestId("target")).toContainText("drill #", {
+    timeout: 15_000,
+  });
   await page.getByTestId("deposit-coal").click();
 
   await expect(page.getByTestId("target")).toContainText("iron_ore", {

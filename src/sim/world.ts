@@ -58,7 +58,10 @@ import {
   STATE_MOVING,
   STATE_WORKING,
   TICK_MS,
+  reasonLabel,
 } from "./protocol";
+import type { CheckResult } from "../vm/context";
+import type { IntentOp } from "../vm/value";
 import { nextMulberry32 } from "./rng";
 import { ScriptRuntime } from "./scripting";
 import {
@@ -410,8 +413,7 @@ export function applyOrders(world: World): void {
           order.x,
           order.y,
           255,
-          { structure: undefined },
-          order.kind === "harvest"
+          { structure: undefined }
         );
       } else if (order.kind === "take" || order.kind === "put") {
         const structure = structureAt(world, order.x, order.y);
@@ -509,6 +511,131 @@ function applyPlayerOrder(
   }
 }
 
+/** Checks whether one script intent can run now, without moving the robot. */
+export function checkIntent(
+  world: World,
+  id: number,
+  intent: IntentOp
+): CheckResult {
+  const ready: CheckResult = { possible: true, reason: "ok" };
+  const fail = (reason: number): CheckResult => ({
+    possible: false,
+    reason: reasonLabel(reason).toLowerCase(),
+  });
+
+  if (intent.kind === "wait") {
+    return ready;
+  }
+  if (intent.kind === "move") {
+    return Number.isFinite(intent.x) && Number.isFinite(intent.y)
+      ? ready
+      : fail(REASON_INVALID_TILE);
+  }
+  if (intent.kind === "mine") {
+    if (
+      resourceKindAt(world.terrain, intent.x, intent.y) === null ||
+      resourceAmount(world, intent.x, intent.y) <= 0
+    ) {
+      return fail(REASON_NO_TARGET);
+    }
+    if (!inRange(world, id, intent.x, intent.y)) {
+      return fail(REASON_OUT_OF_RANGE);
+    }
+    return world.robots.cargoSpace(id) > 0
+      ? ready
+      : fail(REASON_FULL);
+  }
+  if (intent.kind === "craft") {
+    const recipe = RECIPES_BY_ID[intent.recipe as RecipeId];
+    if (recipe === undefined) {
+      return fail(REASON_INVALID_TILE);
+    }
+    const problem = robotCraftProblem(world, id, recipe);
+    return problem === REASON_NONE ? ready : fail(problem);
+  }
+  if (intent.kind === "build") {
+    if (!inRange(world, id, intent.x, intent.y)) {
+      return fail(REASON_OUT_OF_RANGE);
+    }
+    if (
+      intent.structure !== "robot" &&
+      STRUCTURE_DEFS_BY_KIND[intent.structure as StructureKind] === undefined
+    ) {
+      return fail(REASON_INVALID_TILE);
+    }
+    const problem = buildPlacementProblem(
+      world,
+      intent.structure as BuildKind,
+      intent.x,
+      intent.y,
+      intent.recipe === null ? undefined : (intent.recipe as RecipeId)
+    );
+    if (problem !== null) {
+      return fail(problem);
+    }
+    if (
+      intent.structure === "robot" &&
+      !canAffordRobotCargo(world.robots, id, buildCost("robot"))
+    ) {
+      return fail(REASON_MISSING_ITEMS);
+    }
+    return ready;
+  }
+  if (intent.kind === "construct") {
+    const plan = structureAt(world, intent.x, intent.y);
+    if (plan === null || !plan.plan) {
+      return fail(REASON_NO_TARGET);
+    }
+    if (!planComplete(plan)) {
+      return fail(REASON_PLAN_INCOMPLETE);
+    }
+    if (!inRange(world, id, intent.x, intent.y)) {
+      return fail(REASON_OUT_OF_RANGE);
+    }
+    return ready;
+  }
+
+  const structure = structureAt(world, intent.x, intent.y);
+  if (structure === null) {
+    return fail(REASON_NO_TARGET);
+  }
+  if (!inRange(world, id, intent.x, intent.y)) {
+    return fail(REASON_OUT_OF_RANGE);
+  }
+  const filter =
+    intent.item === null ? null : (intent.item as ItemKind);
+  if (intent.kind === "put") {
+    let carrying = false;
+    for (const item of ITEM_KINDS) {
+      if (filter !== null && item !== filter) {
+        continue;
+      }
+      if (world.robots.carried(id, item) <= 0) {
+        continue;
+      }
+      carrying = true;
+      if (depositRoom(structure, item) > 0) {
+        return ready;
+      }
+    }
+    return fail(carrying ? REASON_FULL : REASON_EMPTY);
+  }
+
+  if (world.robots.cargoSpace(id) <= 0) {
+    return fail(REASON_FULL);
+  }
+  const index = filter === null ? -1 : ITEM_INDEX[filter];
+  for (let itemIndex = 0; itemIndex < ITEM_KINDS.length; itemIndex += 1) {
+    if (index >= 0 && itemIndex !== index) {
+      continue;
+    }
+    if (withdrawableCount(structure, itemIndex) > 0) {
+      return ready;
+    }
+  }
+  return fail(REASON_EMPTY);
+}
+
 /** Starts or preserves one robot executor action. */
 function setAction(
   world: World,
@@ -518,7 +645,6 @@ function setAction(
   targetY: number,
   itemIndex: number,
   extra: ActionExtra,
-  allowApproach = true,
   count = 0
 ): void {
   const robots = world.robots;
@@ -609,27 +735,11 @@ function setAction(
     }
   }
 
-  if (inRange(world, id, targetX, targetY)) {
-    startWork(world, id);
-    return;
-  }
-
-  if (!allowApproach) {
+  if (!inRange(world, id, targetX, targetY)) {
     failAction(world, id, REASON_OUT_OF_RANGE);
     return;
   }
-
-  const allowTarget = action === ACTION_MINE;
-  const approach = findApproachTile(world, id, targetX, targetY, allowTarget);
-  if (approach === null) {
-    failAction(world, id, REASON_UNREACHABLE);
-    return;
-  }
-
-  robots.goalX[id] = approach.x;
-  robots.goalY[id] = approach.y;
-  robots.state[id] = STATE_MOVING;
-  requestPath(world, id, approach.x, approach.y);
+  startWork(world, id);
 }
 
 /** Switches an action into its in-range work phase. */
@@ -681,22 +791,7 @@ export function restoreRobotPaths(world: World): void {
     }
     const phase = world.robots.actionPhase[id];
     if (phase === PHASE_APPROACH) {
-      const action = world.robots.action[id];
-      const approach = findApproachTile(
-        world,
-        id,
-        world.robots.actionTargetX[id],
-        world.robots.actionTargetY[id],
-        action === ACTION_MINE
-      );
-      if (approach === null) {
-        failAction(world, id, REASON_UNREACHABLE);
-      } else {
-        world.robots.goalX[id] = approach.x;
-        world.robots.goalY[id] = approach.y;
-        world.robots.state[id] = STATE_MOVING;
-        requestPath(world, id, approach.x, approach.y);
-      }
+      failAction(world, id, REASON_OUT_OF_RANGE);
       continue;
     }
     if (world.robots.state[id] === STATE_MOVING) {
@@ -712,7 +807,9 @@ export function restoreRobotPaths(world: World): void {
 
 /** Evaluates player scripts and applies their intents in robot-id order. */
 function runScripts(world: World): void {
-  const intents = world.script.evaluate(world);
+  const intents = world.script.evaluate(world, (id, intent) =>
+    checkIntent(world, id, intent)
+  );
   const acted = new Set<number>();
   for (const entry of intents) {
     if (!isRobot(world.robots, entry.id)) {
@@ -739,7 +836,7 @@ function runScripts(world: World): void {
 function applyScriptIntent(
   world: World,
   id: number,
-  intent: import("../vm/value").IntentOp
+  intent: IntentOp
 ): void {
   if (intent.kind === "wait") {
     setAction(
@@ -750,7 +847,6 @@ function applyScriptIntent(
       -1,
       255,
       {},
-      false,
       Math.max(1, Math.ceil(intent.ms / TICK_MS))
     );
     return;
@@ -767,8 +863,7 @@ function applyScriptIntent(
       intent.x,
       intent.y,
       255,
-      { structure: undefined },
-      false
+      { structure: undefined }
     );
     return;
   }
@@ -785,7 +880,6 @@ function applyScriptIntent(
       intent.y,
       itemIndex,
       { structure: undefined },
-      true,
       intent.count ?? 0
     );
     return;
@@ -1980,6 +2074,40 @@ function depositPlayerItem(
   setNotice(world, `Deposited ${moved} ${item}`);
 }
 
+/** Returns how many units of one item a structure can accept right now. */
+function depositRoom(structure: Structure, item: ItemKind): number {
+  const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
+  const index = ITEM_INDEX[item];
+  if (structure.plan) {
+    return Math.max(0, planRequirements(structure.kind)[index] - structure.input[index]);
+  }
+  if (isStorageKind(structure.kind)) {
+    return Math.max(0, def.capacity - totalItems(structure.input));
+  }
+  if (structure.kind === "drill" && item !== "coal") {
+    return 0;
+  }
+  if (
+    structure.kind === "furnace" &&
+    item !== "iron_ore" &&
+    item !== "copper_ore" &&
+    item !== "coal"
+  ) {
+    return 0;
+  }
+  if (structure.kind === "assembler") {
+    const recipe =
+      structure.recipe === null ? null : RECIPES_BY_ID[structure.recipe];
+    if (recipe === null || (recipe.inputs[item] ?? 0) <= 0) {
+      return 0;
+    }
+  }
+  if (item === "coal" && def.fuelCap > 0) {
+    return Math.floor(Math.max(0, def.fuelCap - structure.fuel) / COAL_FUEL);
+  }
+  return Math.max(0, def.inputCap - totalItems(structure.input));
+}
+
 /** Moves items into the correct buffer or fuel slot. */
 function depositToStructure(
   structure: Structure,
@@ -2105,56 +2233,6 @@ function nearestFreeTile(
     const center = hexCenter(tx, ty);
     return blockedAt(world, center.x, center.y);
   });
-}
-
-/** Chooses the closest reachable tile beside every tile of a target. */
-function findApproachTile(
-  world: World,
-  id: number,
-  targetX: number,
-  targetY: number,
-  allowTarget: boolean
-): { x: number; y: number } | null {
-  const candidates: Array<{ x: number; y: number; cx: number; cy: number }> = [];
-  const seen = new Set<number>();
-  const push = (x: number, y: number): void => {
-    const key = y * MAP_W + x;
-    if (seen.has(key)) {
-      return;
-    }
-    seen.add(key);
-    const center = hexCenter(x, y);
-    if (!blockedAt(world, center.x, center.y)) {
-      candidates.push({ x, y, cx: center.x, cy: center.y });
-    }
-  };
-
-  const targetCenter = hexCenter(targetX, targetY);
-  if (allowTarget && !blockedAt(world, targetCenter.x, targetCenter.y)) {
-    push(targetX, targetY);
-  }
-
-  const structure = structureAt(world, targetX, targetY);
-  const origins = structure?.tiles ?? [{ x: targetX, y: targetY }];
-  for (const origin of origins) {
-    for (const neighbor of hexNeighbors(origin.x, origin.y)) {
-      push(neighbor.x, neighbor.y);
-    }
-  }
-
-  if (candidates.length === 0) {
-    return null;
-  }
-
-  const robots = world.robots;
-  candidates.sort((a, b) => {
-    const adx = a.cx - robots.x[id];
-    const ady = a.cy - robots.y[id];
-    const bdx = b.cx - robots.x[id];
-    const bdy = b.cy - robots.y[id];
-    return adx * adx + ady * ady - (bdx * bdx + bdy * bdy);
-  });
-  return { x: candidates[0].x, y: candidates[0].y };
 }
 
 /** Tests interact radius from a robot centre to a tile or structure edge. */
