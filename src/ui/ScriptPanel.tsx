@@ -74,6 +74,11 @@ export function ScriptPanel({
     }
   };
 
+  /** Deploys a saved program directly to the current selection. */
+  const applyProgram = (program: SavedProgram): void => {
+    client?.deploy(selectedIds, program.source, program.name);
+  };
+
   /** Persists the current buffer under its name in localStorage. */
   const saveProgram = (): void => {
     const next = [
@@ -304,6 +309,13 @@ export function ScriptPanel({
                   <button type="button" onClick={() => loadProgram(entry)}>
                     example: {entry.name}
                   </button>
+                  <button
+                    type="button"
+                    aria-label={`apply ${entry.name}`}
+                    onClick={() => applyProgram(entry)}
+                  >
+                    apply
+                  </button>
                 </li>
               ))}
               {library.map((entry) => (
@@ -311,7 +323,18 @@ export function ScriptPanel({
                   <button type="button" onClick={() => loadProgram(entry)}>
                     {entry.name}
                   </button>
-                  <button type="button" aria-label={`delete ${entry.name}`} onClick={() => deleteProgram(entry.name)}>
+                  <button
+                    type="button"
+                    aria-label={`apply ${entry.name}`}
+                    onClick={() => applyProgram(entry)}
+                  >
+                    apply
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`delete ${entry.name}`}
+                    onClick={() => deleteProgram(entry.name)}
+                  >
                     ×
                   </button>
                 </li>

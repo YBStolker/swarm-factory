@@ -6,14 +6,15 @@ placing belts. Browser only, no backend.
 The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
-**Status: M4 — Language & editor.** The worker owns a fixed-step world with a
+**Status: M5 — Close the loop.** The worker owns a fixed-step world with a
 finite iron/copper/coal map, 200 robots, player inventory, structures, ground
 stacks, fuel, crafting, and executor actions. A sandboxed TypeScript subset
 interpreter runs one module per robot: helpers, closures, arrays, module state,
 seeded randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
-outline, and deploys to the selected robots. M5 closes the loop with robot
-production and economy tuning.
+outline, and deploys to the selected robots. Robots can build more robots from
+carried or player-held parts, so the factory can grow itself. M6 adds missions,
+save/load, diagnostics, and settings.
 
 ## Run
 
@@ -73,6 +74,10 @@ the selected robots to mine/take/put.
   inventory. Structure costs are paid by the placement tool.
 - **Drops.** Deconstructing a structure returns its cost and contents to a
   ground stack. Ground stacks can be collected from the target panel.
+- **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
+  2 copper wire. The build tool pays from player inventory; `ctx.build("robot",
+  tile)` pays from the robot's cargo. New robots start idle and scriptless, ready
+  to be selected and programmed.
 - **Starting inventory.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate,
   12 copper plate, 10 iron gear, 4 copper wire, 3 circuit. Enough to build the
   first drill/furnace and start a loop.
@@ -95,15 +100,16 @@ its own module instance; two robots running the same source never share state.
 
 The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 `distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `wait`, `log`,
-`random`, `time`, and `memory`. The script chooses targets and timing; the
-executor runs one intent per robot and preserves progress when the same intent
-is returned again.
+`random`, `time`, and `memory`. `build` accepts structures and `"robot"`. The
+script chooses targets and timing; the executor runs one intent per robot and
+preserves progress when the same intent is returned again.
 
 The editor shows TypeScript diagnostics (syntax, types, and missing API names),
 completions from the API contract, and a function outline. Deploy installs the
 buffer on the selected robots, resets their top-level state, preserves memory,
-and starts them on the next tick. The inspector shows program status, error
-line, recent logs, and a memory snapshot.
+and starts them on the next tick. Saved programs live in a local library and
+can be loaded or applied directly to the selection. The inspector shows program
+status, error line, recent logs, a memory snapshot, and a rename field.
 
 Safety is structural rather than a name blocklist:
 
@@ -178,6 +184,18 @@ lang worker
   `mulberry32`, `+ - * / sqrt` only, and `hashWorld` covers the economy now.
   The replay test drives the same input log twice and compares hashes.
 
+## M5 checklist
+
+- [x] Robot build cost paid from cargo (`ctx.build("robot", tile)`)
+- [x] Player build tool can place a robot from inventory
+- [x] New robots spawn idle and scriptless, ready to program
+- [x] Apply a saved program to the selection
+- [x] Local program library (localStorage)
+- [x] Robot renaming and memory viewer
+- [x] Economy tuned so the first robot is an early goal and the second needs a
+  working plate/gear/circuit line
+- [x] Unit and e2e coverage for robot production
+
 ## M4 checklist
 
 - [x] API contract as ambient global types
@@ -195,10 +213,10 @@ lang worker
 - [x] A three-helper script matches its inlined form
 - [x] A robot mines and delivers unattended for 10 simulated minutes
 
-M2 and M3 remain green: chunked terrain, columnar robots, A*, separation,
-selection, inspection, minimap, deterministic replay, economy, structures, and
-200 robots at 60 fps in a headed window. Not in M4: save/load, missions,
-settings, robot production.
+M2, M3, and M4 remain green: chunked terrain, columnar robots, A*, separation,
+selection, inspection, minimap, deterministic replay, economy, structures,
+scripting, and 200 robots at 60 fps in a headed window. Not in M5: save/load,
+missions, diagnostics panel, settings.
 
 ## Notes
 

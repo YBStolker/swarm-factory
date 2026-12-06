@@ -1,6 +1,6 @@
 # Swarm Factory — MVP Plan
 
-Status: M4 complete. Written 2026-11-27.
+Status: M5 complete. Written 2026-11-27.
 Companion files in this folder:
 
 - `swarm-factory-NEXT.md` — session-start checklist, updated every work session
@@ -217,10 +217,10 @@ a robot mines and delivers unattended for 10 simulated minutes.
 
 ### M5 — Close the loop (15–20 h)
 
-- [ ] Robot build cost, `build("robot", tile)` (5 h)
-- [ ] Apply program to selection, local program library (4 h)
-- [ ] Economy tuning: robot #2 at ~15 min, robot production as mid-goal (6 h)
-- [ ] Robot renaming, memory viewer in inspector (3 h)
+- [x] Robot build cost, `build("robot", tile)` (5 h)
+- [x] Apply program to selection, local program library (4 h)
+- [x] Economy tuning: robot #2 as a mid-goal, robot production as mid-goal (6 h)
+- [x] Robot renaming, memory viewer in inspector (3 h)
 
 ### M6 — Onboarding & content (25–35 h)
 

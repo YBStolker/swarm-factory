@@ -1,5 +1,6 @@
 import { ITEM_COUNT } from "../content";
 import type {
+  BuildKind,
   ItemKind,
   RecipeId,
   ResourceKind,
@@ -93,7 +94,7 @@ export type ToWorker =
   | {
       type: "build";
       ids: readonly number[];
-      kind: StructureKind;
+      kind: BuildKind;
       x: number;
       y: number;
       rotation: number;
@@ -102,7 +103,7 @@ export type ToWorker =
   | { type: "cancel"; ids: readonly number[] }
   | {
       type: "place";
-      kind: StructureKind;
+      kind: BuildKind;
       x: number;
       y: number;
       rotation: number;

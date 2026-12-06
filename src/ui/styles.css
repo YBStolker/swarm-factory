@@ -409,6 +409,18 @@ body {
   text-transform: uppercase;
 }
 
+.name-input {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  border: 1px solid #2b3644;
+  border-radius: 3px;
+  background: #161d26;
+  color: #d6e4f2;
+  font: inherit;
+  font-size: 11px;
+}
+
 .error {
   margin: 8px 0 0;
   color: #f87171;

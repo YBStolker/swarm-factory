@@ -1,7 +1,7 @@
 # NEXT — read this before every session
 
 Updated: 2026-12-06
-Current milestone: **M4 complete — next is M5**
+Current milestone: **M5 complete — next is M6**
 
 ## Session start ritual
 
@@ -12,9 +12,21 @@ Current milestone: **M4 complete — next is M5**
 
 ## Next three tasks
 
-- [ ] Robot build cost and `build("robot", tile)`
-- [ ] Apply a program to selection and a local program library
-- [ ] Economy tuning: robot #2 at ~15 minutes
+- [ ] Save/load/autosave with a versioned schema
+- [ ] Mission system with five missions and retry
+- [ ] Diagnostics panel and settings
+
+## M5 definition of done (met)
+
+- `ctx.build("robot", tile)` walks to the tile, consumes the robot cost from
+  cargo, and spawns an idle scriptless robot.
+- The build tool can place a robot from player inventory.
+- Saved programs can be applied directly to the current selection; the local
+  library persists in localStorage.
+- Robots can be renamed and their memory is visible in the inspector.
+- Robot cost is 8 iron plate, 4 iron gear, 1 circuit, 2 copper wire: the first
+  robot is an early goal, the second requires a working plate/gear/circuit line.
+- Unit and browser tests cover robot production.
 
 ## M4 definition of done (met)
 
@@ -78,6 +90,11 @@ Current milestone: **M4 complete — next is M5**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — M5 sets the robot cost to 8 iron plate, 4 iron gear, 1 circuit,
+  and 2 copper wire. Starting inventory can build one robot and still afford an
+  assembler; the second robot requires smelting and assembly, making production
+  the mid-game goal. New robots spawn idle and scriptless so the player chooses
+  their program explicitly.
 - 2026-12-06 — M4 executes the TypeScript AST directly in a tree-walking
   interpreter instead of transpiling to JavaScript and evaluating it. This keeps
   the sandbox structural: no `eval`, no `Function`, null-prototype values, and a

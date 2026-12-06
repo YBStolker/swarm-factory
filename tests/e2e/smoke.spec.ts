@@ -22,6 +22,8 @@ test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
   expect(after - before).toBeLessThan(30);
 
   await page.getByRole("button", { name: "pause" }).click();
+  // Let any tick already in flight land before sampling the paused value.
+  await page.waitForTimeout(150);
   const paused = Number(await tick.textContent());
   await page.waitForTimeout(500);
   expect(Number(await tick.textContent()) - paused).toBeLessThanOrEqual(2);
@@ -92,6 +94,31 @@ test("opens the editor, type-checks, and deploys a program", async ({ page }) =>
   );
   await expect(page.getByTestId("script-status")).toContainText("miner");
   await expect(page.getByTestId("script-status")).toContainText("running");
+});
+
+test("builds a second robot from the starting inventory", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("200");
+
+  await page.getByTestId("build-robot").click();
+  let built = false;
+  for (const y of [250, 350, 450, 550]) {
+    for (const x of [700, 800, 900, 1000]) {
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(120);
+      if ((await page.getByTestId("entities").textContent()) === "201") {
+        built = true;
+        break;
+      }
+    }
+    if (built) {
+      break;
+    }
+  }
+  expect(built).toBe(true);
+  await expect(page.getByTestId("entities")).toHaveText("201");
+  await expect(page.getByTestId("item-iron_plate")).toHaveText("16");
 });
 
 test("builds a drill on ore, fuels it, and collects output", async ({

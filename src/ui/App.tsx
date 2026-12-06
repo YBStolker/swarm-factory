@@ -3,16 +3,18 @@ import { createClient, type Client, type Stats } from "../client";
 import { createLangClient, type LangClient } from "../lang/client";
 import { ScriptPanel } from "./ScriptPanel";
 import {
+  BUILD_KINDS,
   ITEM_INDEX,
   ITEM_KINDS,
   RECIPES,
   RECIPES_BY_ID,
   STRUCTURE_DEFS_BY_KIND,
+  buildCost,
   canAfford,
   itemCount,
+  type BuildKind,
   type ItemKind,
   type RecipeId,
-  type StructureKind,
 } from "../content";
 import type { ScriptRobotState, StructureState } from "../sim/protocol";
 import {
@@ -31,13 +33,6 @@ const SPEEDS: readonly Speed[] = [0, 1, 2, 4];
 const ASSEMBLER_RECIPES = RECIPES.filter(
   (recipe) => recipe.station === "assembler"
 );
-const BUILD_KINDS: readonly StructureKind[] = [
-  "drill",
-  "furnace",
-  "assembler",
-  "chest",
-];
-
 const EMPTY_STATS: Stats = {
   tick: 0,
   time: 0,
@@ -65,7 +60,7 @@ export function App() {
   const [lang, setLang] = useState<LangClient | null>(null);
   const [programOpen, setProgramOpen] = useState(false);
   const [tool, setTool] = useState<SceneTool>("select");
-  const [buildKind, setBuildKind] = useState<StructureKind>("drill");
+  const [buildKind, setBuildKind] = useState<BuildKind>("drill");
   const [buildRecipe, setBuildRecipe] = useState<RecipeId>("iron_gear");
   const [rotation, setRotation] = useState(0);
 
@@ -118,7 +113,7 @@ export function App() {
   };
 
   const applyBuild = (
-    kind: StructureKind,
+    kind: BuildKind,
     recipe: RecipeId,
     nextRotation: number
   ): void => {
@@ -129,7 +124,7 @@ export function App() {
     });
   };
 
-  const chooseBuild = (kind: StructureKind): void => {
+  const chooseBuild = (kind: BuildKind): void => {
     setBuildKind(kind);
     setTool("build");
     applyBuild(kind, buildRecipe, rotation);
@@ -254,20 +249,17 @@ export function App() {
           </div>
 
           <div className="builds" role="group" aria-label="build">
-            {BUILD_KINDS.map((kind) => {
-              const def = STRUCTURE_DEFS_BY_KIND[kind];
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  data-testid={`build-${kind}`}
-                  className={tool === "build" && buildKind === kind ? "on" : ""}
-                  onClick={() => chooseBuild(kind)}
-                >
-                  {kind} <small>{formatCost(def.cost)}</small>
-                </button>
-              );
-            })}
+            {BUILD_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                data-testid={`build-${kind}`}
+                className={tool === "build" && buildKind === kind ? "on" : ""}
+                onClick={() => chooseBuild(kind)}
+              >
+                {kind} <small>{formatCost(buildCost(kind))}</small>
+              </button>
+            ))}
           </div>
 
           {tool === "build" && (
@@ -354,6 +346,7 @@ export function App() {
           <RobotDetails
             robot={selection[0]}
             script={stats.scripts[selection[0].id]}
+            onRename={(name) => clientRef.current?.rename(selection[0].id, name)}
           />
         ) : (
           <MultiSelection selection={selection} />
@@ -449,9 +442,11 @@ export function App() {
 function RobotDetails({
   robot,
   script,
+  onRename,
 }: {
   robot: RobotView;
   script?: ScriptRobotState;
+  onRename(name: string): void;
 }) {
   const cargo = ITEM_KINDS.map((item) => ({
     item,
@@ -463,6 +458,21 @@ function RobotDetails({
       <dl className="details">
         <dt>id</dt>
         <dd>{robot.id}</dd>
+        <dt>name</dt>
+        <dd>
+          <input
+            key={robot.id}
+            className="name-input"
+            defaultValue={script?.name ?? `robot ${robot.id}`}
+            aria-label="robot name"
+            onBlur={(event) => onRename(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        </dd>
         <dt>state</dt>
         <dd>{stateName(robot)}</dd>
         <dt>pos</dt>
@@ -519,6 +529,11 @@ function RobotDetails({
             <div key={`${line}-${index}`}>{line}</div>
           ))}
         </div>
+      )}
+      {script !== undefined && (
+        <pre className="memory" data-testid="robot-memory">
+          {JSON.stringify(script.memory, null, 2)}
+        </pre>
       )}
     </>
   );

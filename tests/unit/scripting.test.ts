@@ -258,6 +258,63 @@ describe("scripting runtime", () => {
     expect(restoredStates[1].memory).toMatchObject({ n: 2 });
   });
 
+  it("builds a robot from player inventory with the placement tool", () => {
+    const world = createWorld(109, 1);
+    const target = world.terrain.nearestFree(66, 66, 12, (x, y) => {
+      if (world.terrain.get(x, y) === ROCK) {
+        return true;
+      }
+      if (world.structureAt.has(y * world.terrain.width + x)) {
+        return true;
+      }
+      return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
+    });
+    const plate = world.inventory[ITEM_INDEX.iron_plate];
+    queueOrder(world, {
+      kind: "place",
+      structure: "robot",
+      x: target.x,
+      y: target.y,
+      rotation: 0,
+    });
+    applyOrders(world);
+    expect(world.robots.count).toBe(2);
+    expect(world.inventory[ITEM_INDEX.iron_plate]).toBe(plate - 8);
+    expect(world.robots.wander[1]).toBe(0);
+  });
+
+  it("builds a robot from cargo through the script API", () => {
+    const world = createWorld(110, 1);
+    const target = world.terrain.nearestFree(66, 66, 12, (x, y) => {
+      if (world.terrain.get(x, y) === ROCK) {
+        return true;
+      }
+      if (world.structureAt.has(y * world.terrain.width + x)) {
+        return true;
+      }
+      return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
+    });
+    world.robots.addCargo(0, "iron_plate", 8);
+    world.robots.addCargo(0, "iron_gear", 4);
+    world.robots.addCargo(0, "circuit", 1);
+    world.robots.addCargo(0, "copper_wire", 2);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.build("robot", { x: ${target.x}, y: ${target.y} });
+      }`,
+      "builder",
+      world.seed
+    );
+    for (let tick = 0; tick < 300; tick += 1) {
+      step(world);
+    }
+    expect(world.robots.count).toBe(2);
+    expect(world.robots.cargoCount(0)).toBe(0);
+    const state = world.script.states([0])[0];
+    expect(state.error).toBeNull();
+  });
+
   it("runs 100 robots deterministically under the per-call budget", () => {
     const ids = Array.from({ length: 100 }, (_value, index) => index);
     const source = `

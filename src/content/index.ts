@@ -74,9 +74,21 @@ export const INTERACT_RADIUS = 1.5;
 export const SCAN_RADIUS = 16;
 export const MINE_TICKS = 10;
 export const TRANSFER_TICKS = 10;
-/** Cost to spawn one new robot from carried parts. */
+
+/** Everything the build tool and `ctx.build` can create. */
+export type BuildKind = StructureKind | "robot";
+export const BUILD_KINDS: readonly BuildKind[] = [...STRUCTURE_KINDS, "robot"];
+
+/** Cost to spawn one new robot from carried or player-held parts. */
 export const ROBOT_COST: Readonly<Partial<Record<ItemKind, number>>> =
-  Object.freeze({ iron_plate: 10, iron_gear: 5, circuit: 2, copper_wire: 2 });
+  Object.freeze({ iron_plate: 8, iron_gear: 4, circuit: 1, copper_wire: 2 });
+
+/** Returns the build cost for a structure or robot. */
+export function buildCost(
+  kind: BuildKind
+): Readonly<Partial<Record<ItemKind, number>>> {
+  return kind === "robot" ? ROBOT_COST : STRUCTURE_DEFS_BY_KIND[kind].cost;
+}
 
 export const RESOURCE_KINDS = [
   "iron_vein",

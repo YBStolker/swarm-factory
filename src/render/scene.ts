@@ -11,8 +11,9 @@ import {
   ITEM_KINDS,
   ITEM_COUNT,
   RECIPES_BY_ID,
-  STRUCTURE_DEFS_BY_KIND,
+  buildCost,
   canAfford,
+  type BuildKind,
   type ItemKind,
   type RecipeId,
   type StructureKind,
@@ -115,7 +116,7 @@ export type SceneTool =
   | "build";
 
 export interface BuildSpec {
-  kind: StructureKind;
+  kind: BuildKind;
   recipe: RecipeId | null;
   rotation: number;
 }
@@ -162,7 +163,7 @@ export interface SceneEvents {
   onOrder(tool: "mine" | "take" | "put", x: number, y: number): void;
   onDeconstruct(x: number, y: number): void;
   onPlace(
-    kind: StructureKind,
+    kind: BuildKind,
     x: number,
     y: number,
     rotation: number,
@@ -466,8 +467,7 @@ export async function createScene(
     if (worldState === null) {
       return false;
     }
-    const def = STRUCTURE_DEFS_BY_KIND[spec.kind];
-    if (!canAfford(worldState.inventory, def.cost)) {
+    if (!canAfford(worldState.inventory, buildCost(spec.kind))) {
       return false;
     }
     if (spec.kind === "drill") {

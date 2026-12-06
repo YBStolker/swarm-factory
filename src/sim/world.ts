@@ -13,17 +13,20 @@ import {
   STRUCTURE_DEFS_BY_KIND,
   TRANSFER_TICKS,
   addItem,
+  buildCost,
   canAfford,
   emptyInventory,
   itemCount,
   payCost,
   removeItem,
+  type BuildKind,
   type ItemKind,
   type RecipeId,
   type StructureKind,
 } from "../content";
 import {
   MAX_PATH,
+  MAX_ROBOTS,
   Robots,
   SEPARATION_RADIUS,
   SpatialHash,
@@ -95,7 +98,7 @@ export type Order =
   | {
       kind: "build";
       ids: readonly number[];
-      structure: StructureKind;
+      structure: BuildKind;
       x: number;
       y: number;
       rotation: number;
@@ -104,7 +107,7 @@ export type Order =
   | { kind: "cancel"; ids: readonly number[] }
   | {
       kind: "place";
-      structure: StructureKind;
+      structure: BuildKind;
       x: number;
       y: number;
       rotation: number;
@@ -129,7 +132,7 @@ interface PathRequest {
 }
 
 interface ActionExtra {
-  structure?: StructureKind;
+  structure?: BuildKind;
   rotation?: number;
   recipe?: RecipeId;
 }
@@ -374,7 +377,7 @@ function applyPlayerOrder(
   order:
     | {
         kind: "place";
-        structure: StructureKind;
+        structure: BuildKind;
         x: number;
         y: number;
         rotation: number;
@@ -392,7 +395,7 @@ function applyPlayerOrder(
       }
 ): void {
   if (order.kind === "place") {
-    placePlayerStructure(
+    placePlayerBuild(
       world,
       order.structure,
       order.x,
@@ -637,10 +640,6 @@ function applyScriptIntent(
       setActionFailure(world, id, REASON_INVALID_TILE);
       return;
     }
-    if (intent.structure === "robot") {
-      setActionFailure(world, id, REASON_INVALID_TILE);
-      return;
-    }
     setAction(
       world,
       id,
@@ -649,7 +648,7 @@ function applyScriptIntent(
       intent.y,
       255,
       {
-        structure: intent.structure as StructureKind,
+        structure: intent.structure as BuildKind,
         rotation: 0,
         recipe: intent.recipe === null ? undefined : (intent.recipe as RecipeId),
       }
@@ -810,7 +809,7 @@ function runActionWork(world: World, id: number): void {
       failAction(world, id, REASON_INVALID_TILE);
       return;
     }
-    const problem = structurePlacementProblem(
+    const problem = buildPlacementProblem(
       world,
       extra.structure,
       targetX,
@@ -821,20 +820,24 @@ function runActionWork(world: World, id: number): void {
       failAction(world, id, problem);
       return;
     }
-    const def = STRUCTURE_DEFS_BY_KIND[extra.structure];
-    if (!canAffordRobotCargo(robots, id, def.cost)) {
+    const cost = buildCost(extra.structure);
+    if (!canAffordRobotCargo(robots, id, cost)) {
       failAction(world, id, REASON_MISSING_ITEMS);
       return;
     }
-    payRobotCargo(robots, id, def.cost);
-    addStructure(
-      world,
-      extra.structure,
-      targetX,
-      targetY,
-      extra.rotation ?? 0,
-      extra.recipe
-    );
+    payRobotCargo(robots, id, cost);
+    if (extra.structure === "robot") {
+      spawnRobot(world, targetX, targetY);
+    } else {
+      addStructure(
+        world,
+        extra.structure,
+        targetX,
+        targetY,
+        extra.rotation ?? 0,
+        extra.recipe
+      );
+    }
     finishAction(world, id, false, REASON_NONE);
     return;
   }
@@ -1244,23 +1247,28 @@ function updateStructures(world: World): void {
 }
 
 /** Pays for and places a structure from the build tool. */
-function placePlayerStructure(
+function placePlayerBuild(
   world: World,
-  kind: StructureKind,
+  kind: BuildKind,
   x: number,
   y: number,
   rotation: number,
   recipe?: RecipeId
 ): void {
-  const problem = structurePlacementProblem(world, kind, x, y, recipe);
+  const problem = buildPlacementProblem(world, kind, x, y, recipe);
   if (problem !== null) {
     setNotice(world, placementProblemText(problem));
     return;
   }
 
-  const def = STRUCTURE_DEFS_BY_KIND[kind];
-  if (!payCost(world.inventory, def.cost)) {
+  if (!payCost(world.inventory, buildCost(kind))) {
     setNotice(world, `Missing materials for ${kind}`);
+    return;
+  }
+
+  if (kind === "robot") {
+    spawnRobot(world, x, y);
+    setNotice(world, "robot built");
     return;
   }
 
@@ -1294,6 +1302,17 @@ function addStructure(
   world.structureAt.set(tileKey(world, x, y), structure);
   blockPathCache(world);
   return structure;
+}
+
+/** Spawns an idle, scriptless robot on a free tile. */
+function spawnRobot(world: World, x: number, y: number): void {
+  if (world.robots.count >= MAX_ROBOTS) {
+    return;
+  }
+  const id = world.robots.add(x + 0.5, y + 0.5);
+  world.robots.wander[id] = 0;
+  world.robots.waitTicks[id] = 0;
+  world.robots.state[id] = STATE_IDLE;
 }
 
 /** Removes a structure and drops its cost and contents. */
@@ -1574,9 +1593,9 @@ function inRange(world: World, id: number, x: number, y: number): boolean {
 }
 
 /** Returns a placement failure code or null. */
-function structurePlacementProblem(
+function buildPlacementProblem(
   world: World,
-  kind: StructureKind,
+  kind: BuildKind,
   x: number,
   y: number,
   recipe?: RecipeId
@@ -1605,6 +1624,9 @@ function structurePlacementProblem(
     ) {
       return REASON_INVALID_TILE;
     }
+  }
+  if (kind === "robot") {
+    return world.robots.count >= MAX_ROBOTS ? REASON_INVALID_TILE : null;
   }
   if (kind === "drill") {
     const amount = resourceAmount(world, x, y);
