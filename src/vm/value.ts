@@ -223,7 +223,8 @@ export type IntentOp =
       y: number;
       recipe: string | null;
     }
-  | { kind: "craft"; recipe: string };
+  | { kind: "craft"; recipe: string }
+  | { kind: "construct"; x: number; y: number };
 
 /** A player-created Map with deterministic insertion order. */
 export class ScriptMap {

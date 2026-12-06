@@ -49,6 +49,7 @@ export interface Client {
   order(tool: "mine" | "take" | "put", x: number, y: number): void;
   collect(x: number, y: number, item?: ItemKind): void;
   deconstruct(x: number, y: number): void;
+  construct(x: number, y: number): void;
   deposit(x: number, y: number, item: ItemKind, count: number): void;
   cancelOrders(ids: readonly number[]): void;
   deploy(ids: readonly number[], source: string, name: string): void;
@@ -291,6 +292,10 @@ export async function createClient(
     /** Deconstructs into the current selection's cargo. */
     deconstruct(x: number, y: number): void {
       worker.postMessage({ type: "deconstruct", ids: scene.selection.slice(), x, y });
+    },
+    /** Sends selected robots to finish a construction plan. */
+    construct(x: number, y: number): void {
+      worker.postMessage({ type: "construct", ids: scene.selection.slice(), x, y });
     },
     /** Deposits selected robots' items into a structure. */
     deposit(x: number, y: number, item: ItemKind, count: number): void {

@@ -11,7 +11,7 @@ import {
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -65,6 +65,7 @@ export interface StructureSave {
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
+  plan: boolean;
   tiles: Array<{ x: number; y: number }>;
 }
 
@@ -202,6 +203,7 @@ function isStructureSave(value: unknown): value is StructureSave {
     !isInventory(value.output) ||
     !isNonNegativeInt(value.fuel) ||
     !isNumber(value.progress) ||
+    typeof value.plan !== "boolean" ||
     !(
       value.recipe === null ||
       (typeof value.recipe === "string" &&

@@ -33,6 +33,7 @@ import {
 import { PathCache, type Path } from "./path";
 import {
   ACTION_BUILD,
+  ACTION_CONSTRUCT,
   ACTION_CRAFT,
   ACTION_MINE,
   ACTION_NONE,
@@ -50,6 +51,7 @@ import {
   REASON_MISSING_ITEMS,
   REASON_NONE,
   REASON_NO_TARGET,
+  REASON_PLAN_INCOMPLETE,
   REASON_OUT_OF_RANGE,
   REASON_UNREACHABLE,
   STATE_IDLE,
@@ -127,6 +129,7 @@ export type Order =
       recipe?: RecipeId;
     }
   | { kind: "deconstruct"; ids: readonly number[]; x: number; y: number }
+  | { kind: "construct"; ids: readonly number[]; x: number; y: number }
   | {
       kind: "collect";
       ids: readonly number[];
@@ -167,6 +170,8 @@ export interface Structure {
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
+  /** True until a robot completes the construction plan. */
+  plan: boolean;
   /** Every logical hex covered by the structure; the hub covers seven. */
   tiles: Array<{ x: number; y: number }>;
 }
@@ -432,6 +437,10 @@ export function applyOrders(world: World): void {
           rotation: order.rotation,
           recipe,
         });
+      } else if (order.kind === "construct") {
+        setAction(world, id, ACTION_CONSTRUCT, order.x, order.y, 255, {
+          structure: undefined,
+        });
       } else {
         robots.clearPath(id);
         robots.clearAction(id);
@@ -581,6 +590,16 @@ function setAction(
   } else if (action === ACTION_BUILD) {
     if (extra.structure === undefined) {
       failAction(world, id, REASON_INVALID_TILE);
+      return;
+    }
+  } else if (action === ACTION_CONSTRUCT) {
+    const plan = structureAt(world, targetX, targetY);
+    if (plan === null || !plan.plan) {
+      failAction(world, id, REASON_NO_TARGET);
+      return;
+    }
+    if (!planComplete(plan)) {
+      failAction(world, id, REASON_PLAN_INCOMPLETE);
       return;
     }
   } else {
@@ -799,6 +818,12 @@ function applyScriptIntent(
       structure: undefined,
       recipe: intent.recipe as RecipeId,
     });
+    return;
+  }
+  if (intent.kind === "construct") {
+    setAction(world, id, ACTION_CONSTRUCT, intent.x, intent.y, 255, {
+      structure: undefined,
+    });
   }
 }
 
@@ -991,13 +1016,13 @@ function runActionWork(world: World, id: number): void {
       failAction(world, id, problem);
       return;
     }
-    const cost = buildCost(extra.structure);
-    if (!canAffordRobotCargo(robots, id, cost)) {
-      failAction(world, id, REASON_MISSING_ITEMS);
-      return;
-    }
-    payRobotCargo(robots, id, cost);
     if (extra.structure === "robot") {
+      const cost = buildCost(extra.structure);
+      if (!canAffordRobotCargo(robots, id, cost)) {
+        failAction(world, id, REASON_MISSING_ITEMS);
+        return;
+      }
+      payRobotCargo(robots, id, cost);
       spawnRobot(world, targetX, targetY);
     } else {
       addStructure(
@@ -1006,9 +1031,33 @@ function runActionWork(world: World, id: number): void {
         targetX,
         targetY,
         extra.rotation ?? 0,
-        extra.recipe
+        extra.recipe,
+        true
       );
     }
+    finishAction(world, id, false, REASON_NONE);
+    return;
+  }
+
+  if (action === ACTION_CONSTRUCT) {
+    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    if (robots.actionProgress[id] < 1) {
+      return;
+    }
+    const plan = structureAt(world, targetX, targetY);
+    if (plan === null || !plan.plan) {
+      failAction(world, id, REASON_NO_TARGET);
+      return;
+    }
+    if (!planComplete(plan)) {
+      failAction(world, id, REASON_PLAN_INCOMPLETE);
+      return;
+    }
+    plan.plan = false;
+    plan.input = emptyInventory();
+    plan.progress = 0;
+    plan.fuel = 0;
+    plan.output = emptyInventory();
     finishAction(world, id, false, REASON_NONE);
     return;
   }
@@ -1398,6 +1447,9 @@ function wanderGoal(world: World, id: number): { x: number; y: number } {
 /** Advances drills, furnaces, and assemblers. */
 function updateStructures(world: World): void {
   for (const structure of world.structures) {
+    if (structure.plan) {
+      continue;
+    }
     const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
     if (isStorageKind(structure.kind) || def.ticks <= 0) {
       continue;
@@ -1486,7 +1538,7 @@ function updateStructures(world: World): void {
   }
 }
 
-/** Pays for a build from the selected robots and places it on the map. */
+/** Places a structure plan, or builds a robot directly from selected cargo. */
 function placePlayerBuild(
   world: World,
   ids: readonly number[],
@@ -1501,6 +1553,12 @@ function placePlayerBuild(
     setNotice(world, placementProblemText(problem));
     return;
   }
+  if (kind !== "robot") {
+    addStructure(world, kind, x, y, rotation, recipe, true);
+    setNotice(world, `${kind} plan placed`);
+    return;
+  }
+
   const selected = selectionRobots(world, ids);
   if (selected.length === 0) {
     setNotice(world, "Select robots carrying the build cost");
@@ -1512,15 +1570,8 @@ function placePlayerBuild(
     return;
   }
   paySelection(world, selected, cost);
-
-  if (kind === "robot") {
-    spawnRobot(world, x, y);
-    setNotice(world, "robot built");
-    return;
-  }
-
-  addStructure(world, kind, x, y, rotation, recipe);
-  setNotice(world, `${kind} placed`);
+  spawnRobot(world, x, y);
+  setNotice(world, "robot built");
 }
 
 /** Returns unique, valid robot ids from a selection. */
@@ -1622,7 +1673,8 @@ function addStructure(
   x: number,
   y: number,
   rotation: number,
-  recipe?: RecipeId
+  recipe?: RecipeId,
+  plan = false
 ): Structure {
   const tiles = structureFootprint(kind, x, y);
   const structure: Structure = {
@@ -1636,6 +1688,7 @@ function addStructure(
     fuel: 0,
     progress: 0,
     recipe: kind === "assembler" ? recipe ?? "iron_gear" : null,
+    plan,
     tiles,
   };
   world.nextStructureId += 1;
@@ -1645,6 +1698,30 @@ function addStructure(
   }
   blockPathCache(world);
   return structure;
+}
+
+/** Build-cost item counts for a planned structure. */
+function planRequirements(kind: StructureKind): number[] {
+  const required = emptyInventory();
+  const cost = STRUCTURE_DEFS_BY_KIND[kind].cost;
+  for (const item of ITEM_KINDS) {
+    required[ITEM_INDEX[item]] = cost[item] ?? 0;
+  }
+  return required;
+}
+
+/** True when a plan has its exact build cost in storage. */
+function planComplete(structure: Structure): boolean {
+  if (!structure.plan) {
+    return true;
+  }
+  const required = planRequirements(structure.kind);
+  for (let index = 0; index < ITEM_COUNT; index += 1) {
+    if (structure.input[index] < required[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Returns the logical hexes occupied by one structure. */
@@ -1690,6 +1767,11 @@ function deconstructStructure(
     setNotice(world, "The hub cannot be deconstructed");
     return;
   }
+  if (structure.plan) {
+    removeStructure(world, structure);
+    setNotice(world, "Plan cancelled; stored materials lost");
+    return;
+  }
   const selected = selectionRobots(world, ids);
   if (selected.length === 0) {
     setNotice(world, "Select robots to carry the deconstructed parts");
@@ -1711,15 +1793,20 @@ function deconstructStructure(
     return;
   }
 
+  removeStructure(world, structure);
+  for (const item of ITEM_KINDS) {
+    addToSelection(world, selected, item, returned[ITEM_INDEX[item]]);
+  }
+  setNotice(world, `${structure.kind} deconstructed; stored contents lost`);
+}
+
+/** Removes a structure, its tile registrations, and cached paths. */
+function removeStructure(world: World, structure: Structure): void {
   world.structures = world.structures.filter((entry) => entry !== structure);
   for (const tile of structure.tiles) {
     world.structureAt.delete(tileKey(world, tile.x, tile.y));
   }
   blockPathCache(world);
-  for (const item of ITEM_KINDS) {
-    addToSelection(world, selected, item, returned[ITEM_INDEX[item]]);
-  }
-  setNotice(world, `${structure.kind} deconstructed; stored contents lost`);
 }
 
 /** Storage containers whose nearest tile is within interaction range. */
@@ -1727,6 +1814,7 @@ function craftContainers(world: World, id: number): Structure[] {
   return world.structures
     .filter(
       (structure) =>
+        !structure.plan &&
         isStorageKind(structure.kind) &&
         distanceToStructureSq(world, id, structure) <=
           INTERACT_RADIUS * INTERACT_RADIUS
@@ -1829,6 +1917,10 @@ function collectAt(
     setNotice(world, "Nothing to collect");
     return;
   }
+  if (structure.plan) {
+    setNotice(world, "Plans cannot be collected");
+    return;
+  }
   const selected = selectionRobots(world, ids);
   if (selected.length === 0) {
     setNotice(world, "Select robots to collect the output");
@@ -1899,6 +1991,15 @@ function depositToStructure(
     return 0;
   }
 
+  if (structure.plan) {
+    const required = planRequirements(structure.kind)[ITEM_INDEX[item]];
+    const index = ITEM_INDEX[item];
+    const room = Math.max(0, required - structure.input[index]);
+    const moved = Math.min(count, room);
+    structure.input[index] += moved;
+    return moved;
+  }
+
   if (isStorageKind(structure.kind)) {
     const index = ITEM_INDEX[item];
     const room = Math.max(0, def.capacity - totalItems(structure.input));
@@ -1942,6 +2043,9 @@ function depositToStructure(
 
 /** Returns the count a robot can withdraw from a structure. */
 function withdrawableCount(structure: Structure, index: number): number {
+  if (structure.plan) {
+    return 0;
+  }
   return isStorageKind(structure.kind)
     ? structure.input[index]
     : structure.output[index];

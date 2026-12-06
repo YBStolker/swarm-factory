@@ -12,6 +12,7 @@ import {
   ITEM_KINDS,
   ITEM_COUNT,
   RECIPES_BY_ID,
+  STRUCTURE_DEFS_BY_KIND,
   buildCost,
   type BuildKind,
   type ItemKind,
@@ -431,6 +432,7 @@ export async function createScene(
   function drawStructure(graphic: Graphics, structure: StructureState): void {
     const color = STRUCTURE_COLORS[structure.kind];
     const hub = structure.kind === "hub";
+    const plan = structure.plan;
     const originX = hexPixelX(structure.x);
     const originY = hexPixelY(structure.x, structure.y);
     for (const tile of structure.tiles) {
@@ -441,11 +443,11 @@ export async function createScene(
         TILE * (hub ? 0.96 : 0.8)
       );
       graphic
-        .fill({ color, alpha: hub ? 0.85 : 0.92 })
+        .fill({ color, alpha: plan ? 0.18 : hub ? 0.85 : 0.92 })
         .stroke({
-          width: hub ? 2 : 1,
-          color: 0x0b0e13,
-          alpha: 0.8,
+          width: plan ? 2 : hub ? 2 : 1,
+          color: plan ? 0x9bd7ff : 0x0b0e13,
+          alpha: plan ? 0.9 : 0.8,
         });
     }
 
@@ -461,7 +463,19 @@ export async function createScene(
       .lineTo(dir[0] * 9, dir[1] * 9)
       .stroke({ width: 3, color: 0x0b0e13, alpha: 0.7 });
 
-    if (structure.progress > 0) {
+    if (plan) {
+      const required = STRUCTURE_DEFS_BY_KIND[structure.kind].cost;
+      let requiredTotal = 0;
+      for (const item of ITEM_KINDS) {
+        requiredTotal += required[item] ?? 0;
+      }
+      const storedTotal = structure.input.reduce((sum, count) => sum + count, 0);
+      const fill =
+        requiredTotal > 0 ? Math.min(1, storedTotal / requiredTotal) : 1;
+      graphic
+        .rect(-TILE / 2 + 4, -TILE / 2 + 4, (TILE - 8) * fill, 3)
+        .fill({ color: 0x9bd7ff, alpha: 0.95 });
+    } else if (structure.progress > 0) {
       graphic
         .rect(-TILE / 2 + 4, -TILE / 2 + 4, (TILE - 8) * Math.min(1, structure.progress), 3)
         .fill({ color: 0xf8fafc, alpha: 0.9 });
@@ -548,7 +562,7 @@ export async function createScene(
     if (worldState === null) {
       return false;
     }
-    if (!canAffordSelection(buildCost(spec.kind))) {
+    if (spec.kind === "robot" && !canAffordSelection(buildCost(spec.kind))) {
       return false;
     }
     if (spec.kind === "drill") {

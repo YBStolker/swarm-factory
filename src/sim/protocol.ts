@@ -28,6 +28,7 @@ export const ACTION_TAKE = 3;
 export const ACTION_BUILD = 4;
 export const ACTION_WAIT = 5;
 export const ACTION_CRAFT = 6;
+export const ACTION_CONSTRUCT = 7;
 
 export const PHASE_NONE = 0;
 export const PHASE_APPROACH = 1;
@@ -44,6 +45,7 @@ export const REASON_MISSING_ITEMS = 5;
 export const REASON_INVALID_TILE = 6;
 export const REASON_UNREACHABLE = 7;
 export const REASON_HANDS_BUSY = 8;
+export const REASON_PLAN_INCOMPLETE = 9;
 
 /**
  * Snapshot rows: x, y, kind, id, state, speed, pathIndex, pathLength, goalX,
@@ -117,6 +119,7 @@ export type ToWorker =
       recipe?: RecipeId;
     }
   | { type: "deconstruct"; ids: readonly number[]; x: number; y: number }
+  | { type: "construct"; ids: readonly number[]; x: number; y: number }
   | {
       type: "collect";
       ids: readonly number[];
@@ -174,6 +177,8 @@ export interface StructureState {
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
+  /** True while this is a construction plan rather than a working building. */
+  plan: boolean;
   /** Every hex covered by the structure. */
   tiles: Array<{ x: number; y: number }>;
 }
@@ -240,6 +245,8 @@ export function actionLabel(action: number): string {
       return "wait";
     case ACTION_CRAFT:
       return "craft";
+    case ACTION_CONSTRUCT:
+      return "construct";
     default:
       return "none";
   }
@@ -264,6 +271,8 @@ export function reasonLabel(reason: number): string {
       return "Unreachable";
     case REASON_HANDS_BUSY:
       return "Hands busy";
+    case REASON_PLAN_INCOMPLETE:
+      return "Plan incomplete";
     default:
       return "Failed";
   }

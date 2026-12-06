@@ -622,6 +622,12 @@ export function App() {
                     stats.target?.y ?? 0
                   )
                 }
+                onConstruct={() =>
+                  clientRef.current?.construct(
+                    stats.target?.x ?? 0,
+                    stats.target?.y ?? 0
+                  )
+                }
                 onOrder={(order) =>
                   clientRef.current?.order(
                     order,
@@ -869,6 +875,8 @@ function actionFailureHelp(reason: number): string {
       return "Unreachable. Pick a target with a walkable approach tile.";
     case 8:
       return "Hands busy. Free or stow the held item; it must be a recipe input to craft.";
+    case 9:
+      return "Plan incomplete. Deliver every required material before building.";
     default:
       return "The last action failed. Check the target and try again.";
   }
@@ -916,6 +924,7 @@ interface TargetDetailsProps {
   hasSelection: boolean;
   onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
+  onConstruct(): void;
   onOrder(order: "mine" | "take" | "put"): void;
   onDeposit(item: ItemKind): void;
 }
@@ -927,6 +936,7 @@ function TargetDetails({
   hasSelection,
   onCollect,
   onDeconstruct,
+  onConstruct,
   onOrder,
   onDeposit,
 }: TargetDetailsProps) {
@@ -966,6 +976,7 @@ function TargetDetails({
           hasSelection={hasSelection}
           onCollect={onCollect}
           onDeconstruct={onDeconstruct}
+          onConstruct={onConstruct}
           onOrder={onOrder}
           onDeposit={onDeposit}
         />
@@ -980,6 +991,7 @@ interface StructureDetailsProps {
   hasSelection: boolean;
   onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
+  onConstruct(): void;
   onOrder(order: "take" | "put"): void;
   onDeposit(item: ItemKind): void;
 }
@@ -991,11 +1003,19 @@ function StructureDetails({
   hasSelection,
   onCollect,
   onDeconstruct,
+  onConstruct,
   onOrder,
   onDeposit,
 }: StructureDetailsProps) {
   const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
-  const storage = structure.kind === "hub" || structure.kind === "chest";
+  const plan = structure.plan;
+  const storage =
+    !plan && (structure.kind === "hub" || structure.kind === "chest");
+  const required = structureRequirements(structure.kind);
+  const complete = ITEM_KINDS.every(
+    (item) =>
+      structure.input[ITEM_INDEX[item]] >= (required[ITEM_INDEX[item]] ?? 0)
+  );
   const relevant = depositItems(structure);
   const stored = ITEM_KINDS.filter(
     (item) => (structure.input[ITEM_INDEX[item]] ?? 0) > 0
@@ -1008,9 +1028,32 @@ function StructureDetails({
       <dl className="details">
         <dt>structure</dt>
         <dd>
-          {structure.kind} #{structure.id}
+          {plan ? `${structure.kind} plan` : structure.kind} #{structure.id}
         </dd>
-        {storage ? (
+        {plan ? (
+          <>
+            <dt>required</dt>
+            <dd>{formatItems(required)}</dd>
+            <dt>delivered</dt>
+            <dd>{input}</dd>
+            <dt>status</dt>
+            <dd>
+              {complete
+                ? "ready to build"
+                : `${ITEM_KINDS.reduce(
+                    (sum, item) =>
+                      sum + (structure.input[ITEM_INDEX[item]] ?? 0),
+                    0
+                  )} / ${required.reduce((sum, count) => sum + count, 0)}`}
+            </dd>
+            {structure.recipe !== null && (
+              <>
+                <dt>recipe</dt>
+                <dd>{structure.recipe}</dd>
+              </>
+            )}
+          </>
+        ) : storage ? (
           <>
             <dt>contents</dt>
             <dd>{input}</dd>
@@ -1039,31 +1082,47 @@ function StructureDetails({
       </dl>
 
       <div className="actions">
-        <button
-          type="button"
-          disabled={!hasSelection}
-          onClick={() => onCollect()}
-        >
-          {storage ? "Collect storage" : "Collect output"}
-        </button>
+        {!plan && (
+          <button
+            type="button"
+            disabled={!hasSelection}
+            onClick={() => onCollect()}
+          >
+            {storage ? "Collect storage" : "Collect output"}
+          </button>
+        )}
+        {hasSelection && !plan && (
+          <button type="button" onClick={() => onOrder("take")}>
+            Take with selected
+          </button>
+        )}
         {hasSelection && (
-          <>
-            <button type="button" onClick={() => onOrder("take")}>
-              Take with selected
-            </button>
-            <button type="button" onClick={() => onOrder("put")}>
-              Put with selected
-            </button>
-          </>
+          <button type="button" onClick={() => onOrder("put")}>
+            Put with selected
+          </button>
+        )}
+        {plan && (
+          <button
+            type="button"
+            data-testid="construct-plan"
+            disabled={!hasSelection || !complete}
+            onClick={onConstruct}
+          >
+            Build with selected
+          </button>
         )}
         {structure.kind !== "hub" && (
           <button
             type="button"
-            disabled={!hasSelection}
-            title="Refunds the build cost; stored contents are lost"
+            disabled={!hasSelection && !plan}
+            title={
+              plan
+                ? "Cancels the plan; delivered materials are lost"
+                : "Refunds the build cost; stored contents are lost"
+            }
             onClick={onDeconstruct}
           >
-            Deconstruct
+            {plan ? "Cancel plan" : "Deconstruct"}
           </button>
         )}
       </div>
@@ -1110,6 +1169,14 @@ function StructureDetails({
 
 /** Lists the items a structure accepts from selected robot cargo. */
 function depositItems(structure: StructureState): ItemKind[] {
+  if (structure.plan) {
+    const required = structureRequirements(structure.kind);
+    return ITEM_KINDS.filter(
+      (item) =>
+        (required[ITEM_INDEX[item]] ?? 0) >
+        (structure.input[ITEM_INDEX[item]] ?? 0)
+    );
+  }
   if (structure.kind === "hub" || structure.kind === "chest") {
     return [...ITEM_KINDS];
   }
@@ -1128,6 +1195,16 @@ function depositItems(structure: StructureState): ItemKind[] {
     return ITEM_KINDS.filter((item) => (recipe.inputs[item] ?? 0) > 0);
   }
   return [...ITEM_KINDS];
+}
+
+/** Exact build-cost inventory for a structure kind. */
+function structureRequirements(kind: StructureState["kind"]): number[] {
+  const required = new Array<number>(ITEM_KINDS.length).fill(0);
+  const cost = STRUCTURE_DEFS_BY_KIND[kind].cost;
+  for (const item of ITEM_KINDS) {
+    required[ITEM_INDEX[item]] = cost[item] ?? 0;
+  }
+  return required;
 }
 
 /** Sums the cargo of every selected robot for crafting and deposits. */

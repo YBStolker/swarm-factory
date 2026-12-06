@@ -29,6 +29,7 @@ function structure(kind: StructureState["kind"]): StructureState {
     fuel: 0,
     progress: 0,
     recipe: null,
+    plan: false,
     tiles: [{ x: 1, y: 1 }],
   };
 }
@@ -71,6 +72,15 @@ describe("missions", () => {
   });
 
   it("completes assembler and swarm missions", () => {
+    const plan = structure("assembler");
+    plan.plan = true;
+    expect(
+      MISSIONS[3].check({
+        world: worldWith([plan]),
+        entities: 200,
+        scripted: 0,
+      })
+    ).toBe(false);
     expect(
       MISSIONS[3].check({
         world: worldWith([structure("assembler")]),

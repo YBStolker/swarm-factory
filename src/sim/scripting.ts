@@ -490,12 +490,36 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
   return freezeValue(result) as ScriptArray;
 }
 
+/** Returns the exact build-cost inventory for a structure kind. */
+function requiredInventory(kind: StructureKind): number[] {
+  const required = new Array<number>(ITEM_KINDS.length).fill(0);
+  const cost = STRUCTURE_DEFS_BY_KIND[kind].cost;
+  for (const item of ITEM_KINDS) {
+    required[ITEM_INDEX[item]] = cost[item] ?? 0;
+  }
+  return required;
+}
+
 /** Builds the frozen `data` object for a structure hit. */
 function structureData(structure: Structure): ScriptObject {
+  const required = requiredInventory(structure.kind);
+  const complete =
+    !structure.plan ||
+    ITEM_KINDS.every(
+      (item) =>
+        structure.input[ITEM_INDEX[item]] >= required[ITEM_INDEX[item]]
+    );
+  const planFields = [
+    ["plan", structure.plan],
+    ["complete", complete],
+    ["required", inventoryObject(required)],
+    ["stored", inventoryObject(structure.input)],
+  ] as const;
   if (isStorageKind(structure.kind)) {
     return frozenObject([
       ["contents", inventoryObject(structure.input)],
       ["capacity", STRUCTURE_DEFS_BY_KIND[structure.kind].capacity],
+      ...planFields,
     ]);
   }
   return frozenObject([
@@ -504,6 +528,7 @@ function structureData(structure: Structure): ScriptObject {
     ["fuel", structure.fuel],
     ["progress", structure.progress],
     ["recipe", structure.recipe],
+    ...planFields,
   ]);
 }
 

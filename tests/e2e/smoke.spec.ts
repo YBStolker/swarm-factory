@@ -281,6 +281,14 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.mouse.click(990, 160);
   await page.waitForTimeout(300);
   await page.getByRole("button", { name: "select", exact: true }).click();
+  await page.mouse.click(990, 160);
+  await expect(page.getByTestId("target")).toContainText("drill plan");
+  await page.getByTestId("deposit-iron_plate").click();
+  await page.getByTestId("construct-plan").click();
+  await page.getByRole("button", { name: /^4/ }).click();
+  await expect(page.getByTestId("target")).not.toContainText("plan", {
+    timeout: 15_000,
+  });
 
   // The hub has moved with the camera; its right edge is still visible.
   await page.mouse.click(370, 220);
@@ -291,7 +299,6 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.mouse.click(990, 160);
   await expect(page.getByTestId("target")).toContainText("drill");
   await page.getByTestId("deposit-coal").click();
-  await page.getByRole("button", { name: /^4/ }).click();
 
   await expect(page.getByTestId("target")).toContainText("iron_ore", {
     timeout: 10_000,

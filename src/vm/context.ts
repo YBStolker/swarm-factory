@@ -154,6 +154,18 @@ export function createContext(host: ScriptHost): ScriptObject {
     }
     return host.intent({ kind: "craft", recipe });
   }));
+  context.props.set(
+    "construct",
+    new ScriptNative("construct", (interpreter, args) => {
+      const id = interpreter.number(args[0], "construct");
+      const tile = host.structureTile(id);
+      return host.intent({
+        kind: "construct",
+        x: tile?.x ?? -1,
+        y: tile?.y ?? -1,
+      });
+    })
+  );
   context.frozen = true;
   return context;
 }

@@ -17,8 +17,8 @@ browser. Write one module with a `main(ctx)` entry point and any helpers you
 like. Each robot gets its own module instance, so top-level state and
 `ctx.memory` belong to that robot alone.
 
-- **Mine and build by hand** with placement ghosts, rotation, and
-  deconstruction into robot cargo.
+- **Mine and build by hand** with placement ghosts, construction plans,
+  material delivery, and deconstruction into robot cargo.
 - **Program the swarm** with a sandboxed TypeScript subset: helpers, closures,
   arrays, `Map`/`Set`, logs, and seeded randomness.
 - **Five missions** teach fuel, smelting, programming, assemblers, and robot

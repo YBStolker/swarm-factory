@@ -69,6 +69,7 @@ export function hashWorld(world: World): number {
     mix(structure.x);
     mix(structure.y);
     mix(structure.rotation);
+    mix(structure.plan ? 1 : 0);
     mix(structure.fuel);
     mix(Math.round(structure.progress * 100000));
     mixText(structure.recipe ?? "");

@@ -107,7 +107,7 @@ function placeRobot(world: World, id: number, x: number, y: number): void {
   world.robots.wander[id] = 0;
 }
 
-/** Places a furnace next to the vein, paying from robot 0's cargo. */
+/** Places a plan, supplies its cost from robot 0, and finishes the furnace. */
 function placeFurnace(world: World, x: number, y: number): void {
   world.robots.addInventoryCapacity(0, 50);
   world.robots.addCargo(0, "iron_plate", 6);
@@ -120,6 +120,26 @@ function placeFurnace(world: World, x: number, y: number): void {
     rotation: 0,
   });
   applyOrders(world);
+  queueOrder(world, {
+    kind: "deposit",
+    ids: [0],
+    x,
+    y,
+    item: "iron_plate",
+    count: 6,
+  });
+  applyOrders(world);
+
+  const neighbor = hexNeighbors(x, y)[0];
+  const center = hexCenter(neighbor.x, neighbor.y);
+  world.robots.x[0] = center.x;
+  world.robots.y[0] = center.y;
+  world.robots.clearPath(0);
+  world.robots.clearAction(0);
+  queueOrder(world, { kind: "construct", ids: [0], x, y });
+  for (let tick = 0; tick < 100; tick += 1) {
+    step(world);
+  }
 }
 
 /** Empties every robot so cargo/space assertions start from a known state. */
@@ -356,6 +376,63 @@ describe("scripting runtime", () => {
     expect(world.robots.cargoCount(0)).toBe(0);
     const state = world.script.states([0])[0];
     expect(state.error).toBeNull();
+  });
+
+  it("robot places a plan and later constructs it", () => {
+    const world = createWorld(111, 1);
+    const target = world.terrain.nearestFree(70, 64, 12, (x, y) => {
+      if (world.terrain.get(x, y) === ROCK) {
+        return true;
+      }
+      if (world.structureAt.has(y * world.terrain.width + x)) {
+        return true;
+      }
+      return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
+    });
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.build("chest", { x: ${target.x}, y: ${target.y} });
+      }`,
+      "planner",
+      world.seed
+    );
+    for (let tick = 0; tick < 500; tick += 1) {
+      step(world);
+    }
+
+    const plan = world.structureAt.get(
+      target.y * world.terrain.width + target.x
+    );
+    expect(plan?.plan).toBe(true);
+    expect(plan?.kind).toBe("chest");
+
+    grantInventory(world, 0, 10);
+    world.robots.addCargo(0, "iron_plate", 4);
+    queueOrder(world, {
+      kind: "deposit",
+      ids: [0],
+      x: target.x,
+      y: target.y,
+      item: "iron_plate",
+      count: 4,
+    });
+    applyOrders(world);
+    expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(4);
+
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.construct(${plan?.id ?? 0});
+      }`,
+      "builder",
+      world.seed
+    );
+    for (let tick = 0; tick < 400; tick += 1) {
+      step(world);
+    }
+    expect(plan?.plan).toBe(false);
+    expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(0);
   });
 
   it("runs 100 robots deterministically under the per-call budget", () => {

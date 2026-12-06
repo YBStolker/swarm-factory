@@ -79,8 +79,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - Furnaces smelt ore with coal fuel; assemblers run a chosen recipe; chests
   store items.
 - Structure input/output buffers, storage buildings, and a coal fuel slot.
-- Build mode with snapped ghost, validity check, rotation, and deconstruction
-  that refunds the build cost but destroys stored contents.
+- Build mode places construction plans. Plans reserve their tile, accept only
+  their exact build cost, and become working buildings when a robot finishes
+  them. Deconstruction refunds a finished building's cost but destroys stored
+  contents; cancelling a plan loses delivered materials.
 - Robot hand-crafting through `ctx.craft`, using hands, inventory, or storage
   containers in range. The product lands in the holding slot.
 - Manual tools for mine/harvest, put, take, and deconstruct, plus direct
@@ -114,6 +116,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — Structures are now built in two stages. Player placement and
+  `ctx.build(kind, tile)` create a plan; plans block their tiles and store only
+  the exact build-cost item counts, capped per item. Materials are delivered by
+  robots or player deposit orders. A robot in range finishes a complete plan
+  with `ctx.construct(id)` or the target panel's Build action, consuming the
+  stored cost and activating the building. Cancelling a plan loses delivered
+  materials. Save schema is version 6.
 - 2026-12-06 — Player crafting and the recipe browser were removed. Crafting is
   performed by robots through `ctx.craft(recipe)` or by assemblers. A robot can
   draw recipe inputs from its holding slot, its inventory, and any storage

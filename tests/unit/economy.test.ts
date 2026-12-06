@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ITEM_INDEX,
+  ITEM_KINDS,
   STRUCTURE_DEFS_BY_KIND,
   type ItemKind,
   type StructureKind,
@@ -21,6 +22,7 @@ import {
   PHASE_WORK,
   REASON_HANDS_BUSY,
   REASON_OUT_OF_RANGE,
+  REASON_PLAN_INCOMPLETE,
 } from "../../src/sim/protocol";
 
 /** All robot ids, used to fund player commands from cargo. */
@@ -142,6 +144,20 @@ function place(
     recipe,
   });
   applyOrders(world);
+
+  const plan = world.structureAt.get(y * world.terrain.width + x);
+  if (plan?.plan !== true) {
+    return;
+  }
+  const cost = STRUCTURE_DEFS_BY_KIND[structure].cost;
+  for (const item of ITEM_KINDS) {
+    const count = cost[item] ?? 0;
+    if (count > 0) {
+      deposit(world, x, y, item, count);
+    }
+  }
+  queueOrder(world, { kind: "construct", ids: [0], x, y });
+  run(world, 600);
 }
 
 function deposit(world: World, x: number, y: number, item: ItemKind, count: number) {
@@ -452,6 +468,88 @@ describe("economy", () => {
     });
     run(world, 300);
     expect(world.robots.carried(0, "coal")).toBe(coalBefore + 5);
+  });
+
+  it("plans reserve the tile and accept only the exact build cost", () => {
+    const world = createWorld(29, 4);
+    const tile = freeTile(world);
+    queueOrder(world, {
+      kind: "place",
+      ids: allIds(world),
+      structure: "chest",
+      x: tile.x,
+      y: tile.y,
+      rotation: 0,
+    });
+    applyOrders(world);
+
+    const plan = world.structureAt.get(tile.y * world.terrain.width + tile.x);
+    expect(plan?.kind).toBe("chest");
+    expect(plan?.plan).toBe(true);
+    expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(0);
+
+    claimStartingKit(world);
+    deposit(world, tile.x, tile.y, "coal", 5);
+    expect(
+      world.structureAt.get(tile.y * world.terrain.width + tile.x)?.input[
+        ITEM_INDEX.coal
+      ]
+    ).toBe(0);
+
+    deposit(world, tile.x, tile.y, "iron_plate", 10);
+    expect(
+      world.structureAt.get(tile.y * world.terrain.width + tile.x)?.input[
+        ITEM_INDEX.iron_plate
+      ]
+    ).toBe(STRUCTURE_DEFS_BY_KIND.chest.cost.iron_plate);
+
+    queueOrder(world, {
+      kind: "place",
+      ids: allIds(world),
+      structure: "furnace",
+      x: tile.x,
+      y: tile.y,
+      rotation: 0,
+    });
+    applyOrders(world);
+    expect(world.notice).toBe("Cannot place there");
+
+    queueOrder(world, { kind: "construct", ids: [0], x: tile.x, y: tile.y });
+    run(world, 600);
+    const built = world.structureAt.get(
+      tile.y * world.terrain.width + tile.x
+    );
+    expect(built?.plan).toBe(false);
+    expect(built?.input.reduce((sum, count) => sum + count, 0)).toBe(0);
+  });
+
+  it("an incomplete plan cannot be built", () => {
+    const world = createWorld(30, 4);
+    const tile = freeTile(world);
+    claimStartingKit(world);
+    queueOrder(world, {
+      kind: "place",
+      ids: allIds(world),
+      structure: "chest",
+      x: tile.x,
+      y: tile.y,
+      rotation: 0,
+    });
+    applyOrders(world);
+    deposit(world, tile.x, tile.y, "iron_plate", 2);
+    queueOrder(world, { kind: "construct", ids: [0], x: tile.x, y: tile.y });
+    run(world, 300);
+
+    const plan = world.structureAt.get(tile.y * world.terrain.width + tile.x);
+    expect(plan?.plan).toBe(true);
+    expect(world.robots.actionReason[0]).toBe(REASON_PLAN_INCOMPLETE);
+
+    deposit(world, tile.x, tile.y, "iron_plate", 2);
+    queueOrder(world, { kind: "construct", ids: [0], x: tile.x, y: tile.y });
+    run(world, 300);
+    expect(
+      world.structureAt.get(tile.y * world.terrain.width + tile.x)?.plan
+    ).toBe(false);
   });
 
   it("refuses to place another structure on any hub tile", () => {

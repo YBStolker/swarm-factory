@@ -96,6 +96,7 @@ describe("save and load", () => {
     const restored = restoreWorld(parsed.save!);
     const hubSave = save.structures.find((entry) => entry.kind === "hub");
     expect(hubSave?.tiles).toHaveLength(7);
+    expect(save.structures.some((entry) => entry.plan)).toBe(true);
     expect(save.robots.some((entry) => entry.holding !== null)).toBe(true);
     expect(save.robots.every((entry) => entry.inventoryBonus === 50)).toBe(true);
     expect(restored.structures).toHaveLength(world.structures.length);

@@ -71,6 +71,7 @@ export function saveWorld(world: World): SaveGame {
     fuel: structure.fuel,
     progress: structure.progress,
     recipe: structure.recipe,
+    plan: structure.plan,
     tiles: structure.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
   }));
 
@@ -208,6 +209,7 @@ function restoreStructure(entry: StructureSave): Structure {
     fuel: entry.fuel,
     progress: entry.progress,
     recipe: entry.recipe,
+    plan: entry.plan,
     tiles: entry.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
   };
 }

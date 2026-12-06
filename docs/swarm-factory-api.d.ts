@@ -254,7 +254,8 @@
  *   mine(id)            mine a resource you are already in range of
  *   put(id, item)       walk to a structure and insert items
  *   take(id, item)      walk to a structure and withdraw items
- *   build(kind, tile)   walk to a tile and construct from carried items
+ *   build(kind, tile)   place a construction plan on a tile
+ *   construct(id)       finish a fully supplied construction plan
  *   craft(recipe)       hand-craft from reachable inputs, holding the product
  *
  * Nothing takes a "nearest" or "best" shortcut. scan gives you the list;
@@ -377,12 +378,25 @@ interface StructureData {
   readonly progress: number;
   /** What an assembler was built to make; null for drills and furnaces. */
   readonly recipe: RecipeId | null;
+  /** True when this hit is still a construction plan. */
+  readonly plan: boolean;
+  /** True for completed buildings; plans are false until fully supplied. */
+  readonly complete: boolean;
+  /** Exact build-cost requirements; zero for the fixed hub. */
+  readonly required: Readonly<Record<ItemKind, number>>;
+  /** Items currently delivered to a plan. */
+  readonly stored: Readonly<Record<ItemKind, number>>;
 }
 
 /** Details of the hub or a chest. */
 interface StorageData {
   readonly contents: Readonly<Record<ItemKind, number>>;
   readonly capacity: number;
+  /** True when this hit is still a construction plan. */
+  readonly plan: boolean;
+  readonly complete: boolean;
+  readonly required: Readonly<Record<ItemKind, number>>;
+  readonly stored: Readonly<Record<ItemKind, number>>;
 }
 
 /** Details of another robot. */
@@ -582,11 +596,18 @@ interface RobotContext {
   take(id: ObjectId, item: ItemKind, n?: number): Intent;
 
   /**
-   * Walk to a tile and construct a structure or spawn an entity, consuming
-   * carried items. For an entity the tile is where it appears. Assemblers
-   * require a recipe. Fails with a list of what is missing.
+   * Walk to a tile and place a construction plan for a structure, or build a
+   * robot directly from carried items. Plans are free to place; supplying their
+   * exact build cost and then calling construct finishes them. Assembler plans
+   * require a recipe.
    */
   build(kind: BuildKind, tile: Tile, recipe?: RecipeId): Intent;
+
+  /**
+   * Walk to a fully supplied construction plan and finish the building. Fails
+   * while the plan is missing materials.
+   */
+  construct(id: ObjectId): Intent;
 
   /**
    * Hand-craft a recipe. The robot must reach every input through its holding

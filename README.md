@@ -52,7 +52,7 @@ port; install the browser matrix once with `npx playwright install`.
 | Middle drag | Pan the camera |
 | Right click | Move selected robots to that hex |
 | Wheel | Zoom |
-| Build buttons | Choose a structure or robot; left click places, right click cancels |
+| Build buttons | Choose a structure or robot; left click places a plan or robot, right click cancels |
 | `R` | Rotate the placement ghost |
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
@@ -87,6 +87,12 @@ capacity instead of processing state.
   plate), furnace (6 iron plate), assembler (8 iron plate + 4 iron gear +
   2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
   pathfinding and robot movement; the hub cannot be built or deconstructed.
+- **Construction plans.** Placing a structure creates a plan, not a finished
+  building. Plans occupy their tile, block other plans, and accept only the
+  exact build-cost items up to their recipe amounts. Once every material is
+  delivered, any robot in range can finish the plan; the stored materials are
+  consumed and the building starts working. Robot `ctx.build(kind, tile)` also
+  places a plan, while `ctx.construct(id)` finishes a supplied one.
 - **Recipes.** Furnace: iron/copper ore → plate. Assembler: iron gear, copper
   wire, circuit. Assemblers fix their recipe at build time. Producers keep their
   output in a capped buffer and pause when it is full; items never spill onto
@@ -100,9 +106,11 @@ capacity instead of processing state.
   inputs, and the product ends up in its holding slot. Multi-unit recipes put
   the overflow into inventory if there is room. Hand-crafting ignores station
   and fuel requirements; assemblers remain the automated option.
-- **Deconstruction.** Deconstructing a structure refunds its build cost into
-  the selected robots but destroys every stored input, output, and fuel unit.
-  If the selected robots cannot hold the refund, the structure stays intact.
+- **Deconstruction.** Deconstructing a finished structure refunds its build
+  cost into the selected robots but destroys every stored input, output, and
+  fuel unit. Cancelling a plan destroys all materials already delivered to it.
+  If the selected robots cannot hold a finished structure's refund, it stays
+  intact.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
   2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
   "robot", tile)` pays from the building robot's cargo. New robots start idle
@@ -233,8 +241,8 @@ sim worker                               main thread
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
                                           React HUD, editor, target, minimap
         ◀───────────────────────────────  orders: move/work/wander/mine/take/
-                                          put/build/place/deconstruct/collect/
-                                          deposit/deploy/watch/rename
+                                          put/build/construct/place/deconstruct/
+                                          collect/deposit/deploy/watch/rename
 
 lang worker
   real TypeScript parser + checker over virtual lib/api/script files

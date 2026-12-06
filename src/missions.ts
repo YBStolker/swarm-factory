@@ -32,7 +32,7 @@ export const MISSIONS: readonly Mission[] = [
     id: "power",
     title: "Power the drill",
     objective: "Build a drill on an ore tile and give it coal.",
-    hint: "Select the three robots, open the hub and withdraw 3 iron plate, then pick build → drill, click an ore tile, and deposit coal.",
+    hint: "Withdraw 3 iron plate, pick build → drill on an ore tile, deposit the plates into the plan, then Build with selected and fuel it.",
     check: (context) => anyStructure(context.world, "drill", (structure) => structure.fuel > 0),
   },
   {
@@ -61,7 +61,12 @@ export const MISSIONS: readonly Mission[] = [
     title: "Build an assembler",
     objective: "Place an assembler and choose a recipe.",
     hint: "Assemblers cost iron plate, iron gear, and circuits. Pick a recipe in the build bar before placing.",
-    check: (context) => anyStructure(context.world, "assembler", () => true),
+    check: (context) =>
+      anyStructure(
+        context.world,
+        "assembler",
+        (structure) => !structure.plan
+      ),
   },
   {
     id: "swarm",

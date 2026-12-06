@@ -192,6 +192,8 @@ function toOrder(message: ToWorker): Order | null {
       };
     case "deconstruct":
       return { kind: "deconstruct", ids: message.ids, x: message.x, y: message.y };
+    case "construct":
+      return { kind: "construct", ids: message.ids, x: message.x, y: message.y };
     case "collect":
       return {
         kind: "collect",
@@ -438,6 +440,7 @@ function postState(): void {
       fuel: structure.fuel,
       progress: structure.progress,
       recipe: structure.recipe,
+      plan: structure.plan,
       tiles: structure.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
     })),
     resources,
