@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
+import { hexCenter, hexTileAt } from "../../src/sim/hex";
 
 /** Samples a segment and reports whether it crosses a blocked tile. */
 function clearLine(
@@ -26,6 +27,7 @@ describe("direct movement", () => {
     const world = createWorld(501, 1);
     const startX = world.robots.x[0];
     const startY = world.robots.y[0];
+    const startTile = hexTileAt(startX, startY);
     let goal: { x: number; y: number } | null = null;
     for (let radius = 4; radius <= 10 && goal === null; radius += 1) {
       for (let dy = -radius; dy <= radius && goal === null; dy += 1) {
@@ -33,12 +35,13 @@ describe("direct movement", () => {
           if (dx * dx + dy * dy < radius * radius) {
             continue;
           }
-          const x = Math.floor(startX) + dx;
-          const y = Math.floor(startY) + dy;
+          const x = startTile.x + dx;
+          const y = startTile.y + dy;
           if (world.terrain.isBlocked(x, y)) {
             continue;
           }
-          if (clearLine(world, startX, startY, x + 0.5, y + 0.5)) {
+          const center = hexCenter(x, y);
+          if (clearLine(world, startX, startY, center.x, center.y)) {
             goal = { x, y };
             break;
           }
@@ -49,8 +52,9 @@ describe("direct movement", () => {
     const target = goal as { x: number; y: number };
     queueOrder(world, { kind: "move", ids: [0], x: target.x, y: target.y });
 
-    const endX = target.x + 0.5;
-    const endY = target.y + 0.5;
+    const goalCenter = hexCenter(target.x, target.y);
+    const endX = goalCenter.x;
+    const endY = goalCenter.y;
     const lineX = endX - startX;
     const lineY = endY - startY;
     const lineLength = Math.sqrt(lineX * lineX + lineY * lineY);

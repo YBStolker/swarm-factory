@@ -1,4 +1,5 @@
 import type { Path } from "./path";
+import { hexCenter } from "./hex";
 import {
   ITEM_COUNT,
   ITEM_INDEX,
@@ -145,8 +146,9 @@ export class Robots {
     const length = Math.min(path.length, MAX_PATH);
     const offset = id * MAX_PATH;
     for (let i = 0; i < length; i += 1) {
-      this.pathX[offset + i] = path.points[i * 2] + 0.5;
-      this.pathY[offset + i] = path.points[i * 2 + 1] + 0.5;
+      const center = hexCenter(path.points[i * 2], path.points[i * 2 + 1]);
+      this.pathX[offset + i] = center.x;
+      this.pathY[offset + i] = center.y;
     }
     this.pathIndex[id] = 0;
     this.pathLength[id] = length;

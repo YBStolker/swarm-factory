@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ITEM_INDEX } from "../../src/content";
 import { hashWorld } from "../../src/sim/hash";
 import { ROCK } from "../../src/sim/terrain";
+import { hexCenter } from "../../src/sim/hex";
 import {
   applyOrders,
   createWorld,
@@ -98,8 +99,9 @@ function findMineSite(world: World): {
 
 /** Moves a robot to a tile and clears any manual action before deploying. */
 function placeRobot(world: World, id: number, x: number, y: number): void {
-  world.robots.x[id] = x + 0.5;
-  world.robots.y[id] = y + 0.5;
+  const center = hexCenter(x, y);
+  world.robots.x[id] = center.x;
+  world.robots.y[id] = center.y;
   world.robots.clearPath(id);
   world.robots.clearAction(id);
   world.robots.wander[id] = 0;

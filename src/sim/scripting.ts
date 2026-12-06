@@ -21,6 +21,7 @@ import {
 import type { ScriptRobotState } from "./protocol";
 import type { Structure, World } from "./world";
 import { resourceKindAt } from "./terrain";
+import { hexCenter, hexTileAt } from "./hex";
 import { createContext, type ScriptHost, type TilePoint } from "../vm/context";
 import { ModuleInstance, type RunOutcome } from "../vm/interpreter";
 import { compileProgram, type CompiledProgram, type ScriptDiagnostic } from "../vm/validate";
@@ -325,10 +326,13 @@ export class ScriptRuntime {
   /** Builds the host adapter for one robot evaluation. */
   private makeHost(world: World, id: number, instance: ModuleInstance): ScriptHost {
     const robots = world.robots;
+    const tile = hexTileAt(robots.x[id], robots.y[id]);
     return {
       id,
       x: robots.x[id],
       y: robots.y[id],
+      tileX: tile.x,
+      tileY: tile.y,
       capacity: ROBOT_CAPACITY,
       time: world.time,
       memory: instance.memory,
@@ -345,7 +349,7 @@ export class ScriptRuntime {
         if (!Number.isInteger(targetId) || targetId < 0 || targetId >= robots.count) {
           return null;
         }
-        return { x: Math.floor(robots.x[targetId]), y: Math.floor(robots.y[targetId]) };
+        return hexTileAt(robots.x[targetId], robots.y[targetId]);
       },
       isInRange: (targetId: number) => {
         const point = targetPoint(world, id, targetId);
@@ -379,10 +383,7 @@ function targetPoint(world: World, id: number, targetId: number): TilePoint | nu
     return resource;
   }
   if (targetId >= 0 && targetId < world.robots.count && targetId !== id) {
-    return {
-      x: Math.floor(world.robots.x[targetId]),
-      y: Math.floor(world.robots.y[targetId]),
-    };
+    return hexTileAt(world.robots.x[targetId], world.robots.y[targetId]);
   }
   return null;
 }
@@ -400,8 +401,9 @@ function resourceTile(world: World, id: number): TilePoint | null {
 
 /** Quantized centre-to-centre distance used for every script-visible range. */
 function distanceToTile(world: World, id: number, x: number, y: number): number {
-  const dx = world.robots.x[id] - (x + 0.5);
-  const dy = world.robots.y[id] - (y + 0.5);
+  const center = hexCenter(x, y);
+  const dx = world.robots.x[id] - center.x;
+  const dy = world.robots.y[id] - center.y;
   const distance = Math.sqrt(dx * dx + dy * dy);
   return Math.round(distance * 10000) / 10000;
 }
@@ -416,24 +418,24 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
       if (other === id) {
         continue;
       }
-      const distance = distanceToTile(world, id, Math.floor(robots.x[other]), Math.floor(robots.y[other]));
+      const tile = hexTileAt(robots.x[other], robots.y[other]);
+      const distance = distanceToTile(world, id, tile.x, tile.y);
       if (distance > SCAN_RADIUS) {
         continue;
       }
       hits.push({
         id: other,
         kind,
-        tile: { x: Math.floor(robots.x[other]), y: Math.floor(robots.y[other]) },
+        tile,
         distance,
         data: robotData(world, other),
       });
     }
   } else if (kind === "iron_vein" || kind === "copper_vein" || kind === "coal_vein") {
-    const centerX = Math.floor(robots.x[id]);
-    const centerY = Math.floor(robots.y[id]);
+    const robotTile = hexTileAt(robots.x[id], robots.y[id]);
     const radius = Math.ceil(SCAN_RADIUS);
-    for (let y = Math.max(0, centerY - radius); y <= Math.min(world.terrain.height - 1, centerY + radius); y += 1) {
-      for (let x = Math.max(0, centerX - radius); x <= Math.min(world.terrain.width - 1, centerX + radius); x += 1) {
+    for (let y = Math.max(0, robotTile.y - radius); y <= Math.min(world.terrain.height - 1, robotTile.y + radius); y += 1) {
+      for (let x = Math.max(0, robotTile.x - radius); x <= Math.min(world.terrain.width - 1, robotTile.x + radius); x += 1) {
         const amount = world.resources[y * world.terrain.width + x];
         if (amount <= 0) {
           continue;

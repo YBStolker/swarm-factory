@@ -5,7 +5,7 @@ test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
 
   const canvas = page.locator("canvas").first();
   await expect(canvas).toBeVisible();
-  await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("entities")).toHaveText("3");
   await expect(page.getByTestId("hash")).toHaveText(/^[0-9a-f]{8}$/);
   await expect(page.getByLabel("minimap")).toBeVisible();
 
@@ -48,7 +48,7 @@ test("4x advances four times as fast", async ({ page }) => {
 
 test("hand-crafts from the inventory", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("entities")).toHaveText("3");
 
   const ironPlate = page.getByTestId("item-iron_plate");
   const before = Number(await ironPlate.textContent());
@@ -62,7 +62,7 @@ test("hand-crafts from the inventory", async ({ page }) => {
 test("opens the editor, type-checks, and deploys a program", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
-  await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("entities")).toHaveText("3");
 
   await page.getByTestId("script-open").click();
   const dialog = page.getByRole("dialog", { name: "robot program" });
@@ -96,10 +96,39 @@ test("opens the editor, type-checks, and deploys a program", async ({ page }) =>
   await expect(page.getByTestId("script-status")).toContainText("running");
 });
 
-test("builds a second robot from the starting inventory", async ({ page }) => {
+test("middle-drag pans and right-drag does not", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
-  await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("entities")).toHaveText("3");
+  await page.getByRole("button", { name: "pause" }).click();
+  await page.waitForTimeout(250);
+
+  const clip = { x: 400, y: 100, width: 400, height: 300 };
+  await page.mouse.move(400, 100);
+  await page.waitForTimeout(150);
+  const before = await page.screenshot({ clip });
+
+  await page.mouse.move(900, 400);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(700, 280, { steps: 8 });
+  await page.mouse.up({ button: "right" });
+  await page.mouse.move(400, 100);
+  await page.waitForTimeout(200);
+  expect((await page.screenshot({ clip })).equals(before)).toBe(true);
+
+  await page.mouse.move(900, 400);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(650, 300, { steps: 8 });
+  await page.mouse.up({ button: "middle" });
+  await page.mouse.move(400, 100);
+  await page.waitForTimeout(200);
+  expect((await page.screenshot({ clip })).equals(before)).toBe(false);
+});
+
+test("builds another robot from the starting inventory", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("3");
   await expect(page.getByTestId("item-iron_plate")).toHaveText("24");
 
   await page.getByTestId("build-robot").click();
@@ -107,8 +136,12 @@ test("builds a second robot from the starting inventory", async ({ page }) => {
   for (const y of [250, 350, 450, 550]) {
     for (const x of [700, 800, 900, 1000]) {
       await page.mouse.click(x, y);
-      await page.waitForTimeout(120);
-      if ((await page.getByTestId("entities").textContent()) === "201") {
+      await page.waitForTimeout(250);
+      const notice = page.getByTestId("notice");
+      if (
+        (await notice.count()) > 0 &&
+        (await notice.innerText()).includes("robot built")
+      ) {
         built = true;
         break;
       }
@@ -118,13 +151,13 @@ test("builds a second robot from the starting inventory", async ({ page }) => {
     }
   }
   expect(built).toBe(true);
-  await expect(page.getByTestId("entities")).toHaveText("201");
+  await expect(page.getByTestId("entities")).toHaveText("4");
   await expect(page.getByTestId("item-iron_plate")).toHaveText("16");
 });
 
 test("saves and loads the world through the autosave slot", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("entities")).toHaveText("3");
 
   await page.getByTestId("save-game").click();
   await expect(page.getByTestId("save-status")).toContainText(/saved at tick \d+/);
@@ -158,14 +191,20 @@ test("builds a drill on ore, fuels it, and collects output", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
-  await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("entities")).toHaveText("3");
   await expect(page.getByTestId("item-iron_plate")).toHaveText("24");
 
+  // Pan the iron patch into the clickable area with a middle-button drag.
+  await page.mouse.move(900, 400);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(600, 400, { steps: 10 });
+  await page.mouse.up({ button: "middle" });
+
   await page.getByTestId("build-drill").click();
-  await page.mouse.click(1000, 300);
+  await page.mouse.click(990, 160);
   await page.waitForTimeout(300);
   await page.getByRole("button", { name: "select", exact: true }).click();
-  await page.mouse.click(1000, 300);
+  await page.mouse.click(990, 160);
 
   await expect(page.getByTestId("target")).toContainText("drill");
   await page.getByRole("button", { name: /^coal ×10$/ }).click();
@@ -236,3 +275,4 @@ test("box select fills the inspector and right-click moves the selection", async
   await page.waitForTimeout(500);
   await expect(page.getByTestId("tick")).not.toHaveText(/^0$/);
 });
+

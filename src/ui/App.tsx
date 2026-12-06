@@ -280,7 +280,7 @@ export function App() {
       <div className="left-stack">
         <header className="hud">
           <h1>
-            swarm factory <span>M4 language &amp; editor</span>
+            swarm factory <span>v1.0 hex colony</span>
           </h1>
 
           <div className="speeds" role="group" aria-label="simulation speed">
@@ -438,7 +438,7 @@ export function App() {
           )}
 
           <p className="hint">
-            select with left click · right-drag pan · right-click move · wheel
+            select with left click · middle-drag pan · right-click move · wheel
             zoom · R rotate ghost · program opens the script editor
           </p>
         </header>

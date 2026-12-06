@@ -79,7 +79,7 @@ describe("missions", () => {
         scripted: 0,
       })
     ).toBe(true);
-    expect(MISSIONS[4].check({ world: worldWith(), entities: 201, scripted: 0 })).toBe(
+    expect(MISSIONS[4].check({ world: worldWith(), entities: 4, scripted: 0 })).toBe(
       true
     );
   });

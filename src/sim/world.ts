@@ -60,15 +60,23 @@ import {
 import { nextMulberry32 } from "./rng";
 import { ScriptRuntime } from "./scripting";
 import {
+  MAP_SPAN_H,
+  MAP_SPAN_W,
   ROCK,
   generateTerrain,
   resourceKindAt,
   type Terrain,
 } from "./terrain";
+import {
+  hexCenter,
+  hexNeighbors,
+  hexTileAt,
+} from "./hex";
 
 export { resourceKindAt } from "./terrain";
 
-export const ROBOT_COUNT = 200;
+/** A new save starts with a small crew, not the old 200-robot benchmark. */
+export const STARTING_ROBOTS = 3;
 export const PATH_BUDGET = 8;
 const SUB_STEPS = 4;
 const SEPARATION_CAP = 0.65;
@@ -182,7 +190,7 @@ export interface World {
 }
 
 /** Creates the seeded world, terrain, robots, and starting economy. */
-export function createWorld(seed: number, robotCount = ROBOT_COUNT): World {
+export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
   const terrain = generateTerrain(seed);
   const robots = new Robots();
   const positions = terrain.spawnPositions(robotCount);
@@ -193,7 +201,8 @@ export function createWorld(seed: number, robotCount = ROBOT_COUNT): World {
 
   for (let id = 0; id < robotCount; id += 1) {
     robots.add(positions[id].x, positions[id].y);
-    // Stagger the first wander goals so 200 A* searches do not land on one tick.
+    // The starting crew waits for orders; scripts or wander orders can move it.
+    robots.wander[id] = 0;
     robots.waitTicks[id] = (id * 7) % 60;
   }
 
@@ -212,7 +221,7 @@ export function createWorld(seed: number, robotCount = ROBOT_COUNT): World {
     time: 0,
     terrain,
     robots,
-    spatial: new SpatialHash(terrain.width, terrain.height),
+    spatial: new SpatialHash(MAP_SPAN_W, MAP_SPAN_H),
     paths: new PathCache(),
     rngState: (seed ^ 0x51ed270b) >>> 0,
     orders: [],
@@ -994,10 +1003,11 @@ function processPathRequests(world: World): void {
     }
 
     robots.pending[request.id] = 0;
+    const start = hexTileAt(robots.x[request.id], robots.y[request.id]);
     const path: Path | null = world.paths.get(
       world.terrain,
-      Math.floor(robots.x[request.id]),
-      Math.floor(robots.y[request.id]),
+      start.x,
+      start.y,
       request.goalX,
       request.goalY,
       world.pathVersion,
@@ -1033,8 +1043,9 @@ function moveRobots(world: World): void {
     let desiredY = 0;
 
     if (robots.pathIndex[id] < robots.pathLength[id]) {
-      const goalCenterX = robots.goalX[id] + 0.5;
-      const goalCenterY = robots.goalY[id] + 0.5;
+      const goalCenter = hexCenter(robots.goalX[id], robots.goalY[id]);
+      const goalCenterX = goalCenter.x;
+      const goalCenterY = goalCenter.y;
       const direct = hasLineOfSight(
         world,
         robots.x[id],
@@ -1217,11 +1228,12 @@ function wanderGoal(world: World, id: number): { x: number; y: number } {
     world.rngState = rollY.state;
     const x = Math.floor(rollX.value * world.terrain.width);
     const y = Math.floor(rollY.value * world.terrain.height);
-    if (blockedAt(world, x + 0.5, y + 0.5)) {
+    const center = hexCenter(x, y);
+    if (blockedAt(world, center.x, center.y)) {
       continue;
     }
-    const dx = x - robots.x[id];
-    const dy = y - robots.y[id];
+    const dx = center.x - robots.x[id];
+    const dy = center.y - robots.y[id];
     if (dx * dx + dy * dy > 100) {
       return { x, y };
     }
@@ -1385,7 +1397,8 @@ function spawnRobot(world: World, x: number, y: number): void {
   if (world.robots.count >= MAX_ROBOTS) {
     return;
   }
-  const id = world.robots.add(x + 0.5, y + 0.5);
+  const center = hexCenter(x, y);
+  const id = world.robots.add(center.x, center.y);
   world.robots.wander[id] = 0;
   world.robots.waitTicks[id] = 0;
   world.robots.state[id] = STATE_IDLE;
@@ -1596,12 +1609,11 @@ function groundStack(world: World, x: number, y: number): GroundStack {
 
 /** Tests terrain and structure blocking at a world position. */
 function blockedAt(world: World, x: number, y: number): boolean {
-  const tx = Math.floor(x);
-  const ty = Math.floor(y);
-  if (world.terrain.isBlocked(tx, ty)) {
+  const tile = hexTileAt(x, y);
+  if (world.terrain.isBlocked(tile.x, tile.y)) {
     return true;
   }
-  return world.structureAt.has(tileKey(world, tx, ty));
+  return world.structureAt.has(tileKey(world, tile.x, tile.y));
 }
 
 /** Finds the nearest free tile around a target. */
@@ -1611,9 +1623,10 @@ function nearestFreeTile(
   y: number,
   maxRadius = 8
 ): { x: number; y: number } {
-  return world.terrain.nearestFree(x, y, maxRadius, (tx, ty) =>
-    blockedAt(world, tx + 0.5, ty + 0.5)
-  );
+  return world.terrain.nearestFree(x, y, maxRadius, (tx, ty) => {
+    const center = hexCenter(tx, ty);
+    return blockedAt(world, center.x, center.y);
+  });
 }
 
 /** Chooses the closest reachable tile beside a target. */
@@ -1624,24 +1637,29 @@ function findApproachTile(
   targetY: number,
   allowTarget: boolean
 ): { x: number; y: number } | null {
-  const candidates: { x: number; y: number }[] = [];
+  const candidates: Array<{ x: number; y: number; cx: number; cy: number }> = [];
+  const targetCenter = hexCenter(targetX, targetY);
   if (
     allowTarget &&
-    !blockedAt(world, targetX + 0.5, targetY + 0.5)
+    !blockedAt(world, targetCenter.x, targetCenter.y)
   ) {
-    candidates.push({ x: targetX, y: targetY });
+    candidates.push({
+      x: targetX,
+      y: targetY,
+      cx: targetCenter.x,
+      cy: targetCenter.y,
+    });
   }
 
-  for (let dy = -1; dy <= 1; dy += 1) {
-    for (let dx = -1; dx <= 1; dx += 1) {
-      if (dx === 0 && dy === 0) {
-        continue;
-      }
-      const x = targetX + dx;
-      const y = targetY + dy;
-      if (!blockedAt(world, x + 0.5, y + 0.5)) {
-        candidates.push({ x, y });
-      }
+  for (const neighbor of hexNeighbors(targetX, targetY)) {
+    const center = hexCenter(neighbor.x, neighbor.y);
+    if (!blockedAt(world, center.x, center.y)) {
+      candidates.push({
+        x: neighbor.x,
+        y: neighbor.y,
+        cx: center.x,
+        cy: center.y,
+      });
     }
   }
 
@@ -1651,20 +1669,21 @@ function findApproachTile(
 
   const robots = world.robots;
   candidates.sort((a, b) => {
-    const adx = a.x - robots.x[id];
-    const ady = a.y - robots.y[id];
-    const bdx = b.x - robots.x[id];
-    const bdy = b.y - robots.y[id];
+    const adx = a.cx - robots.x[id];
+    const ady = a.cy - robots.y[id];
+    const bdx = b.cx - robots.x[id];
+    const bdy = b.cy - robots.y[id];
     return adx * adx + ady * ady - (bdx * bdx + bdy * bdy);
   });
-  return candidates[0];
+  return { x: candidates[0].x, y: candidates[0].y };
 }
 
 /** Tests interact radius from a robot centre to a tile centre. */
 function inRange(world: World, id: number, x: number, y: number): boolean {
   const robots = world.robots;
-  const dx = robots.x[id] - (x + 0.5);
-  const dy = robots.y[id] - (y + 0.5);
+  const center = hexCenter(x, y);
+  const dx = robots.x[id] - center.x;
+  const dy = robots.y[id] - center.y;
   return dx * dx + dy * dy <= INTERACT_RADIUS * INTERACT_RADIUS;
 }
 
@@ -1694,10 +1713,8 @@ function buildPlacementProblem(
     return REASON_INVALID_TILE;
   }
   for (let id = 0; id < world.robots.count; id += 1) {
-    if (
-      Math.floor(world.robots.x[id]) === x &&
-      Math.floor(world.robots.y[id]) === y
-    ) {
+    const tile = hexTileAt(world.robots.x[id], world.robots.y[id]);
+    if (tile.x === x && tile.y === y) {
       return REASON_INVALID_TILE;
     }
   }

@@ -22,10 +22,10 @@ Companion files in this folder:
 | Action model | Primitive, target-based commands. The script decides what and when. |
 | Object model | One word, object. `ObjectKind` to scan, `ObjectId` to act. Kinds: item, structure, entity, resource. |
 | Transport | No belts. Robots carry items. |
-| Art | Programmer art, 32 px tiles |
+| Art | Programmer art, 32 px flat-top hexes |
 | Backend | None. IndexedDB + JSON export. No accounts. |
 | Sim rate | 20 UPS fixed, render interpolated at 60 fps |
-| Map | Single 128×128 seeded map, hand-tuned ore patches |
+| Map | Single 128×128 seeded hex map, hand-tuned ore patches |
 | Renderer | PixiJS 8. ExcaliburJS 1.0 was evaluated and rejected on scalability; see §12. |
 
 The API answers **how** to act on a target. The script answers **which** target,

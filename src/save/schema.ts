@@ -9,7 +9,7 @@ import {
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {

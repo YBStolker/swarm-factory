@@ -21,6 +21,8 @@ function makeHost(options: RunOptions = {}): ScriptHost {
     id: 7,
     x: 10.5,
     y: 10.5,
+    tileX: 10,
+    tileY: 10,
     capacity: 50,
     time: 0,
     memory,

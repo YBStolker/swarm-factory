@@ -19,6 +19,8 @@ function makeHost(): ScriptHost {
     id: 1,
     x: 5.5,
     y: 5.5,
+    tileX: 4,
+    tileY: 3,
     capacity: 50,
     time: 0,
     memory: new ScriptObject(),

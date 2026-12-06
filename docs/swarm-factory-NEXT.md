@@ -113,6 +113,15 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — The world is now a flat-top odd-q hex grid. Logical tiles keep
+  the 128×128 rectangular index, while simulation centres and rendering use hex
+  geometry. A* uses six neighbours, placement and interaction convert world
+  positions through `hexTileAt`, and terrain chunks render half-resolution hex
+  textures. Interaction radius is 1.8 to reach adjacent hex centres.
+- 2026-12-06 — New games start with 3 robots instead of 200. The 200/512 robot
+  counts remain available for tests and stress runs through `createWorld`.
+- 2026-12-06 — Middle-drag pans the camera; right-click remains the move order.
+- 2026-12-06 — Robot sprites now match their 0.3-tile collision radius.
 - 2026-12-06 — Robot movement now steers straight at the final target whenever
   the segment is clear. A* remains only as an obstacle detour; the path's tile
   waypoints are followed only when a wall blocks the direct line. This removes

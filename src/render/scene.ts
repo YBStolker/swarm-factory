@@ -64,17 +64,55 @@ import {
   MAP_W,
   ROCK,
 } from "../sim/terrain";
+import {
+  HEX_HEIGHT,
+  HEX_RENDER_ORIGIN_X,
+  HEX_RENDER_ORIGIN_Y,
+  HEX_WIDTH,
+  hexCenter,
+  hexCornerOffsets,
+  hexTileAt,
+} from "../sim/hex";
+import { ROBOT_RADIUS as ROBOT_COLLISION_RADIUS } from "../sim/entities";
 import { Camera } from "./camera";
 import { alphaFor, lerp } from "./interpolate";
 
 export const TILE = 32;
-const MAP_PX_W = MAP_W * TILE;
-const MAP_PX_H = MAP_H * TILE;
+export const HEX_ORIGIN_X = HEX_RENDER_ORIGIN_X * TILE;
+export const HEX_ORIGIN_Y = HEX_RENDER_ORIGIN_Y * TILE;
+const MAP_PX_W = HEX_ORIGIN_X + (MAP_W - 1) * HEX_WIDTH * TILE + TILE;
+const MAP_PX_H = HEX_ORIGIN_Y + (MAP_H - 0.5) * HEX_HEIGHT * TILE + (HEX_HEIGHT / 2) * TILE;
 
-const GRID_ALPHA = 0.045;
-const ROBOT_RADIUS = 6;
+const GRID_ALPHA = 0.05;
+const ROBOT_RADIUS = ROBOT_COLLISION_RADIUS * TILE;
 const PICK_RADIUS = 0.5;
 const DRAG_THRESHOLD = 5;
+const TERRAIN_SCALE = 0.5;
+
+/** Converts a logical hex tile into render-space pixels. */
+function hexPixelX(col: number): number {
+  return HEX_ORIGIN_X + hexCenter(col, 0).x * TILE;
+}
+
+/** Converts a logical hex tile into render-space pixels. */
+function hexPixelY(col: number, row: number): number {
+  return HEX_ORIGIN_Y + hexCenter(col, row).y * TILE;
+}
+
+/** Adds one flat-top hexagon to a Pixi graphics path. */
+function addHexPath(
+  graphic: Graphics,
+  centerX: number,
+  centerY: number,
+  radius: number
+): void {
+  const corners = hexCornerOffsets(radius);
+  graphic.moveTo(centerX + corners[0].x, centerY + corners[0].y);
+  for (let index = 1; index < corners.length; index += 1) {
+    graphic.lineTo(centerX + corners[index].x, centerY + corners[index].y);
+  }
+  graphic.closePath();
+}
 
 const COLORS = {
   grass: [22, 30, 26] as const,
@@ -237,7 +275,6 @@ export async function createScene(
 
   const worldLayer = new Container();
   const terrainLayer = new Container();
-  const gridLayer = new Container();
   const groundLayer = new Container();
   const structureLayer = new Container();
   const buildLayer = new Graphics();
@@ -246,7 +283,6 @@ export async function createScene(
   const overlayLayer = new Graphics();
   worldLayer.addChild(
     terrainLayer,
-    gridLayer,
     groundLayer,
     structureLayer,
     buildLayer,
@@ -321,8 +357,6 @@ export async function createScene(
       }
     }
 
-    gridLayer.removeChildren();
-    gridLayer.addChild(buildGrid(message.width, message.height));
   }
 
   /** Stores economy state and redraws structures and drops. */
@@ -380,7 +414,10 @@ export async function createScene(
     for (const structure of structures) {
       const graphic = new Graphics();
       drawStructure(graphic, structure);
-      graphic.position.set(structure.x * TILE, structure.y * TILE);
+      graphic.position.set(
+        hexPixelX(structure.x),
+        hexPixelY(structure.x, structure.y)
+      );
       structureLayer.addChild(graphic);
     }
   }
@@ -388,8 +425,8 @@ export async function createScene(
   /** Draws one structure marker, buffer arc, and fuel tint. */
   function drawStructure(graphic: Graphics, structure: StructureState): void {
     const color = STRUCTURE_COLORS[structure.kind];
+    addHexPath(graphic, 0, 0, TILE * 0.8);
     graphic
-      .roundRect(3, 3, TILE - 6, TILE - 6, 4)
       .fill({ color, alpha: 0.92 })
       .stroke({ width: 1, color: 0x0b0e13, alpha: 0.8 });
 
@@ -400,21 +437,24 @@ export async function createScene(
       [-1, 0],
     ] as const;
     const dir = dirs[structure.rotation & 3];
-    const cx = TILE / 2;
-    const cy = TILE / 2;
     graphic
-      .moveTo(cx, cy)
-      .lineTo(cx + dir[0] * 9, cy + dir[1] * 9)
+      .moveTo(0, 0)
+      .lineTo(dir[0] * 9, dir[1] * 9)
       .stroke({ width: 3, color: 0x0b0e13, alpha: 0.7 });
 
     if (structure.progress > 0) {
       graphic
-        .rect(4, 4, (TILE - 8) * Math.min(1, structure.progress), 3)
+        .rect(-TILE / 2 + 4, -TILE / 2 + 4, (TILE - 8) * Math.min(1, structure.progress), 3)
         .fill({ color: 0xf8fafc, alpha: 0.9 });
     }
     if (structure.fuel > 0) {
       graphic
-        .rect(4, TILE - 7, Math.min(1, structure.fuel / 50) * (TILE - 8), 3)
+        .rect(
+          -TILE / 2 + 4,
+          TILE / 2 - 7,
+          Math.min(1, structure.fuel / 50) * (TILE - 8),
+          3
+        )
         .fill({ color: 0xfbbf24, alpha: 0.9 });
     }
   }
@@ -425,15 +465,19 @@ export async function createScene(
     const stacks = worldState?.ground ?? [];
     for (const stack of stacks) {
       const graphic = new Graphics();
+      graphic.position.set(
+        hexPixelX(stack.x),
+        hexPixelY(stack.x, stack.y)
+      );
       let slot = 0;
       for (const item of ITEM_KINDS) {
         const count = stack.items[ITEM_INDEX[item]];
         if (count <= 0) {
           continue;
         }
-        const offset = 6 + slot * 6;
+        const offset = -8 + slot * 6;
         graphic
-          .rect(offset, 12, 4, 8)
+          .rect(offset, -4, 4, 8)
           .fill({ color: ITEM_COLORS[item], alpha: 1 });
         slot += 1;
         if (slot >= 4) {
@@ -478,10 +522,11 @@ export async function createScene(
     }
     for (let i = 0; i < currentCount; i += 1) {
       const offset = i * ROBOT_STRIDE;
-      if (
-        Math.floor(current?.[offset + R_X] ?? -1) === x &&
-        Math.floor(current?.[offset + R_Y] ?? -1) === y
-      ) {
+      const tile = hexTileAt(
+        current?.[offset + R_X] ?? -1,
+        current?.[offset + R_Y] ?? -1
+      );
+      if (tile.x === x && tile.y === y) {
         return false;
       }
     }
@@ -554,7 +599,10 @@ export async function createScene(
             : palette.idle;
 
       sprite.visible = true;
-      sprite.position.set(x * TILE + TILE / 2, y * TILE + TILE / 2);
+      sprite.position.set(
+        HEX_ORIGIN_X + x * TILE,
+        HEX_ORIGIN_Y + y * TILE
+      );
       sprite.tint = color;
 
       const id = current[offset + R_ID];
@@ -562,7 +610,10 @@ export async function createScene(
       const isHovered = hovered === id;
       ring.visible = isSelected || isHovered;
       if (ring.visible) {
-        ring.position.set(x * TILE + TILE / 2, y * TILE + TILE / 2);
+        ring.position.set(
+          HEX_ORIGIN_X + x * TILE,
+          HEX_ORIGIN_Y + y * TILE
+        );
         const ringPalette = colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS;
         ring.tint = isSelected ? ringPalette.selected : ringPalette.hover;
         ring.alpha = isSelected ? 1 : 0.7;
@@ -590,29 +641,25 @@ export async function createScene(
 
     buildLayer.clear();
     if (selectedTile !== null) {
-      buildLayer
-        .rect(
-          selectedTile.x * TILE + 1,
-          selectedTile.y * TILE + 1,
-          TILE - 2,
-          TILE - 2
-        )
-        .stroke({
-          width: 2,
-          color: (colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS).selected,
-          alpha: 0.9,
-        });
+      addHexPath(
+        buildLayer,
+        hexPixelX(selectedTile.x),
+        hexPixelY(selectedTile.x, selectedTile.y),
+        TILE * 0.92
+      );
+      buildLayer.stroke({
+        width: 2,
+        color: (colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS).selected,
+        alpha: 0.9,
+      });
     }
     if (tool === "build" && buildSpec !== null && hoverTile !== null) {
       const valid = canPlaceHere(hoverTile.x, hoverTile.y, buildSpec);
       const color = valid ? 0x4ade80 : 0xef4444;
+      const cx = hexPixelX(hoverTile.x);
+      const cy = hexPixelY(hoverTile.x, hoverTile.y);
+      addHexPath(buildLayer, cx, cy, TILE * 0.9);
       buildLayer
-        .rect(
-          hoverTile.x * TILE + 2,
-          hoverTile.y * TILE + 2,
-          TILE - 4,
-          TILE - 4
-        )
         .fill({ color, alpha: 0.3 })
         .stroke({ width: 2, color, alpha: 0.9 });
       const dirs = [
@@ -622,8 +669,6 @@ export async function createScene(
         [-1, 0],
       ] as const;
       const dir = dirs[buildSpec.rotation & 3];
-      const cx = hoverTile.x * TILE + TILE / 2;
-      const cy = hoverTile.y * TILE + TILE / 2;
       buildLayer
         .moveTo(cx, cy)
         .lineTo(cx + dir[0] * 10, cy + dir[1] * 10)
@@ -650,15 +695,15 @@ export async function createScene(
     while (robotSprites.length < count) {
       const sprite = new Sprite(robotTexture);
       sprite.anchor.set(0.5);
-      sprite.width = ROBOT_RADIUS * 2 + 2;
-      sprite.height = ROBOT_RADIUS * 2 + 2;
+      sprite.width = ROBOT_RADIUS * 2;
+      sprite.height = ROBOT_RADIUS * 2;
       robotLayer.addChild(sprite);
       robotSprites.push(sprite);
 
       const ring = new Sprite(ringTexture);
       ring.anchor.set(0.5);
-      ring.width = ROBOT_RADIUS * 2 + 8;
-      ring.height = ROBOT_RADIUS * 2 + 8;
+      ring.width = ROBOT_RADIUS * 2 + 6;
+      ring.height = ROBOT_RADIUS * 2 + 6;
       ring.visible = false;
       ringLayer.addChild(ring);
       ringSprites.push(ring);
@@ -689,8 +734,8 @@ export async function createScene(
     if (current === null) {
       return null;
     }
-    const tx = worldX / TILE - 0.5;
-    const ty = worldY / TILE - 0.5;
+    const tx = worldX / TILE - HEX_RENDER_ORIGIN_X;
+    const ty = worldY / TILE - HEX_RENDER_ORIGIN_Y;
     let best: number | null = null;
     let bestDistance = PICK_RADIUS * PICK_RADIUS;
 
@@ -754,14 +799,14 @@ export async function createScene(
     return buildSpec.rotation;
   }
 
-  /** Converts a screen point into a tile coordinate. */
+  /** Converts a screen point into a logical hex tile coordinate. */
   function tileAtPoint(x: number, y: number): WorldTarget {
     const rect = canvas.getBoundingClientRect();
     const world = camera.screenToWorld(x, y, rect.width, rect.height);
-    return {
-      x: Math.floor(world.x / TILE),
-      y: Math.floor(world.y / TILE),
-    };
+    return hexTileAt(
+      world.x / TILE - HEX_RENDER_ORIGIN_X,
+      world.y / TILE - HEX_RENDER_ORIGIN_Y
+    );
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -792,10 +837,16 @@ export async function createScene(
     lastY = point.y;
     dragButton = event.button;
 
-    if (event.button === 1 || event.button === 2) {
+    if (event.button === 1) {
       dragMode = "pan";
       canvas.setPointerCapture(event.pointerId);
       event.preventDefault();
+      return;
+    }
+
+    if (event.button === 2) {
+      dragMode = "none";
+      marquee = null;
       return;
     }
 
@@ -855,14 +906,14 @@ export async function createScene(
     const rect = canvas.getBoundingClientRect();
     const tile = tileAtPoint(point.x, point.y);
 
-    if (dragMode === "pan") {
-      if (dragButton === 2 && !moved) {
-        if (tool === "build") {
-          events.onCancelBuild();
-        } else if (selectedOrder.length > 0) {
-          events.onMoveOrder(tile.x, tile.y);
-        }
+    if (dragButton === 2 && !moved) {
+      if (tool === "build") {
+        events.onCancelBuild();
+      } else if (selectedOrder.length > 0) {
+        events.onMoveOrder(tile.x, tile.y);
       }
+    } else if (dragMode === "pan") {
+      // Middle-button pan ends here; it never issues a world command.
     } else if (dragMode === "box") {
       if (moved && marquee !== null) {
         const a = camera.screenToWorld(
@@ -877,10 +928,10 @@ export async function createScene(
           rect.width,
           rect.height
         );
-        const minX = a.x / TILE - 0.5;
-        const minY = a.y / TILE - 0.5;
-        const maxX = b.x / TILE - 0.5;
-        const maxY = b.y / TILE - 0.5;
+        const minX = a.x / TILE - HEX_RENDER_ORIGIN_X;
+        const minY = a.y / TILE - HEX_RENDER_ORIGIN_Y;
+        const maxX = b.x / TILE - HEX_RENDER_ORIGIN_X;
+        const maxY = b.y / TILE - HEX_RENDER_ORIGIN_Y;
         const hits: number[] = [];
         if (current !== null) {
           for (let i = 0; i < currentCount; i += 1) {
@@ -1101,68 +1152,66 @@ export async function createScene(
   };
 }
 
-/** Renders one terrain chunk into a canvas texture. */
+/** Renders one hex terrain chunk into a half-resolution canvas texture. */
 function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
   const tiles = new Uint8Array(chunk.tiles);
+  const colStart = chunk.cx * chunk.size;
+  const rowStart = chunk.cy * chunk.size;
+  const x = hexPixelX(colStart) - TILE;
+  const y = hexPixelY(colStart, rowStart) - (HEX_HEIGHT / 2) * TILE;
+  const width = (chunk.size - 1) * HEX_WIDTH * TILE + 2 * TILE;
+  const height = (chunk.size + 0.5) * HEX_HEIGHT * TILE;
   const canvas = document.createElement("canvas");
-  canvas.width = chunk.size;
-  canvas.height = chunk.size;
+  canvas.width = Math.max(1, Math.ceil(width * TERRAIN_SCALE));
+  canvas.height = Math.max(1, Math.ceil(height * TERRAIN_SCALE));
 
   const context = canvas.getContext("2d");
   if (context === null) {
     throw new Error("2d canvas context unavailable");
   }
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.lineWidth = 1;
+  context.strokeStyle = `rgba(255,255,255,${GRID_ALPHA})`;
 
-  const image = context.createImageData(chunk.size, chunk.size);
-  for (let i = 0; i < tiles.length; i += 1) {
-    const kind = tiles[i];
-    const color =
-      kind === IRON
-        ? COLORS.iron
-        : kind === COPPER
-          ? COLORS.copper
-          : kind === COAL
-            ? COLORS.coal
-            : kind === ROCK
-              ? COLORS.rock
-              : COLORS.grass;
-    const offset = i * 4;
-    image.data[offset] = color[0];
-    image.data[offset + 1] = color[1];
-    image.data[offset + 2] = color[2];
-    image.data[offset + 3] = 255;
+  for (let ly = 0; ly < chunk.size; ly += 1) {
+    for (let lx = 0; lx < chunk.size; lx += 1) {
+      const kind = tiles[ly * chunk.size + lx];
+      const color =
+        kind === IRON
+          ? COLORS.iron
+          : kind === COPPER
+            ? COLORS.copper
+            : kind === COAL
+              ? COLORS.coal
+              : kind === ROCK
+                ? COLORS.rock
+                : COLORS.grass;
+      const col = colStart + lx;
+      const row = rowStart + ly;
+      const cx = (hexPixelX(col) - x) * TERRAIN_SCALE;
+      const cy = (hexPixelY(col, row) - y) * TERRAIN_SCALE;
+      const radius = TILE * TERRAIN_SCALE;
+      const corners = hexCornerOffsets(radius);
+      context.beginPath();
+      context.moveTo(cx + corners[0].x, cy + corners[0].y);
+      for (let index = 1; index < corners.length; index += 1) {
+        context.lineTo(cx + corners[index].x, cy + corners[index].y);
+      }
+      context.closePath();
+      context.fillStyle = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+      context.fill();
+      context.stroke();
+    }
   }
-  context.putImageData(image, 0, 0);
 
   const source = new CanvasSource({ resource: canvas });
   source.scaleMode = "nearest";
   const sprite = new Sprite(new Texture({ source }));
-  const x = chunk.cx * chunk.size * TILE;
-  const y = chunk.cy * chunk.size * TILE;
-  const width = chunk.size * TILE;
-  const height = chunk.size * TILE;
   sprite.position.set(x, y);
   sprite.width = width;
   sprite.height = height;
 
   return { sprite, x, y, width, height };
-}
-
-/** Builds the tile grid overlay texture. */
-function buildGrid(width: number, height: number): Graphics {
-  const grid = new Graphics();
-  const w = width * TILE;
-  const h = height * TILE;
-
-  for (let x = 0; x <= width; x += 1) {
-    grid.moveTo(x * TILE, 0).lineTo(x * TILE, h);
-  }
-  for (let y = 0; y <= height; y += 1) {
-    grid.moveTo(0, y * TILE).lineTo(w, y * TILE);
-  }
-
-  grid.stroke({ width: 1, color: 0xffffff, alpha: GRID_ALPHA });
-  return grid;
 }
 
 /** Creates the shared robot disc texture. */
@@ -1175,7 +1224,7 @@ function makeCircleTexture(): Texture {
     throw new Error("2d canvas context unavailable");
   }
   context.beginPath();
-  context.arc(16, 16, 12, 0, Math.PI * 2);
+  context.arc(16, 16, 15, 0, Math.PI * 2);
   context.fillStyle = "#ffffff";
   context.fill();
   return canvasTexture(canvas);
@@ -1191,7 +1240,7 @@ function makeRingTexture(): Texture {
     throw new Error("2d canvas context unavailable");
   }
   context.beginPath();
-  context.arc(16, 16, 12, 0, Math.PI * 2);
+  context.arc(16, 16, 15, 0, Math.PI * 2);
   context.strokeStyle = "#ffffff";
   context.lineWidth = 3;
   context.stroke();

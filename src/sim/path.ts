@@ -1,16 +1,5 @@
 import type { Terrain } from "./terrain";
-
-const SQRT2 = Math.sqrt(2);
-const DIRS = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
-] as const;
+import { hexDistance, hexNeighbors } from "./hex";
 
 export interface Path {
   /** Flat x, y tile pairs, excluding the start tile and including the goal. */
@@ -23,9 +12,9 @@ export interface Path {
 }
 
 /**
- * A* over the 8-connected walkable tiles. The heuristic is octile distance. The
- * open list is a binary heap ordered by (f, h, node index), which makes equal
- * paths resolve identically on every run.
+ * A* over the six walkable neighbours of a flat-top hex grid. The heuristic is
+ * hex distance. The open list is a binary heap ordered by (f, h, node index),
+ * which makes equal paths resolve identically on every run.
  */
 export function findPath(
   terrain: Terrain,
@@ -95,19 +84,11 @@ export function findPath(
     const cy = (current - cx) / width;
     const currentG = gScore[current];
 
-    for (let d = 0; d < DIRS.length; d += 1) {
-      const dx = DIRS[d][0];
-      const dy = DIRS[d][1];
-      const nx = cx + dx;
-      const ny = cy + dy;
+    for (const neighbor of hexNeighbors(cx, cy)) {
+      const nx = neighbor.x;
+      const ny = neighbor.y;
       if (blockedAt(nx, ny)) {
         continue;
-      }
-      if (dx !== 0 && dy !== 0) {
-        // No corner cutting: both orthogonal neighbours must be open.
-        if (blockedAt(cx + dx, cy) || blockedAt(cx, cy + dy)) {
-          continue;
-        }
       }
 
       const next = ny * width + nx;
@@ -115,8 +96,7 @@ export function findPath(
         continue;
       }
 
-      const stepCost = dx !== 0 && dy !== 0 ? SQRT2 : 1;
-      const tentative = currentG + stepCost;
+      const tentative = currentG + 1;
       if (tentative >= gScore[next]) {
         continue;
       }
@@ -173,13 +153,9 @@ function reconstruct(
   };
 }
 
-/** Octile distance estimate from one tile to the goal. */
+/** Hex-grid distance estimate from one tile to the goal. */
 function heuristic(ax: number, ay: number, bx: number, by: number): number {
-  const dx = Math.abs(ax - bx);
-  const dy = Math.abs(ay - by);
-  const min = dx < dy ? dx : dy;
-  const max = dx > dy ? dx : dy;
-  return max + (SQRT2 - 1) * min;
+  return hexDistance(ax, ay, bx, by);
 }
 
 interface Scratch {

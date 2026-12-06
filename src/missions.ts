@@ -66,8 +66,8 @@ export const MISSIONS: readonly Mission[] = [
   {
     id: "swarm",
     title: "Grow the swarm",
-    objective: "Build a second robot with the build tool.",
-    hint: "Robots cost 8 iron plate, 4 iron gear, 1 circuit, and 2 copper wire. Select build → robot.",
-    check: (context) => context.entities >= 201,
+    objective: "Build another robot with the build tool.",
+    hint: "You start with three robots. More cost 8 iron plate, 4 iron gear, 1 circuit, and 2 copper wire. Select build → robot.",
+    check: (context) => context.entities >= 4,
   },
 ];

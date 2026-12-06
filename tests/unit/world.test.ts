@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { hashWorld } from "../../src/sim/hash";
 import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
-import { MAP_H, MAP_W, ROCK } from "../../src/sim/terrain";
+import { ROCK } from "../../src/sim/terrain";
+import { hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
 
 function run(seed: number, ticks: number): number {
@@ -66,9 +67,9 @@ describe("world", () => {
     expect(world.time).toBe(50);
   });
 
-  it("spawns the full colony on free tiles", () => {
+  it("spawns the three starting robots on free hexes", () => {
     const world = createWorld(7);
-    expect(world.robots.count).toBe(200);
+    expect(world.robots.count).toBe(3);
     for (let id = 0; id < world.robots.count; id += 1) {
       expect(world.terrain.isBlockedAt(world.robots.x[id], world.robots.y[id])).toBe(
         false
@@ -84,13 +85,14 @@ describe("world", () => {
     for (let id = 0; id < world.robots.count; id += 1) {
       const x = world.robots.x[id];
       const y = world.robots.y[id];
-      expect(x).toBeGreaterThanOrEqual(0);
-      expect(x).toBeLessThan(MAP_W);
-      expect(y).toBeGreaterThanOrEqual(0);
-      expect(y).toBeLessThan(MAP_H);
+      const tile = hexTileAt(x, y);
+      expect(tile.x).toBeGreaterThanOrEqual(0);
+      expect(tile.x).toBeLessThan(128);
+      expect(tile.y).toBeGreaterThanOrEqual(0);
+      expect(tile.y).toBeLessThan(128);
       expect(Number.isFinite(x)).toBe(true);
       expect(Number.isFinite(y)).toBe(true);
-      expect(world.terrain.get(Math.floor(x), Math.floor(y))).not.toBe(ROCK);
+      expect(world.terrain.get(tile.x, tile.y)).not.toBe(ROCK);
     }
   });
 
@@ -119,10 +121,8 @@ describe("world", () => {
     const id = 0;
     const startX = world.robots.x[id];
     const startY = world.robots.y[id];
-    const goal = world.terrain.nearestFree(
-      Math.floor(startX) + 6,
-      Math.floor(startY)
-    );
+    const startTile = hexTileAt(startX, startY);
+    const goal = world.terrain.nearestFree(startTile.x + 6, startTile.y);
 
     queueOrder(world, { kind: "move", ids: [id], x: goal.x, y: goal.y });
     for (let i = 0; i < 160; i += 1) {
@@ -140,7 +140,13 @@ describe("world", () => {
   });
 
   it("runs 200 robots without leaving the deterministic path", () => {
-    const world = createWorld(0x5eed);
+    const world = createWorld(0x5eed, 200);
+    queueOrder(world, {
+      kind: "move",
+      ids: [0, 1, 2, 3, 4, 5],
+      x: 90,
+      y: 90,
+    });
     for (let i = 0; i < 300; i += 1) {
       step(world);
     }

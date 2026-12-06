@@ -4,7 +4,8 @@ import type {
 } from "../sim/protocol";
 import { STATE_MOVING, STATE_WORKING } from "../sim/protocol";
 import { COAL, COPPER, IRON, ROCK } from "../sim/terrain";
-import { TILE, type RobotView, type Viewport } from "./scene";
+import { HEX_ORIGIN_X, HEX_ORIGIN_Y, TILE, type RobotView, type Viewport } from "./scene";
+import { hexTileAt } from "../sim/hex";
 
 const COLORS = {
   grass: [22, 30, 26] as const,
@@ -103,9 +104,10 @@ export class Minimap {
           : robot.state === STATE_MOVING
             ? COLORS.moving
             : COLORS.idle;
+      const tile = hexTileAt(robot.x, robot.y);
       context.fillRect(
-        Math.floor(robot.x) - 1,
-        Math.floor(robot.y) - 1,
+        tile.x - 1,
+        tile.y - 1,
         isSelected ? 3 : 2,
         isSelected ? 3 : 2
       );
@@ -116,13 +118,21 @@ export class Minimap {
       context.fillRect(structure.x - 1, structure.y - 1, 3, 3);
     }
 
+    const viewA = hexTileAt(
+      (viewport.x - HEX_ORIGIN_X) / TILE,
+      (viewport.y - HEX_ORIGIN_Y) / TILE
+    );
+    const viewB = hexTileAt(
+      (viewport.x + viewport.width - HEX_ORIGIN_X) / TILE,
+      (viewport.y + viewport.height - HEX_ORIGIN_Y) / TILE
+    );
     context.strokeStyle = COLORS.view;
     context.lineWidth = 0.75;
     context.strokeRect(
-      viewport.x / TILE,
-      viewport.y / TILE,
-      viewport.width / TILE,
-      viewport.height / TILE
+      viewA.x,
+      viewA.y,
+      viewB.x - viewA.x,
+      viewB.y - viewA.y
     );
   }
 }

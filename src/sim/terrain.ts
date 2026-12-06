@@ -1,9 +1,19 @@
 import { mulberry32 } from "./rng";
 import type { ResourceKind } from "../content";
+import {
+  HEX_HEIGHT,
+  HEX_WIDTH,
+  hexCenter,
+  hexDistance,
+  hexTileAt,
+} from "./hex";
 
 export const MAP_W = 128;
 export const MAP_H = 128;
 export const CHUNK_SIZE = 32;
+/** Simulation-space span of the hex map, including edge padding. */
+export const MAP_SPAN_W = MAP_W * HEX_WIDTH + 2;
+export const MAP_SPAN_H = (MAP_H + 0.5) * HEX_HEIGHT + 2;
 
 export const GRASS = 0;
 export const IRON = 1;
@@ -92,9 +102,10 @@ export class Terrain {
     return this.get(tx, ty) === ROCK;
   }
 
-  /** Reports whether a fractional world position is blocked. */
+  /** Reports whether a fractional world position is inside a blocked hex. */
   isBlockedAt(x: number, y: number): boolean {
-    return this.isBlocked(Math.floor(x), Math.floor(y));
+    const tile = hexTileAt(x, y);
+    return this.isBlocked(tile.x, tile.y);
   }
 
   /** Splits the terrain into chunk buffers for the renderer. */
@@ -107,7 +118,7 @@ export class Terrain {
     }));
   }
 
-  /** Searches outward for the nearest unblocked tile. */
+  /** Searches the hex ring around a tile for the nearest unblocked tile. */
   nearestFree(
     tx: number,
     ty: number,
@@ -121,20 +132,19 @@ export class Terrain {
       return { x: cx, y: cy };
     }
 
-    for (let radius = 1; radius <= maxRadius; radius += 1) {
-      for (let y = cy - radius; y <= cy + radius; y += 1) {
-        for (let x = cx - radius; x <= cx + radius; x += 1) {
-          if (Math.abs(x - cx) !== radius && Math.abs(y - cy) !== radius) {
-            continue;
-          }
-          if (!blockedAt(x, y)) {
-            return { x, y };
-          }
+    const candidates: Array<{ x: number; y: number; distance: number }> = [];
+    for (let y = cy - maxRadius; y <= cy + maxRadius; y += 1) {
+      for (let x = cx - maxRadius; x <= cx + maxRadius; x += 1) {
+        if (blockedAt(x, y)) {
+          continue;
         }
+        candidates.push({ x, y, distance: hexDistance(cx, cy, x, y) });
       }
     }
-
-    return { x: cx, y: cy };
+    candidates.sort(
+      (a, b) => a.distance - b.distance || a.y - b.y || a.x - b.x
+    );
+    return candidates[0] ?? { x: cx, y: cy };
   }
 
   /** Free tile centres around `(tx, ty)`, one robot per tile. */
@@ -156,7 +166,8 @@ export class Terrain {
             continue;
           }
           used.add(key);
-          positions.push({ x: x + 0.5, y: y + 0.5 });
+          const center = hexCenter(x, y);
+          positions.push({ x: center.x, y: center.y });
           if (positions.length === count) {
             return positions;
           }

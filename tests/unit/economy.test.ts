@@ -6,6 +6,7 @@ import {
   type StructureKind,
 } from "../../src/content";
 import { ROCK, type Terrain } from "../../src/sim/terrain";
+import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import {
   applyOrders,
   createWorld,
@@ -26,10 +27,8 @@ function freeTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
       return true;
     }
     for (let id = 0; id < world.robots.count; id += 1) {
-      if (
-        Math.floor(world.robots.x[id]) === x &&
-        Math.floor(world.robots.y[id]) === y
-      ) {
+      const tile = hexTileAt(world.robots.x[id], world.robots.y[id]);
+      if (tile.x === x && tile.y === y) {
         return true;
       }
     }
@@ -212,8 +211,12 @@ describe("economy", () => {
     const world = createWorld(18, 4);
     const free = freeTile(world);
     place(world, "chest", free.x, free.y);
-    world.robots.x[0] = free.x + 1.5;
-    world.robots.y[0] = free.y + 0.5;
+    const neighbor = hexCenter(
+      hexNeighbors(free.x, free.y)[0].x,
+      hexNeighbors(free.x, free.y)[0].y
+    );
+    world.robots.x[0] = neighbor.x;
+    world.robots.y[0] = neighbor.y;
     world.robots.addCargo(0, "coal", 5);
 
     queueOrder(world, { kind: "put", ids: [0], x: free.x, y: free.y });
@@ -230,8 +233,10 @@ describe("economy", () => {
   it("robot build command consumes carried materials", () => {
     const world = createWorld(19, 4);
     const tile = freeTile(world, 64, 64);
-    world.robots.x[0] = tile.x + 2.5;
-    world.robots.y[0] = tile.y + 0.5;
+    const neighbor = hexNeighbors(tile.x, tile.y)[0];
+    const center = hexCenter(neighbor.x, neighbor.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
     world.robots.addCargo(0, "iron_plate", 4);
 
     queueOrder(world, {

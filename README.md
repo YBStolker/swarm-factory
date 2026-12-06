@@ -6,9 +6,9 @@ placing belts. Browser only, no backend.
 The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
-**Status: v1.0 — shipped.** The worker owns a fixed-step world with a finite
-iron/copper/coal map, 200 robots, player inventory, structures, ground stacks,
-fuel, crafting, and executor actions. A sandboxed TypeScript subset interpreter
+**Status: v1.0 - shipped.** The worker owns a fixed-step world with a finite
+flat-top hex map, 3 starting robots (hundreds supported), player inventory,
+structures, ground stacks, fuel, crafting, and executor actions. A sandboxed TypeScript subset interpreter
 runs one module per robot: helpers, closures, arrays, module state, seeded
 randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
@@ -48,10 +48,10 @@ port; install the browser matrix once with `npx playwright install`.
 | Left click | Select a robot or a world object; click empty ground to clear |
 | Shift + left click | Add or remove one robot |
 | Left drag | Box select |
-| Right drag | Pan the camera |
-| Right click | Move selected robots to that tile |
+| Middle drag | Pan the camera |
+| Right click | Move selected robots to that hex |
 | Wheel | Zoom |
-| Build buttons | Choose a structure; left click places, right click cancels |
+| Build buttons | Choose a structure or robot; left click places, right click cancels |
 | `R` | Rotate the placement ghost |
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
@@ -215,18 +215,20 @@ lang worker
 - **Fixed timestep.** Every tick is 50 ms and identical. Speed multiplies how
   many ticks run, never the tick size, so 1× and 4× reach the same state at the
   same tick.
-- **Chunked terrain.** The map is 16 chunks of 32×32 tiles. Blocking is a tile
-  lookup; the renderer culls chunks outside the viewport.
+- **Chunked terrain.** The map is 16 chunks of 32×32 flat-top hexes. Blocking is
+  a hex lookup; the renderer culls chunks outside the viewport and draws each
+  chunk as a pre-rendered half-resolution hex texture.
 - **Columnar robots.** Positions, states, goals, paths, cargo, and action fields
-  live in parallel typed arrays. Snapshots are a packed `Float32Array`; the
+  live in parallel typed arrays. Robot sprites match the 0.3-tile collision
+  radius. Snapshots are a packed `Float32Array`; the
   world-state message carries the smaller economy payload.
 - **Spatial hash.** Rebuilt from a tick-start snapshot, so separation is
   order-independent. Neighbours are visited by `(distance, id)`.
-- **A* + cache.** Eight-connected with no corner cutting, octile heuristic and
-  `(f, h, node)` tie-breaking. Structures feed a blocking predicate and a path
-  cache version. Eight searches run per tick. Movement ignores the waypoint
+- **Hex A* + cache.** Six-connected flat-top hexes with hex-distance heuristic
+  and `(f, h, node)` tie-breaking. Structures feed a blocking predicate and a
+  path cache version. Eight searches run per tick. Movement ignores the waypoint
   chain whenever the final goal is in a clear straight line: robots steer
-  directly at the target and only follow grid waypoints to get around an
+  directly at the target and only follow hex waypoints to get around an
   obstacle.
 - **Interpolation.** The renderer blends the previous and newest snapshot, which
   lags one tick but never stutters.

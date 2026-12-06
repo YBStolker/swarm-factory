@@ -221,7 +221,7 @@
  *
  * Both are circles, measured from the robot's centre to the other object's
  * centre, in tiles. Not tile counts, and not squares. A robot standing in the
- * middle of a tile therefore reaches the eight tiles around it, and a
+ * middle of a hex therefore reaches the six adjacent hexes, and a
  * multi-tile resource is measured to its nearest remaining tile.
  *
  * mine() refuses to act on a target outside interactRadius and fails with
@@ -307,7 +307,7 @@
  * ===========================================================================
  */
 
-/** A tile coordinate on the world grid. Tiles are 32 px. */
+/** A tile coordinate on the flat-top hex grid. Hexes have a 32 px radius. */
 interface Tile {
   readonly x: number;
   readonly y: number;
@@ -490,8 +490,8 @@ interface RobotContext {
 
   /**
    * How far this robot can act from, in tiles, centre to centre. The starting
-   * chassis is 1.5 — a little more than the diagonal of a tile — so the tile it
-   * stands on plus the eight around it are all reachable.
+   * chassis is 1.8 - enough to reach the six adjacent hex centres at sqrt(3)
+   * tiles - so the hex it stands on and every neighbour are reachable.
    */
   readonly interactRadius: number;
 

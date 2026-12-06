@@ -70,7 +70,7 @@ export function SettingsPanel({
           <dd>cancel build or tool</dd>
           <dt>Shift + click</dt>
           <dd>add or remove one robot</dd>
-          <dt>Right drag / right click</dt>
+          <dt>Middle drag / right click</dt>
           <dd>pan / move selection</dd>
           <dt>Mod + Enter</dt>
           <dd>deploy script</dd>
