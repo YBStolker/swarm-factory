@@ -56,10 +56,16 @@ port; install the browser matrix once with `npx playwright install`.
 | `R` | Rotate the placement ghost |
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
-| `program` | Open the script editor; `Mod-Enter` deploys the buffer |
+| `Mod-Enter` | Deploy the editor buffer to the selected robots |
+| horizontal / vertical | Switch the map/editor split; drag the bar to resize |
 | save / load | Write or restore the local autosave slot |
 | export / import | Download or load a JSON save file |
 | settings | Colorblind palette, UI scale, autosave, keybind reference |
+
+The map and script editor share one workspace: the editor is always docked,
+a single draggable bar sets the split, and the editor header switches between a
+horizontal (stacked) and vertical (side-by-side) orientation. The chosen layout
+is remembered in localStorage.
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It also shows cargo and the current executor action.

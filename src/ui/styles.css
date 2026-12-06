@@ -23,6 +23,105 @@ body {
 .app {
   position: relative;
   height: 100%;
+  overflow: hidden;
+}
+
+.workspace {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace.vertical {
+  flex-direction: row;
+}
+
+.workspace.horizontal {
+  flex-direction: column;
+}
+
+.map-pane {
+  position: relative;
+  flex-grow: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #0b0e13;
+}
+
+.editor-pane {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  background: #090c11;
+  container-type: inline-size;
+}
+
+.split-bar {
+  position: relative;
+  z-index: 25;
+  display: flex;
+  flex: 0 0 8px;
+  align-items: center;
+  justify-content: center;
+  background: #090c11;
+  touch-action: none;
+  user-select: none;
+}
+
+.split-bar.vertical {
+  border-right: 1px solid #1e2630;
+  border-left: 1px solid #1e2630;
+  cursor: col-resize;
+}
+
+.split-bar.horizontal {
+  border-top: 1px solid #1e2630;
+  border-bottom: 1px solid #1e2630;
+  cursor: row-resize;
+}
+
+.split-grip {
+  display: block;
+  border-radius: 2px;
+  background: #2b3644;
+}
+
+.split-bar.vertical .split-grip {
+  width: 2px;
+  height: 38px;
+}
+
+.split-bar.horizontal .split-grip {
+  width: 38px;
+  height: 2px;
+}
+
+.split-bar:hover .split-grip,
+.split-bar:focus-visible .split-grip {
+  background: #2f6ea8;
+}
+
+.split-bar:focus-visible {
+  outline: 2px solid #2f6ea8;
+  outline-offset: -2px;
+}
+
+.workspace.resizing.vertical,
+.workspace.resizing.vertical * {
+  cursor: col-resize !important;
+}
+
+.workspace.resizing.horizontal,
+.workspace.resizing.horizontal * {
+  cursor: row-resize !important;
+  user-select: none;
 }
 
 .stage {

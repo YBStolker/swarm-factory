@@ -260,6 +260,10 @@ export async function createScene(
     resolution: Math.min(window.devicePixelRatio || 1, 2),
     autoDensity: true,
   });
+  // Pixi's resize plugin follows window resizes; the map pane also changes
+  // size when the player drags the map/editor split.
+  const paneResize = new ResizeObserver(() => app.resize());
+  paneResize.observe(host);
 
   const worldLayer = new Container();
   const terrainLayer = new Container();
@@ -799,6 +803,16 @@ export async function createScene(
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT")
+    ) {
+      return;
+    }
     if (event.key === "r" || event.key === "R") {
       if (tool === "build") {
         rotateBuild();
@@ -1107,6 +1121,7 @@ export async function createScene(
     canvas.removeEventListener("wheel", onWheel);
     canvas.removeEventListener("contextmenu", onContextMenu);
     window.removeEventListener("keydown", onKeyDown);
+    paneResize.disconnect();
     app.destroy(true, { children: true });
   }
 

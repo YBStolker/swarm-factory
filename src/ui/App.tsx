@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createClient, type Client, type Stats } from "../client";
 import { createLangClient, type LangClient } from "../lang/client";
 import { parseSave, stringifySave } from "../save/schema";
 import { readAutosave, writeAutosave } from "../save/storage";
 import { MissionPanel } from "./MissionPanel";
-import { ScriptPanel } from "./ScriptPanel";
+import { ScriptPanel, type SplitOrientation } from "./ScriptPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import {
   BUILD_KINDS,
@@ -35,9 +41,20 @@ import {
 import type { RobotView, SceneTool } from "../render/scene";
 
 const SPEEDS: readonly Speed[] = [0, 1, 2, 4];
+const SPLIT_KEY = "swarm-factory-split";
+const SPLIT_MIN = 28;
+const SPLIT_MAX = 72;
 const ASSEMBLER_RECIPES = RECIPES.filter(
   (recipe) => recipe.station === "assembler"
 );
+
+interface SplitLayout {
+  orientation: SplitOrientation;
+  /** Map height percentage when the panes are stacked. */
+  horizontal: number;
+  /** Map width percentage when the panes sit side by side. */
+  vertical: number;
+}
 const EMPTY_STATS: Stats = {
   tick: 0,
   time: 0,
@@ -58,12 +75,15 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const clientRef = useRef<Client | null>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const draggingSplit = useRef(false);
 
   const [speed, setSpeed] = useState<Speed>(1);
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
   const [client, setClient] = useState<Client | null>(null);
   const [lang, setLang] = useState<LangClient | null>(null);
-  const [programOpen, setProgramOpen] = useState(false);
+  const [split, setSplit] = useState<SplitLayout>(readSplitLayout);
+  const [resizing, setResizing] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState(readSettings);
@@ -146,6 +166,89 @@ export function App() {
     document.body.style.zoom = String(settings.scale);
     localStorage.setItem("swarm-factory-settings", JSON.stringify(settings));
   }, [client, settings]);
+
+  useEffect(() => {
+    localStorage.setItem(SPLIT_KEY, JSON.stringify(split));
+  }, [split]);
+
+  /** Resizes the map/editor split from a pointer position. */
+  const resizeSplit = (clientX: number, clientY: number): void => {
+    const rect = workspaceRef.current?.getBoundingClientRect();
+    if (rect === undefined || rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    const raw =
+      split.orientation === "vertical"
+        ? ((clientX - rect.left) / rect.width) * 100
+        : ((clientY - rect.top) / rect.height) * 100;
+    const ratio = clampSplitRatio(raw);
+    setSplit((current) =>
+      current.orientation === "vertical"
+        ? { ...current, vertical: ratio }
+        : { ...current, horizontal: ratio }
+    );
+  };
+
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    draggingSplit.current = true;
+    setResizing(true);
+  };
+
+  const moveResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (draggingSplit.current) {
+      resizeSplit(event.clientX, event.clientY);
+    }
+  };
+
+  const endResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!draggingSplit.current) {
+      return;
+    }
+    draggingSplit.current = false;
+    setResizing(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const nudgeSplit = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const step = event.shiftKey ? 5 : 1;
+    let delta = 0;
+    if (split.orientation === "vertical") {
+      if (event.key === "ArrowLeft") {
+        delta = -step;
+      } else if (event.key === "ArrowRight") {
+        delta = step;
+      }
+    } else if (event.key === "ArrowUp") {
+      delta = -step;
+    } else if (event.key === "ArrowDown") {
+      delta = step;
+    }
+    if (delta === 0) {
+      return;
+    }
+    event.preventDefault();
+    setSplit((current) => {
+      const ratio = clampSplitRatio(
+        (current.orientation === "vertical"
+          ? current.vertical
+          : current.horizontal) + delta
+      );
+      return current.orientation === "vertical"
+        ? { ...current, vertical: ratio }
+        : { ...current, horizontal: ratio };
+    });
+  };
+
+  const setSplitOrientation = (orientation: SplitOrientation): void => {
+    setSplit((current) => ({ ...current, orientation }));
+  };
 
   /** Captures the world, writes the autosave slot, and reports the outcome. */
   const saveNow = async (): Promise<void> => {
@@ -270,302 +373,346 @@ export function App() {
     stats.tick - world.noticeTick < 80
       ? world.notice
       : null;
+  const mapRatio =
+    split.orientation === "vertical" ? split.vertical : split.horizontal;
 
   return (
     <div className="app">
-      <div className="stage" ref={hostRef}>
-        <canvas ref={canvasRef} />
-      </div>
-
-      <div className="left-stack">
-        <header className="hud">
-          <h1>
-            swarm factory <span>v1.0 hex colony</span>
-          </h1>
-
-          <div className="speeds" role="group" aria-label="simulation speed">
-            {SPEEDS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={value === speed ? "on" : ""}
-                onClick={() => changeSpeed(value)}
-              >
-                {value === 0 ? "pause" : `${value}×`}
-              </button>
-            ))}
+      <div
+        className={`workspace ${split.orientation}${resizing ? " resizing" : ""}`}
+        data-testid="workspace"
+        ref={workspaceRef}
+      >
+        <section
+          className="map-pane"
+          style={{ flexBasis: `${mapRatio}%` }}
+        >
+          <div className="stage" ref={hostRef}>
+            <canvas ref={canvasRef} />
           </div>
 
-          <div className="file-actions" role="group" aria-label="save game">
-            <button type="button" data-testid="save-game" onClick={() => void saveNow()}>
-              save
-            </button>
-            <button type="button" data-testid="load-game" onClick={() => void loadNow()}>
-              load
-            </button>
-            <button type="button" onClick={() => void exportNow()}>
-              export
-            </button>
-            <button type="button" onClick={() => fileInputRef.current?.click()}>
-              import
-            </button>
-            <button type="button" onClick={() => setSettingsOpen(true)}>
-              settings
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file !== undefined) {
-                  void importFile(file);
-                }
-                event.target.value = "";
-              }}
-            />
-          </div>
-          {saveStatus !== "" && (
-            <p className="save-status" data-testid="save-status">
-              {saveStatus}
-            </p>
-          )}
+          <div className="left-stack">
+            <header className="hud">
+              <h1>
+                swarm factory <span>v1.0 hex colony</span>
+              </h1>
 
-          <dl>
-            <dt>tick</dt>
-            <dd data-testid="tick">{stats.tick}</dd>
-            <dt>time</dt>
-            <dd data-testid="time">{(stats.time / 1000).toFixed(1)}s</dd>
-            <dt>fps</dt>
-            <dd data-testid="fps">{stats.fps}</dd>
-            <dt>robots</dt>
-            <dd data-testid="entities">{stats.entities}</dd>
-            <dt>selected</dt>
-            <dd data-testid="selection-count">{selection.length}</dd>
-            <dt>hash</dt>
-            <dd data-testid="hash">
-              {stats.hash.toString(16).padStart(8, "0")}
-            </dd>
-          </dl>
-
-          <div className="tools" role="group" aria-label="tools">
-            <button
-              type="button"
-              className={tool === "select" ? "on" : ""}
-              onClick={() => chooseTool("select")}
-            >
-              select
-            </button>
-            <button
-              type="button"
-              className={tool === "mine" ? "on" : ""}
-              onClick={() => chooseTool("mine")}
-            >
-              mine
-            </button>
-            <button
-              type="button"
-              className={tool === "take" ? "on" : ""}
-              onClick={() => chooseTool("take")}
-            >
-              take
-            </button>
-            <button
-              type="button"
-              className={tool === "put" ? "on" : ""}
-              onClick={() => chooseTool("put")}
-            >
-              put
-            </button>
-            <button
-              type="button"
-              className={tool === "deconstruct" ? "on" : ""}
-              onClick={() => chooseTool("deconstruct")}
-            >
-              deconstruct
-            </button>
-            <button
-              type="button"
-              data-testid="script-open"
-              className={programOpen ? "on" : ""}
-              onClick={() => setProgramOpen(true)}
-            >
-              program
-            </button>
-          </div>
-
-          <div className="builds" role="group" aria-label="build">
-            {BUILD_KINDS.map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                data-testid={`build-${kind}`}
-                className={tool === "build" && buildKind === kind ? "on" : ""}
-                onClick={() => chooseBuild(kind)}
-              >
-                {kind} <small>{formatCost(buildCost(kind))}</small>
-              </button>
-            ))}
-          </div>
-
-          {tool === "build" && (
-            <div className="build-options">
-              {buildKind === "assembler" && (
-                <label>
-                  recipe{" "}
-                  <select
-                    value={buildRecipe}
-                    onChange={(event) =>
-                      changeBuildRecipe(event.target.value as RecipeId)
-                    }
-                  >
-                    {ASSEMBLER_RECIPES.map((recipe) => (
-                      <option key={recipe.id} value={recipe.id}>
-                        {recipe.id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <button type="button" onClick={rotateBuild}>
-                rotate ({rotation})
-              </button>
-              <button type="button" onClick={() => chooseTool("select")}>
-                cancel
-              </button>
-            </div>
-          )}
-
-          <p className="hint">
-            select with left click · middle-drag pan · right-click move · select
-            robots to fund building and crafting · R rotate ghost
-          </p>
-        </header>
-
-        <MissionPanel
-          client={client}
-          world={world}
-          entities={stats.entities}
-          scripted={world?.scripted ?? 0}
-        />
-
-        <details className="panel recipes" open>
-          <summary>recipes</summary>
-          <div className="recipe-list">
-            {RECIPES.map((recipe) => {
-              const affordable = canAfford(selectedInventory, recipe.inputs);
-              return (
-                <div key={recipe.id} className="recipe-row">
-                  <div>
-                    <b>
-                      {recipe.output} ×{recipe.outputCount}
-                    </b>
-                    <small>
-                      {formatCost(recipe.inputs)} · {recipe.station}
-                    </small>
-                  </div>
+              <div className="speeds" role="group" aria-label="simulation speed">
+                {SPEEDS.map((value) => (
                   <button
+                    key={value}
                     type="button"
-                    data-testid={`craft-${recipe.id}`}
-                    disabled={!affordable || selection.length === 0}
-                    onClick={() => clientRef.current?.craft(recipe.id)}
+                    className={value === speed ? "on" : ""}
+                    onClick={() => changeSpeed(value)}
                   >
-                    craft
+                    {value === 0 ? "pause" : `${value}×`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="file-actions" role="group" aria-label="save game">
+                <button type="button" data-testid="save-game" onClick={() => void saveNow()}>
+                  save
+                </button>
+                <button type="button" data-testid="load-game" onClick={() => void loadNow()}>
+                  load
+                </button>
+                <button type="button" onClick={() => void exportNow()}>
+                  export
+                </button>
+                <button type="button" onClick={() => fileInputRef.current?.click()}>
+                  import
+                </button>
+                <button type="button" onClick={() => setSettingsOpen(true)}>
+                  settings
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file !== undefined) {
+                      void importFile(file);
+                    }
+                    event.target.value = "";
+                  }}
+                />
+              </div>
+              {saveStatus !== "" && (
+                <p className="save-status" data-testid="save-status">
+                  {saveStatus}
+                </p>
+              )}
+
+              <dl>
+                <dt>tick</dt>
+                <dd data-testid="tick">{stats.tick}</dd>
+                <dt>time</dt>
+                <dd data-testid="time">{(stats.time / 1000).toFixed(1)}s</dd>
+                <dt>fps</dt>
+                <dd data-testid="fps">{stats.fps}</dd>
+                <dt>robots</dt>
+                <dd data-testid="entities">{stats.entities}</dd>
+                <dt>selected</dt>
+                <dd data-testid="selection-count">{selection.length}</dd>
+                <dt>hash</dt>
+                <dd data-testid="hash">
+                  {stats.hash.toString(16).padStart(8, "0")}
+                </dd>
+              </dl>
+
+              <div className="tools" role="group" aria-label="tools">
+                <button
+                  type="button"
+                  className={tool === "select" ? "on" : ""}
+                  onClick={() => chooseTool("select")}
+                >
+                  select
+                </button>
+                <button
+                  type="button"
+                  className={tool === "mine" ? "on" : ""}
+                  onClick={() => chooseTool("mine")}
+                >
+                  mine
+                </button>
+                <button
+                  type="button"
+                  className={tool === "take" ? "on" : ""}
+                  onClick={() => chooseTool("take")}
+                >
+                  take
+                </button>
+                <button
+                  type="button"
+                  className={tool === "put" ? "on" : ""}
+                  onClick={() => chooseTool("put")}
+                >
+                  put
+                </button>
+                <button
+                  type="button"
+                  className={tool === "deconstruct" ? "on" : ""}
+                  onClick={() => chooseTool("deconstruct")}
+                >
+                  deconstruct
+                </button>
+              </div>
+
+              <div className="builds" role="group" aria-label="build">
+                {BUILD_KINDS.map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    data-testid={`build-${kind}`}
+                    className={tool === "build" && buildKind === kind ? "on" : ""}
+                    onClick={() => chooseBuild(kind)}
+                  >
+                    {kind} <small>{formatCost(buildCost(kind))}</small>
+                  </button>
+                ))}
+              </div>
+
+              {tool === "build" && (
+                <div className="build-options">
+                  {buildKind === "assembler" && (
+                    <label>
+                      recipe{" "}
+                      <select
+                        value={buildRecipe}
+                        onChange={(event) =>
+                          changeBuildRecipe(event.target.value as RecipeId)
+                        }
+                      >
+                        {ASSEMBLER_RECIPES.map((recipe) => (
+                          <option key={recipe.id} value={recipe.id}>
+                            {recipe.id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <button type="button" onClick={rotateBuild}>
+                    rotate ({rotation})
+                  </button>
+                  <button type="button" onClick={() => chooseTool("select")}>
+                    cancel
                   </button>
                 </div>
-              );
-            })}
+              )}
+
+              <p className="hint">
+                select with left click · middle-drag pan · right-click move · select
+                robots to fund building and crafting · R rotate ghost
+              </p>
+            </header>
+
+            <MissionPanel
+              client={client}
+              world={world}
+              entities={stats.entities}
+              scripted={world?.scripted ?? 0}
+            />
+
+            <details className="panel recipes" open>
+              <summary>recipes</summary>
+              <div className="recipe-list">
+                {RECIPES.map((recipe) => {
+                  const affordable = canAfford(selectedInventory, recipe.inputs);
+                  return (
+                    <div key={recipe.id} className="recipe-row">
+                      <div>
+                        <b>
+                          {recipe.output} ×{recipe.outputCount}
+                        </b>
+                        <small>
+                          {formatCost(recipe.inputs)} · {recipe.station}
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`craft-${recipe.id}`}
+                        disabled={!affordable || selection.length === 0}
+                        onClick={() => clientRef.current?.craft(recipe.id)}
+                      >
+                        craft
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
           </div>
-        </details>
-      </div>
 
-      <aside className="inspector" data-testid="inspector">
-        <h2>inspector</h2>
-        {selection.length === 0 ? (
-          <p className="muted">Nothing selected.</p>
-        ) : selection.length === 1 ? (
-          <RobotDetails
-            robot={selection[0]}
-            script={stats.scripts[selection[0].id]}
-            onRename={(name) => clientRef.current?.rename(selection[0].id, name)}
-          />
-        ) : (
-          <MultiSelection selection={selection} />
-        )}
+          <aside className="inspector" data-testid="inspector">
+            <h2>inspector</h2>
+            {selection.length === 0 ? (
+              <p className="muted">Nothing selected.</p>
+            ) : selection.length === 1 ? (
+              <RobotDetails
+                robot={selection[0]}
+                script={stats.scripts[selection[0].id]}
+                onRename={(name) => clientRef.current?.rename(selection[0].id, name)}
+              />
+            ) : (
+              <MultiSelection selection={selection} />
+            )}
 
-        {selection.length === 1 && (
-          <Diagnostics
-            robot={selection[0]}
-            script={stats.scripts[selection[0].id]}
-          />
-        )}
+            {selection.length === 1 && (
+              <Diagnostics
+                robot={selection[0]}
+                script={stats.scripts[selection[0].id]}
+              />
+            )}
 
-        {selection.length > 0 && (
-          <div className="actions">
-            <button
-              type="button"
-              onClick={() =>
-                clientRef.current?.setWork(selectedIds, !allWorking)
-              }
-            >
-              {allWorking ? "Resume work" : "Pin as working"}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                clientRef.current?.setWander(selectedIds, !allWandering)
-              }
-            >
-              {allWandering ? "Stop wandering" : "Resume wandering"}
-            </button>
-            <button
-              type="button"
-              onClick={() => clientRef.current?.cancelOrders(selectedIds)}
-            >
-              Cancel order
-            </button>
+            {selection.length > 0 && (
+              <div className="actions">
+                <button
+                  type="button"
+                  onClick={() =>
+                    clientRef.current?.setWork(selectedIds, !allWorking)
+                  }
+                >
+                  {allWorking ? "Resume work" : "Pin as working"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    clientRef.current?.setWander(selectedIds, !allWandering)
+                  }
+                >
+                  {allWandering ? "Stop wandering" : "Resume wandering"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clientRef.current?.cancelOrders(selectedIds)}
+                >
+                  Cancel order
+                </button>
+              </div>
+            )}
+
+            {stats.target !== null && (
+              <TargetDetails
+                target={stats.target}
+                inventory={selectedInventory}
+                hasSelection={selection.length > 0}
+                onCollect={() =>
+                  clientRef.current?.collect(
+                    stats.target?.x ?? 0,
+                    stats.target?.y ?? 0
+                  )
+                }
+                onDeconstruct={() =>
+                  clientRef.current?.deconstruct(
+                    stats.target?.x ?? 0,
+                    stats.target?.y ?? 0
+                  )
+                }
+                onOrder={(order) =>
+                  clientRef.current?.order(
+                    order,
+                    stats.target?.x ?? 0,
+                    stats.target?.y ?? 0
+                  )
+                }
+                onDeposit={(item) =>
+                  clientRef.current?.deposit(
+                    stats.target?.x ?? 0,
+                    stats.target?.y ?? 0,
+                    item,
+                    10
+                  )
+                }
+              />
+            )}
+          </aside>
+
+          <div className="minimap">
+            <canvas ref={minimapRef} aria-label="minimap" />
           </div>
-        )}
 
-        {stats.target !== null && (
-          <TargetDetails
-            target={stats.target}
-            inventory={selectedInventory}
-            hasSelection={selection.length > 0}
-            onCollect={() =>
-              clientRef.current?.collect(
-                stats.target?.x ?? 0,
-                stats.target?.y ?? 0
-              )
-            }
-            onDeconstruct={() =>
-              clientRef.current?.deconstruct(
-                stats.target?.x ?? 0,
-                stats.target?.y ?? 0
-              )
-            }
-            onOrder={(order) =>
-              clientRef.current?.order(
-                order,
-                stats.target?.x ?? 0,
-                stats.target?.y ?? 0
-              )
-            }
-            onDeposit={(item) =>
-              clientRef.current?.deposit(
-                stats.target?.x ?? 0,
-                stats.target?.y ?? 0,
-                item,
-                10
-              )
-            }
+          {notice !== null && (
+            <div className="notice" data-testid="notice">
+              {notice}
+            </div>
+          )}
+        </section>
+
+        <div
+          className={`split-bar ${split.orientation}`}
+          data-testid="split-bar"
+          role="separator"
+          aria-label="resize editor"
+          aria-orientation={
+            split.orientation === "vertical" ? "vertical" : "horizontal"
+          }
+          aria-valuemin={SPLIT_MIN}
+          aria-valuemax={SPLIT_MAX}
+          aria-valuenow={Math.round(mapRatio)}
+          tabIndex={0}
+          onPointerDown={startResize}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+          onKeyDown={nudgeSplit}
+        >
+          <span className="split-grip" aria-hidden="true" />
+        </div>
+
+        <section className="editor-pane">
+          <ScriptPanel
+            client={client}
+            lang={lang}
+            selectedIds={selectedIds}
+            scripts={stats.scripts}
+            deploy={stats.deploy}
+            orientation={split.orientation}
+            onOrientationChange={setSplitOrientation}
           />
-        )}
-      </aside>
-
-      <div className="minimap">
-        <canvas ref={minimapRef} aria-label="minimap" />
+        </section>
       </div>
 
       <SettingsPanel
@@ -578,22 +725,6 @@ export function App() {
         onAutosave={(autosave) => setSettings((value) => ({ ...value, autosave }))}
         onClose={() => setSettingsOpen(false)}
       />
-
-      <ScriptPanel
-        open={programOpen}
-        client={client}
-        lang={lang}
-        selectedIds={selectedIds}
-        scripts={stats.scripts}
-        deploy={stats.deploy}
-        onClose={() => setProgramOpen(false)}
-      />
-
-      {notice !== null && (
-        <div className="notice" data-testid="notice">
-          {notice}
-        </div>
-      )}
     </div>
   );
 }
@@ -1029,6 +1160,35 @@ function actionName(robot: RobotView): string {
     return "approaching";
   }
   return actionLabel(robot.action);
+}
+
+/** Keeps the map from collapsing or hiding the editor. */
+function clampSplitRatio(ratio: number): number {
+  return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Math.round(ratio * 10) / 10));
+}
+
+/** Reads the persisted split orientation and per-orientation ratios. */
+function readSplitLayout(): SplitLayout {
+  try {
+    const raw = localStorage.getItem(SPLIT_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw) as Partial<SplitLayout>;
+      return {
+        orientation: parsed.orientation === "vertical" ? "vertical" : "horizontal",
+        horizontal:
+          typeof parsed.horizontal === "number"
+            ? clampSplitRatio(parsed.horizontal)
+            : 55,
+        vertical:
+          typeof parsed.vertical === "number"
+            ? clampSplitRatio(parsed.vertical)
+            : 65,
+      };
+    }
+  } catch {
+    // Fall through to the default when storage is blocked or malformed.
+  }
+  return { orientation: "horizontal", horizontal: 55, vertical: 65 };
 }
 
 interface AppSettings {

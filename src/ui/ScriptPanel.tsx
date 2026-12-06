@@ -15,34 +15,37 @@ import "./script-panel.css";
 
 const LIBRARY_KEY = "swarm-factory-programs";
 
+/** Which way the map and editor panes are arranged. */
+export type SplitOrientation = "horizontal" | "vertical";
+
 interface SavedProgram {
   name: string;
   source: string;
 }
 
 interface ScriptPanelProps {
-  open: boolean;
   client: Client | null;
   lang: LangClient | null;
   selectedIds: readonly number[];
   scripts: Readonly<Record<number, ScriptRobotState>>;
   deploy: DeployMessage | null;
-  onClose(): void;
+  orientation: SplitOrientation;
+  onOrientationChange(orientation: SplitOrientation): void;
 }
 
 /**
- * Modal script editor. CodeMirror owns the text buffer, the language worker
+ * Docked script editor. CodeMirror owns the text buffer, the language worker
  * supplies diagnostics/completions, and Deploy sends the source to selected
  * robots through the simulation worker.
  */
 export function ScriptPanel({
-  open,
   client,
   lang,
   selectedIds,
   scripts,
   deploy,
-  onClose,
+  orientation,
+  onOrientationChange,
 }: ScriptPanelProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -115,9 +118,6 @@ export function ScriptPanel({
   };
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
     const host = hostRef.current;
     if (host === null) {
       return;
@@ -215,16 +215,16 @@ export function ScriptPanel({
       view.destroy();
       viewRef.current = null;
     };
-    // The editor is created once per open; source changes flow through CodeMirror.
+    // The editor is created once; source changes flow through CodeMirror.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  if (!open) {
-    return null;
-  }
+  }, []);
 
   return (
-    <div className="script-modal" role="dialog" aria-label="robot program">
+    <section
+      className="script-panel"
+      aria-label="robot program"
+      data-testid="script-panel"
+    >
       <header className="script-head">
         <h2>robot program</h2>
         <label>
@@ -246,9 +246,26 @@ export function ScriptPanel({
         <button type="button" onClick={saveProgram}>
           save
         </button>
-        <button type="button" onClick={onClose}>
-          close
-        </button>
+        <div className="script-split" role="group" aria-label="editor split">
+          <button
+            type="button"
+            data-testid="split-horizontal"
+            aria-pressed={orientation === "horizontal"}
+            title="Horizontal split: editor below the map"
+            onClick={() => onOrientationChange("horizontal")}
+          >
+            horizontal
+          </button>
+          <button
+            type="button"
+            data-testid="split-vertical"
+            aria-pressed={orientation === "vertical"}
+            title="Vertical split: editor beside the map"
+            onClick={() => onOrientationChange("vertical")}
+          >
+            vertical
+          </button>
+        </div>
       </header>
 
       <div className="script-body">
@@ -372,7 +389,7 @@ export function ScriptPanel({
           ))
         )}
       </section>
-    </div>
+    </section>
   );
 }
 

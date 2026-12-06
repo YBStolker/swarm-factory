@@ -19,7 +19,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 ## M7 definition of done (met except trailer)
 
 - 512 scripted robots run for 120 ticks in ~2–3 s (~18–24 ms/tick).
-- Chromium, Firefox, and WebKit all pass the ten-test Playwright suite.
+- Chromium, Firefox, and WebKit all pass the eleven-test Playwright suite.
 - The production build injects a CSP with no `unsafe-eval`; Pixi uses its CSP
   polyfill. `npm run check:dist` verifies no dynamic-execution tokens in
   first-party chunks, a present CSP, and relative asset paths.
@@ -113,6 +113,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — The script editor is now a permanently docked pane beside the
+  map instead of a modal. One draggable separator resizes the two panes, and the
+  editor header has buttons for a horizontal (stacked) or vertical
+  (side-by-side) split. The split orientation and ratio persist in
+  localStorage. The scene observes its host so Pixi resizes while the separator
+  is dragged.
 - 2026-12-06 — New games start with a fixed seven-hex hub at the map centre.
   The hub is built from the centre hex plus its six neighbours, stores 600 items
   (three chests), holds the starting kit, and cannot be built or deconstructed.

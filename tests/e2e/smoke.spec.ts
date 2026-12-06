@@ -25,6 +25,20 @@ function cargoCount(text: string, item: string): number {
   return match === null ? 0 : Number(match[1]);
 }
 
+/** Middle-drags the map sideways from a point clear of the HUD and inspector. */
+async function panMap(page: Page, distance = 300): Promise<void> {
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  const y = box.y + box.height / 2;
+  const startX = box.x + box.width * 0.75;
+  await page.mouse.move(startX, y);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(startX - distance, y, { steps: 10 });
+  await page.mouse.up({ button: "middle" });
+}
+
 /** Selects the starting robots and collects the hub's starting kit. */
 async function claimStartingKit(page: Page): Promise<void> {
   await selectStartingRobots(page);
@@ -100,42 +114,75 @@ test("hand-crafts from selected robot cargo", async ({ page }) => {
     .toBe(before + 1);
 });
 
-test("opens the editor, type-checks, and deploys a program", async ({ page }) => {
+test("keeps the editor docked, type-checks, and deploys a program", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
 
-  await page.getByTestId("script-open").click();
-  const dialog = page.getByRole("dialog", { name: "robot program" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("outline")).toBeVisible();
-  await expect(dialog.getByText("clean")).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "close" }).click();
+  const panel = page.getByTestId("script-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText("outline")).toBeVisible();
+  await expect(panel.getByText("clean")).toBeVisible({ timeout: 15_000 });
 
-  const canvas = page.locator("canvas").first();
-  const box = await canvas.boundingBox();
-  if (box === null) {
-    throw new Error("canvas has no bounding box");
-  }
-  await page.getByRole("button", { name: "pause" }).click();
-  // Stay right of the fixed-width HUD and left of the inspector.
-  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.22);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.78, {
-    steps: 8,
-  });
-  await page.mouse.up();
-  await expect
-    .poll(async () => Number(await page.getByTestId("selection-count").textContent()))
-    .toBeGreaterThan(0);
-
-  await page.getByTestId("script-open").click();
+  await selectStartingRobots(page);
   await page.getByTestId("script-deploy").click();
   await expect(page.getByTestId("deploy-result")).toContainText(
     /deployed miner to \d+ robot/
   );
   await expect(page.getByTestId("script-status")).toContainText("miner");
   await expect(page.getByTestId("script-status")).toContainText("running");
+});
+
+test("switches the split orientation and resizes the editor", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+
+  const workspace = page.getByTestId("workspace");
+  const panel = page.getByTestId("script-panel");
+  const bar = page.getByTestId("split-bar");
+  await expect(panel).toBeVisible();
+  await expect(workspace).toHaveClass(/horizontal/);
+  await expect(bar).toHaveAttribute("aria-orientation", "horizontal");
+
+  const stacked = await panel.boundingBox();
+  expect(stacked).not.toBeNull();
+  expect(stacked!.width).toBeGreaterThan(1200);
+  expect(stacked!.height).toBeLessThan(400);
+
+  await page.getByTestId("split-vertical").click();
+  await expect(workspace).toHaveClass(/vertical/);
+  await expect(bar).toHaveAttribute("aria-orientation", "vertical");
+  await expect(page.getByTestId("split-vertical")).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+
+  const beside = await panel.boundingBox();
+  expect(beside).not.toBeNull();
+  expect(beside!.width).toBeLessThan(700);
+  expect(beside!.height).toBeGreaterThan(700);
+
+  const barBox = await bar.boundingBox();
+  if (barBox === null) {
+    throw new Error("split bar has no bounding box");
+  }
+  await page.mouse.move(barBox.x + barBox.width / 2, barBox.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(barBox.x - 70, barBox.y + 300, { steps: 8 });
+  await page.mouse.up();
+
+  const wider = await panel.boundingBox();
+  expect(wider).not.toBeNull();
+  expect(wider!.width).toBeGreaterThan(beside!.width + 30);
+
+  await page.getByTestId("split-horizontal").click();
+  await expect(bar).toHaveAttribute("aria-orientation", "horizontal");
+  const restacked = await panel.boundingBox();
+  expect(restacked).not.toBeNull();
+  expect(restacked!.width).toBeGreaterThan(1200);
+  expect(restacked!.height).toBeLessThan(400);
 });
 
 test("middle-drag pans and right-drag does not", async ({ page }) => {
@@ -174,10 +221,7 @@ test("builds another robot from selected cargo", async ({ page }) => {
   await claimStartingKit(page);
 
   // Pan the known free ore hex into the clickable area, then place one robot.
-  await page.mouse.move(900, 400);
-  await page.mouse.down({ button: "middle" });
-  await page.mouse.move(600, 400, { steps: 10 });
-  await page.mouse.up({ button: "middle" });
+  await panMap(page);
   await page.getByTestId("build-robot").click();
   await page.mouse.click(990, 160);
   await expect(page.getByTestId("notice")).toContainText("robot built");
@@ -224,10 +268,7 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await claimStartingKit(page);
 
   // Pan the iron patch into the clickable area with a middle-button drag.
-  await page.mouse.move(900, 400);
-  await page.mouse.down({ button: "middle" });
-  await page.mouse.move(600, 400, { steps: 10 });
-  await page.mouse.up({ button: "middle" });
+  await panMap(page);
 
   await page.getByTestId("build-drill").click();
   await page.mouse.click(990, 160);
