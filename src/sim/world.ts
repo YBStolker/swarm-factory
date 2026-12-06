@@ -517,51 +517,52 @@ export function checkIntent(
   id: number,
   intent: IntentOp
 ): CheckResult {
-  const ready: CheckResult = { possible: true, reason: "ok" };
-  const fail = (reason: number): CheckResult => ({
+  const possibleResult: CheckResult = { possible: true, reason: "ok" };
+  /** Converts an executor failure code into the public check result. */
+  const failedCheck = (reason: number): CheckResult => ({
     possible: false,
     reason: reasonLabel(reason).toLowerCase(),
   });
 
   if (intent.kind === "wait") {
-    return ready;
+    return possibleResult;
   }
   if (intent.kind === "move") {
     return Number.isFinite(intent.x) && Number.isFinite(intent.y)
-      ? ready
-      : fail(REASON_INVALID_TILE);
+      ? possibleResult
+      : failedCheck(REASON_INVALID_TILE);
   }
   if (intent.kind === "mine") {
     if (
       resourceKindAt(world.terrain, intent.x, intent.y) === null ||
       resourceAmount(world, intent.x, intent.y) <= 0
     ) {
-      return fail(REASON_NO_TARGET);
+      return failedCheck(REASON_NO_TARGET);
     }
     if (!inRange(world, id, intent.x, intent.y)) {
-      return fail(REASON_OUT_OF_RANGE);
+      return failedCheck(REASON_OUT_OF_RANGE);
     }
     return world.robots.cargoSpace(id) > 0
-      ? ready
-      : fail(REASON_FULL);
+      ? possibleResult
+      : failedCheck(REASON_FULL);
   }
   if (intent.kind === "craft") {
     const recipe = RECIPES_BY_ID[intent.recipe as RecipeId];
     if (recipe === undefined) {
-      return fail(REASON_INVALID_TILE);
+      return failedCheck(REASON_INVALID_TILE);
     }
     const problem = robotCraftProblem(world, id, recipe);
-    return problem === REASON_NONE ? ready : fail(problem);
+    return problem === REASON_NONE ? possibleResult : failedCheck(problem);
   }
   if (intent.kind === "build") {
     if (!inRange(world, id, intent.x, intent.y)) {
-      return fail(REASON_OUT_OF_RANGE);
+      return failedCheck(REASON_OUT_OF_RANGE);
     }
     if (
       intent.structure !== "robot" &&
       STRUCTURE_DEFS_BY_KIND[intent.structure as StructureKind] === undefined
     ) {
-      return fail(REASON_INVALID_TILE);
+      return failedCheck(REASON_INVALID_TILE);
     }
     const problem = buildPlacementProblem(
       world,
@@ -571,43 +572,43 @@ export function checkIntent(
       intent.recipe === null ? undefined : (intent.recipe as RecipeId)
     );
     if (problem !== null) {
-      return fail(problem);
+      return failedCheck(problem);
     }
     if (
       intent.structure === "robot" &&
       !canAffordRobotCargo(world.robots, id, buildCost("robot"))
     ) {
-      return fail(REASON_MISSING_ITEMS);
+      return failedCheck(REASON_MISSING_ITEMS);
     }
-    return ready;
+    return possibleResult;
   }
   if (intent.kind === "construct") {
     const plan = structureAt(world, intent.x, intent.y);
     if (plan === null || !plan.plan) {
-      return fail(REASON_NO_TARGET);
+      return failedCheck(REASON_NO_TARGET);
     }
     if (!planComplete(plan)) {
-      return fail(REASON_PLAN_INCOMPLETE);
+      return failedCheck(REASON_PLAN_INCOMPLETE);
     }
     if (!inRange(world, id, intent.x, intent.y)) {
-      return fail(REASON_OUT_OF_RANGE);
+      return failedCheck(REASON_OUT_OF_RANGE);
     }
-    return ready;
+    return possibleResult;
   }
 
   const structure = structureAt(world, intent.x, intent.y);
   if (structure === null) {
-    return fail(REASON_NO_TARGET);
+    return failedCheck(REASON_NO_TARGET);
   }
   if (!inRange(world, id, intent.x, intent.y)) {
-    return fail(REASON_OUT_OF_RANGE);
+    return failedCheck(REASON_OUT_OF_RANGE);
   }
-  const filter =
+  const requestedItem =
     intent.item === null ? null : (intent.item as ItemKind);
   if (intent.kind === "put") {
     let carrying = false;
     for (const item of ITEM_KINDS) {
-      if (filter !== null && item !== filter) {
+      if (requestedItem !== null && item !== requestedItem) {
         continue;
       }
       if (world.robots.carried(id, item) <= 0) {
@@ -615,25 +616,26 @@ export function checkIntent(
       }
       carrying = true;
       if (depositRoom(structure, item) > 0) {
-        return ready;
+        return possibleResult;
       }
     }
-    return fail(carrying ? REASON_FULL : REASON_EMPTY);
+    return failedCheck(carrying ? REASON_FULL : REASON_EMPTY);
   }
 
   if (world.robots.cargoSpace(id) <= 0) {
-    return fail(REASON_FULL);
+    return failedCheck(REASON_FULL);
   }
-  const index = filter === null ? -1 : ITEM_INDEX[filter];
+  const requestedIndex =
+    requestedItem === null ? -1 : ITEM_INDEX[requestedItem];
   for (let itemIndex = 0; itemIndex < ITEM_KINDS.length; itemIndex += 1) {
-    if (index >= 0 && itemIndex !== index) {
+    if (requestedIndex >= 0 && itemIndex !== requestedIndex) {
       continue;
     }
     if (withdrawableCount(structure, itemIndex) > 0) {
-      return ready;
+      return possibleResult;
     }
   }
-  return fail(REASON_EMPTY);
+  return failedCheck(REASON_EMPTY);
 }
 
 /** Starts or preserves one robot executor action. */
@@ -1398,13 +1400,21 @@ function hasLineOfSight(
   toX: number,
   toY: number
 ): boolean {
-  const dx = toX - fromX;
-  const dy = toY - fromY;
-  const distance = Math.sqrt(dx * dx + dy * dy);
-  const steps = Math.max(1, Math.ceil(distance / 0.2));
-  for (let step = 1; step <= steps; step += 1) {
-    const t = step / steps;
-    if (blockedAt(world, fromX + dx * t, fromY + dy * t)) {
+  const deltaX = toX - fromX;
+  const deltaY = toY - fromY;
+  const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+  // A 0.2-tile sample spacing catches thin blocked tiles without doing work
+  // proportional to the render frame rate.
+  const sampleCount = Math.max(1, Math.ceil(distance / 0.2));
+  for (let sample = 1; sample <= sampleCount; sample += 1) {
+    const fraction = sample / sampleCount;
+    if (
+      blockedAt(
+        world,
+        fromX + deltaX * fraction,
+        fromY + deltaY * fraction
+      )
+    ) {
       return false;
     }
   }
@@ -1544,8 +1554,8 @@ function updateStructures(world: World): void {
     if (structure.plan) {
       continue;
     }
-    const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
-    if (isStorageKind(structure.kind) || def.ticks <= 0) {
+    const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
+    if (isStorageKind(structure.kind) || definition.ticks <= 0) {
       continue;
     }
 
@@ -1555,14 +1565,14 @@ function updateStructures(world: World): void {
       if (
         resourceKind === null ||
         amount <= 0 ||
-        structure.fuel < def.fuelPerCraft ||
-        totalItems(structure.output) >= def.outputCap
+        structure.fuel < definition.fuelPerCraft ||
+        totalItems(structure.output) >= definition.outputCap
       ) {
         structure.progress = 0;
         continue;
       }
 
-      structure.progress += 1 / def.ticks;
+      structure.progress += 1 / definition.ticks;
       if (structure.progress < 1) {
         continue;
       }
@@ -1570,7 +1580,7 @@ function updateStructures(world: World): void {
       const item = RESOURCE_ITEM[resourceKind];
       const index = ITEM_INDEX[item];
       structure.output[index] += 1;
-      structure.fuel -= def.fuelPerCraft;
+      structure.fuel -= definition.fuelPerCraft;
       setResourceAmount(world, structure.x, structure.y, amount - 1);
       continue;
     }
@@ -1585,7 +1595,7 @@ function updateStructures(world: World): void {
       if (
         recipe === null ||
         structure.fuel < recipe.fuel ||
-        totalItems(structure.output) >= def.outputCap
+        totalItems(structure.output) >= definition.outputCap
       ) {
         structure.progress = 0;
         continue;
@@ -1615,7 +1625,7 @@ function updateStructures(world: World): void {
       const recipe = RECIPES_BY_ID[structure.recipe];
       if (
         recipe === undefined ||
-        totalItems(structure.output) + recipe.outputCount > def.outputCap ||
+        totalItems(structure.output) + recipe.outputCount > definition.outputCap ||
         !canAfford(structure.input, recipe.inputs)
       ) {
         structure.progress = 0;
@@ -2004,7 +2014,7 @@ function collectAt(
   ids: readonly number[],
   x: number,
   y: number,
-  only?: ItemKind
+  requestedItem?: ItemKind
 ): void {
   const structure = structureAt(world, x, y);
   if (structure === null) {
@@ -2023,7 +2033,7 @@ function collectAt(
 
   let moved = 0;
   for (const item of ITEM_KINDS) {
-    if (only !== undefined && item !== only) {
+    if (requestedItem !== undefined && item !== requestedItem) {
       continue;
     }
     const index = ITEM_INDEX[item];
@@ -2076,13 +2086,13 @@ function depositPlayerItem(
 
 /** Returns how many units of one item a structure can accept right now. */
 function depositRoom(structure: Structure, item: ItemKind): number {
-  const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
+  const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
   const index = ITEM_INDEX[item];
   if (structure.plan) {
     return Math.max(0, planRequirements(structure.kind)[index] - structure.input[index]);
   }
   if (isStorageKind(structure.kind)) {
-    return Math.max(0, def.capacity - totalItems(structure.input));
+    return Math.max(0, definition.capacity - totalItems(structure.input));
   }
   if (structure.kind === "drill" && item !== "coal") {
     return 0;
@@ -2102,10 +2112,10 @@ function depositRoom(structure: Structure, item: ItemKind): number {
       return 0;
     }
   }
-  if (item === "coal" && def.fuelCap > 0) {
-    return Math.floor(Math.max(0, def.fuelCap - structure.fuel) / COAL_FUEL);
+  if (item === "coal" && definition.fuelCap > 0) {
+    return Math.floor(Math.max(0, definition.fuelCap - structure.fuel) / COAL_FUEL);
   }
-  return Math.max(0, def.inputCap - totalItems(structure.input));
+  return Math.max(0, definition.inputCap - totalItems(structure.input));
 }
 
 /** Moves items into the correct buffer or fuel slot. */
@@ -2114,7 +2124,7 @@ function depositToStructure(
   item: ItemKind,
   count: number
 ): number {
-  const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
+  const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
   if (count <= 0) {
     return 0;
   }
@@ -2130,7 +2140,7 @@ function depositToStructure(
 
   if (isStorageKind(structure.kind)) {
     const index = ITEM_INDEX[item];
-    const room = Math.max(0, def.capacity - totalItems(structure.input));
+    const room = Math.max(0, definition.capacity - totalItems(structure.input));
     const moved = Math.min(count, room);
     structure.input[index] += moved;
     return moved;
@@ -2155,15 +2165,15 @@ function depositToStructure(
     }
   }
 
-  if (item === "coal" && def.fuelCap > 0) {
-    const fuelRoom = Math.max(0, def.fuelCap - structure.fuel);
+  if (item === "coal" && definition.fuelCap > 0) {
+    const fuelRoom = Math.max(0, definition.fuelCap - structure.fuel);
     const moved = Math.min(count, Math.floor(fuelRoom / COAL_FUEL));
     structure.fuel += moved * COAL_FUEL;
     return moved;
   }
 
   const index = ITEM_INDEX[item];
-  const room = Math.max(0, def.inputCap - totalItems(structure.input));
+  const room = Math.max(0, definition.inputCap - totalItems(structure.input));
   const moved = Math.min(count, room);
   structure.input[index] += moved;
   return moved;
@@ -2413,7 +2423,7 @@ export function structureDefinition(kind: StructureKind) {
 
 /** Lists every buildable structure kind. */
 export function structureList(): readonly StructureKind[] {
-  return STRUCTURE_DEFS.map((def) => def.kind);
+  return STRUCTURE_DEFS.map((definition) => definition.kind);
 }
 
 /** Returns the base carrying capacity of a robot with no modules. */

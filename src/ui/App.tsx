@@ -93,6 +93,8 @@ export function App() {
   const [buildRecipe, setBuildRecipe] = useState<RecipeId>("iron_gear");
   const [rotation, setRotation] = useState(0);
 
+  // Boot the canvas, workers, and minimap once. The cleanup guard prevents an
+  // async scene boot from attaching after React has already unmounted.
   useEffect(() => {
     const canvas = canvasRef.current;
     const minimap = minimapRef.current;
@@ -131,6 +133,8 @@ export function App() {
     };
   }, []);
 
+  // Restore an autosave once per page load. `bootLoaded` keeps a later client
+  // refresh from replacing a world the player already started changing.
   useEffect(() => {
     if (client === null || bootLoaded.current) {
       return;
@@ -147,6 +151,7 @@ export function App() {
       .catch(() => setSaveStatus("autosave unavailable"));
   }, [client]);
 
+  // Keep the local autosave fresh without generating a snapshot every frame.
   useEffect(() => {
     if (client === null || !settings.autosave) {
       return;
@@ -160,35 +165,48 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [client, settings.autosave]);
 
+  // Presentation settings are applied outside React so the canvas and editor
+  // pick them up without being remounted.
   useEffect(() => {
     client?.setColorblind(settings.colorblind);
     document.body.style.zoom = String(settings.scale);
     localStorage.setItem("swarm-factory-settings", JSON.stringify(settings));
   }, [client, settings]);
 
+  // Persist the pane split separately from gameplay settings so a layout choice
+  // survives a new game.
   useEffect(() => {
     localStorage.setItem(SPLIT_KEY, JSON.stringify(split));
   }, [split]);
 
-  /** Resizes the map/editor split from a pointer position. */
-  const resizeSplit = (clientX: number, clientY: number): void => {
-    const rect = workspaceRef.current?.getBoundingClientRect();
-    if (rect === undefined || rect.width <= 0 || rect.height <= 0) {
+  /**
+   * Converts a pointer position into the active map-pane percentage. Keeping one
+   * ratio per orientation means switching layouts does not throw away a width or
+   * height the player already tuned.
+   */
+  const resizeSplitToPointer = (clientX: number, clientY: number): void => {
+    const workspaceRect = workspaceRef.current?.getBoundingClientRect();
+    if (
+      workspaceRect === undefined ||
+      workspaceRect.width <= 0 ||
+      workspaceRect.height <= 0
+    ) {
       return;
     }
-    const raw =
+    const pointerPercent =
       split.orientation === "vertical"
-        ? ((clientX - rect.left) / rect.width) * 100
-        : ((clientY - rect.top) / rect.height) * 100;
-    const ratio = clampSplitRatio(raw);
+        ? ((clientX - workspaceRect.left) / workspaceRect.width) * 100
+        : ((clientY - workspaceRect.top) / workspaceRect.height) * 100;
+    const nextRatio = clampSplitRatio(pointerPercent);
     setSplit((current) =>
       current.orientation === "vertical"
-        ? { ...current, vertical: ratio }
-        : { ...current, horizontal: ratio }
+        ? { ...current, vertical: nextRatio }
+        : { ...current, horizontal: nextRatio }
     );
   };
 
-  const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  /** Claims the split separator for a left-button drag. */
+  const beginSplitDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) {
       return;
     }
@@ -198,13 +216,15 @@ export function App() {
     setResizing(true);
   };
 
-  const moveResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  /** Tracks the split separator while the pointer capture is active. */
+  const updateSplitDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (draggingSplit.current) {
-      resizeSplit(event.clientX, event.clientY);
+      resizeSplitToPointer(event.clientX, event.clientY);
     }
   };
 
-  const endResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  /** Releases the separator capture and returns the canvas to normal input. */
+  const finishSplitDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (!draggingSplit.current) {
       return;
     }
@@ -215,42 +235,46 @@ export function App() {
     }
   };
 
-  const nudgeSplit = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+  /** Moves the separator from the keyboard for accessible resizing. */
+  const adjustSplitWithKeyboard = (
+    event: ReactKeyboardEvent<HTMLDivElement>
+  ): void => {
     const step = event.shiftKey ? 5 : 1;
-    let delta = 0;
+    let direction = 0;
     if (split.orientation === "vertical") {
       if (event.key === "ArrowLeft") {
-        delta = -step;
+        direction = -step;
       } else if (event.key === "ArrowRight") {
-        delta = step;
+        direction = step;
       }
     } else if (event.key === "ArrowUp") {
-      delta = -step;
+      direction = -step;
     } else if (event.key === "ArrowDown") {
-      delta = step;
+      direction = step;
     }
-    if (delta === 0) {
+    if (direction === 0) {
       return;
     }
     event.preventDefault();
     setSplit((current) => {
-      const ratio = clampSplitRatio(
+      const nextRatio = clampSplitRatio(
         (current.orientation === "vertical"
           ? current.vertical
-          : current.horizontal) + delta
+          : current.horizontal) + direction
       );
       return current.orientation === "vertical"
-        ? { ...current, vertical: ratio }
-        : { ...current, horizontal: ratio };
+        ? { ...current, vertical: nextRatio }
+        : { ...current, horizontal: nextRatio };
     });
   };
 
+  /** Switches between stacked and side-by-side panes. */
   const setSplitOrientation = (orientation: SplitOrientation): void => {
     setSplit((current) => ({ ...current, orientation }));
   };
 
   /** Captures the world, writes the autosave slot, and reports the outcome. */
-  const saveNow = async (): Promise<void> => {
+  const saveCurrentWorld = async (): Promise<void> => {
     if (client === null) {
       return;
     }
@@ -264,7 +288,7 @@ export function App() {
   };
 
   /** Loads the autosave slot, if it exists. */
-  const loadNow = async (): Promise<void> => {
+  const loadAutosave = async (): Promise<void> => {
     if (client === null) {
       return;
     }
@@ -282,7 +306,7 @@ export function App() {
   };
 
   /** Downloads the current world as a JSON save file. */
-  const exportNow = async (): Promise<void> => {
+  const exportWorld = async (): Promise<void> => {
     if (client === null) {
       return;
     }
@@ -302,7 +326,7 @@ export function App() {
   };
 
   /** Imports a JSON save file after schema validation. */
-  const importFile = async (file: File): Promise<void> => {
+  const importWorldFile = async (file: File): Promise<void> => {
     if (client === null) {
       return;
     }
@@ -315,17 +339,20 @@ export function App() {
     setSaveStatus(result.ok ? `imported tick ${parsed.save.tick}` : result.error ?? "import failed");
   };
 
-  const changeSpeed = (next: Speed): void => {
-    setSpeed(next);
-    clientRef.current?.setSpeed(next);
+  /** Changes both React state and the worker's simulation speed. */
+  const selectSimulationSpeed = (nextSpeed: Speed): void => {
+    setSpeed(nextSpeed);
+    clientRef.current?.setSpeed(nextSpeed);
   };
 
-  const chooseTool = (next: SceneTool): void => {
-    setTool(next);
-    clientRef.current?.setTool(next);
+  /** Changes the active map tool and clears stale React state. */
+  const selectSceneTool = (nextTool: SceneTool): void => {
+    setTool(nextTool);
+    clientRef.current?.setTool(nextTool);
   };
 
-  const applyBuild = (
+  /** Pushes a complete build specification into the scene's placement ghost. */
+  const armBuildTool = (
     kind: BuildKind,
     recipe: RecipeId,
     nextRotation: number
@@ -337,24 +364,27 @@ export function App() {
     });
   };
 
-  const chooseBuild = (kind: BuildKind): void => {
+  /** Selects a structure or robot type and enters placement mode. */
+  const selectBuildKind = (kind: BuildKind): void => {
     setBuildKind(kind);
     setTool("build");
-    applyBuild(kind, buildRecipe, rotation);
+    armBuildTool(kind, buildRecipe, rotation);
   };
 
-  const rotateBuild = (): void => {
+  /** Rotates the scene's build ghost and mirrors its rotation in React. */
+  const rotateBuildGhost = (): void => {
     if (tool !== "build") {
       return;
     }
-    const next = clientRef.current?.rotateBuild() ?? rotation;
-    setRotation(next);
+    const nextRotation = clientRef.current?.rotateBuild() ?? rotation;
+    setRotation(nextRotation);
   };
 
-  const changeBuildRecipe = (recipe: RecipeId): void => {
+  /** Updates the assembler recipe while a build ghost is active. */
+  const selectBuildRecipe = (recipe: RecipeId): void => {
     setBuildRecipe(recipe);
     if (tool === "build" && buildKind === "assembler") {
-      applyBuild(buildKind, recipe, rotation);
+      armBuildTool(buildKind, recipe, rotation);
     }
   };
 
@@ -402,7 +432,7 @@ export function App() {
                     key={value}
                     type="button"
                     className={value === speed ? "on" : ""}
-                    onClick={() => changeSpeed(value)}
+                    onClick={() => selectSimulationSpeed(value)}
                   >
                     {value === 0 ? "pause" : `${value}×`}
                   </button>
@@ -410,13 +440,13 @@ export function App() {
               </div>
 
               <div className="file-actions" role="group" aria-label="save game">
-                <button type="button" data-testid="save-game" onClick={() => void saveNow()}>
+                <button type="button" data-testid="save-game" onClick={() => void saveCurrentWorld()}>
                   save
                 </button>
-                <button type="button" data-testid="load-game" onClick={() => void loadNow()}>
+                <button type="button" data-testid="load-game" onClick={() => void loadAutosave()}>
                   load
                 </button>
-                <button type="button" onClick={() => void exportNow()}>
+                <button type="button" onClick={() => void exportWorld()}>
                   export
                 </button>
                 <button type="button" onClick={() => fileInputRef.current?.click()}>
@@ -433,7 +463,7 @@ export function App() {
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     if (file !== undefined) {
-                      void importFile(file);
+                      void importWorldFile(file);
                     }
                     event.target.value = "";
                   }}
@@ -466,35 +496,35 @@ export function App() {
                 <button
                   type="button"
                   className={tool === "select" ? "on" : ""}
-                  onClick={() => chooseTool("select")}
+                  onClick={() => selectSceneTool("select")}
                 >
                   select
                 </button>
                 <button
                   type="button"
                   className={tool === "mine" ? "on" : ""}
-                  onClick={() => chooseTool("mine")}
+                  onClick={() => selectSceneTool("mine")}
                 >
                   mine
                 </button>
                 <button
                   type="button"
                   className={tool === "take" ? "on" : ""}
-                  onClick={() => chooseTool("take")}
+                  onClick={() => selectSceneTool("take")}
                 >
                   take
                 </button>
                 <button
                   type="button"
                   className={tool === "put" ? "on" : ""}
-                  onClick={() => chooseTool("put")}
+                  onClick={() => selectSceneTool("put")}
                 >
                   put
                 </button>
                 <button
                   type="button"
                   className={tool === "deconstruct" ? "on" : ""}
-                  onClick={() => chooseTool("deconstruct")}
+                  onClick={() => selectSceneTool("deconstruct")}
                 >
                   deconstruct
                 </button>
@@ -507,7 +537,7 @@ export function App() {
                     type="button"
                     data-testid={`build-${kind}`}
                     className={tool === "build" && buildKind === kind ? "on" : ""}
-                    onClick={() => chooseBuild(kind)}
+                    onClick={() => selectBuildKind(kind)}
                   >
                     {kind} <small>{formatCost(buildCost(kind))}</small>
                   </button>
@@ -522,7 +552,7 @@ export function App() {
                       <select
                         value={buildRecipe}
                         onChange={(event) =>
-                          changeBuildRecipe(event.target.value as RecipeId)
+                          selectBuildRecipe(event.target.value as RecipeId)
                         }
                       >
                         {ASSEMBLER_RECIPES.map((recipe) => (
@@ -533,10 +563,10 @@ export function App() {
                       </select>
                     </label>
                   )}
-                  <button type="button" onClick={rotateBuild}>
+                  <button type="button" onClick={rotateBuildGhost}>
                     rotate ({rotation})
                   </button>
-                  <button type="button" onClick={() => chooseTool("select")}>
+                  <button type="button" onClick={() => selectSceneTool("select")}>
                     cancel
                   </button>
                 </div>
@@ -670,11 +700,11 @@ export function App() {
           aria-valuemax={SPLIT_MAX}
           aria-valuenow={Math.round(mapRatio)}
           tabIndex={0}
-          onPointerDown={startResize}
-          onPointerMove={moveResize}
-          onPointerUp={endResize}
-          onPointerCancel={endResize}
-          onKeyDown={nudgeSplit}
+          onPointerDown={beginSplitDrag}
+          onPointerMove={updateSplitDrag}
+          onPointerUp={finishSplitDrag}
+          onPointerCancel={finishSplitDrag}
+          onKeyDown={adjustSplitWithKeyboard}
         >
           <span className="split-grip" aria-hidden="true" />
         </div>
@@ -1007,7 +1037,7 @@ function StructureDetails({
   onOrder,
   onDeposit,
 }: StructureDetailsProps) {
-  const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
+  const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
   const plan = structure.plan;
   const storage =
     !plan && (structure.kind === "hub" || structure.kind === "chest");
@@ -1058,7 +1088,7 @@ function StructureDetails({
             <dt>contents</dt>
             <dd>{input}</dd>
             <dt>capacity</dt>
-            <dd>{def.capacity}</dd>
+            <dd>{definition.capacity}</dd>
           </>
         ) : (
           <>
@@ -1074,8 +1104,8 @@ function StructureDetails({
             <dd>{output}</dd>
             <dt>capacity</dt>
             <dd>
-              {def.inputCap > 0 ? `${def.inputCap} in` : ""}
-              {def.outputCap > 0 ? ` / ${def.outputCap} out` : ""}
+              {definition.inputCap > 0 ? `${definition.inputCap} in` : ""}
+              {definition.outputCap > 0 ? ` / ${definition.outputCap} out` : ""}
             </dd>
           </>
         )}

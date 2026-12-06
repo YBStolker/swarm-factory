@@ -76,11 +76,11 @@ export function hexDistance(
   bx: number,
   by: number
 ): number {
-  const a = offsetToAxial(ax, ay);
-  const b = offsetToAxial(bx, by);
-  const dq = a.q - b.q;
-  const dr = a.r - b.r;
-  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+  const fromAxial = offsetToAxial(ax, ay);
+  const toAxial = offsetToAxial(bx, by);
+  const deltaQ = fromAxial.q - toAxial.q;
+  const deltaR = fromAxial.r - toAxial.r;
+  return (Math.abs(deltaQ) + Math.abs(deltaR) + Math.abs(deltaQ + deltaR)) / 2;
 }
 
 /** The six neighbours of an odd-q offset tile, in deterministic order. */

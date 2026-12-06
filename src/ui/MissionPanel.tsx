@@ -30,6 +30,8 @@ export function MissionPanel({
   const completedRef = useRef(new Set<string>());
   const advanceTimer = useRef(0);
 
+  // Capture a retry point whenever the active mission changes. The snapshot is
+  // kept outside React state so it cannot be mutated by a render.
   useEffect(() => {
     checkpoint.current = null;
     setHasCheckpoint(false);
@@ -42,6 +44,8 @@ export function MissionPanel({
     });
   }, [client, index]);
 
+  // Advance only once per mission; the timeout leaves the completion message
+  // visible long enough for the player to notice the transition.
   useEffect(() => {
     const mission = MISSIONS[index];
     if (mission === undefined || completedRef.current.has(mission.id)) {
@@ -66,7 +70,7 @@ export function MissionPanel({
   );
 
   /** Restores the snapshot captured when the current mission began. */
-  const retry = (): void => {
+  const retryMission = (): void => {
     const save = checkpoint.current;
     if (save === null || client === null) {
       return;
@@ -102,7 +106,7 @@ export function MissionPanel({
               type="button"
               data-testid="mission-retry"
               disabled={!hasCheckpoint || client === null}
-              onClick={retry}
+              onClick={retryMission}
             >
               retry
             </button>

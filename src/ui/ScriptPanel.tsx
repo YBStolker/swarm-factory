@@ -66,7 +66,7 @@ export function ScriptPanel({
   );
 
   /** Opens a library program in the editor and updates the buffer. */
-  const loadProgram = (program: SavedProgram): void => {
+  const loadProgramIntoEditor = (program: SavedProgram): void => {
     setSource(program.source);
     setName(program.name);
     const view = viewRef.current;
@@ -78,12 +78,12 @@ export function ScriptPanel({
   };
 
   /** Deploys a saved program directly to the current selection. */
-  const applyProgram = (program: SavedProgram): void => {
+  const deploySavedProgram = (program: SavedProgram): void => {
     client?.deploy(selectedIds, program.source, program.name);
   };
 
   /** Persists the current buffer under its name in localStorage. */
-  const saveProgram = (): void => {
+  const saveProgramToLibrary = (): void => {
     const next = [
       ...library.filter((entry) => entry.name !== name),
       { name, source },
@@ -93,7 +93,7 @@ export function ScriptPanel({
   };
 
   /** Removes a program from the local library. */
-  const deleteProgram = (programName: string): void => {
+  const deleteProgramFromLibrary = (programName: string): void => {
     const next = library.filter((entry) => entry.name !== programName);
     setLibrary(next);
     localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
@@ -107,7 +107,7 @@ export function ScriptPanel({
   deployRef.current = deployProgram;
 
   /** Moves the editor cursor to an outline entry's line. */
-  const jumpTo = (line: number): void => {
+  const jumpToOutlineLine = (line: number): void => {
     const view = viewRef.current;
     if (view === null) {
       return;
@@ -117,6 +117,9 @@ export function ScriptPanel({
     view.focus();
   };
 
+  // CodeMirror owns its document, so this effect creates exactly one editor for
+  // the lifetime of the panel. Re-creating it on source changes would move the
+  // cursor and defeat the editor's own undo history.
   useEffect(() => {
     const host = hostRef.current;
     if (host === null) {
@@ -124,7 +127,7 @@ export function ScriptPanel({
     }
 
     /** Debounces a type check and applies lint markers to the buffer. */
-    const scheduleCheck = (view: EditorView): void => {
+    const scheduleLintCheck = (view: EditorView): void => {
       const version = checkVersion.current + 1;
       checkVersion.current = version;
       setChecking(true);
@@ -203,14 +206,14 @@ export function ScriptPanel({
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               setSource(update.state.doc.toString());
-              scheduleCheck(update.view);
+              scheduleLintCheck(update.view);
             }
           }),
         ],
       }),
     });
     viewRef.current = view;
-    scheduleCheck(view);
+    scheduleLintCheck(view);
     return () => {
       view.destroy();
       viewRef.current = null;
@@ -243,7 +246,7 @@ export function ScriptPanel({
         >
           deploy to {selectedIds.length}
         </button>
-        <button type="button" onClick={saveProgram}>
+        <button type="button" onClick={saveProgramToLibrary}>
           save
         </button>
         <div className="script-split" role="group" aria-label="editor split">
@@ -280,7 +283,7 @@ export function ScriptPanel({
               <ul className="outline">
                 {outline.map((entry) => (
                   <li key={`${entry.name}-${entry.line}`}>
-                    <button type="button" onClick={() => jumpTo(entry.line)}>
+                    <button type="button" onClick={() => jumpToOutlineLine(entry.line)}>
                       {entry.kind === "main" ? "▸ " : ""}
                       {entry.name}
                       <small>:{entry.line}</small>
@@ -299,7 +302,7 @@ export function ScriptPanel({
               <ul className="diagnostics">
                 {diagnostics.slice(0, 8).map((entry, index) => (
                   <li key={`${entry.line}-${entry.column}-${index}`}>
-                    <button type="button" onClick={() => jumpTo(entry.line)}>
+                    <button type="button" onClick={() => jumpToOutlineLine(entry.line)}>
                       <b>
                         {entry.line}:{entry.column}
                       </b>{" "}
@@ -323,13 +326,13 @@ export function ScriptPanel({
             <ul className="library">
               {EXAMPLES.map((entry) => (
                 <li key={entry.name}>
-                  <button type="button" onClick={() => loadProgram(entry)}>
+                  <button type="button" onClick={() => loadProgramIntoEditor(entry)}>
                     example: {entry.name}
                   </button>
                   <button
                     type="button"
                     aria-label={`apply ${entry.name}`}
-                    onClick={() => applyProgram(entry)}
+                    onClick={() => deploySavedProgram(entry)}
                   >
                     apply
                   </button>
@@ -337,20 +340,20 @@ export function ScriptPanel({
               ))}
               {library.map((entry) => (
                 <li key={entry.name}>
-                  <button type="button" onClick={() => loadProgram(entry)}>
+                  <button type="button" onClick={() => loadProgramIntoEditor(entry)}>
                     {entry.name}
                   </button>
                   <button
                     type="button"
                     aria-label={`apply ${entry.name}`}
-                    onClick={() => applyProgram(entry)}
+                    onClick={() => deploySavedProgram(entry)}
                   >
                     apply
                   </button>
                   <button
                     type="button"
                     aria-label={`delete ${entry.name}`}
-                    onClick={() => deleteProgram(entry.name)}
+                    onClick={() => deleteProgramFromLibrary(entry.name)}
                   >
                     ×
                   </button>

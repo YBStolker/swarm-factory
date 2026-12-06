@@ -64,7 +64,12 @@ let lastPostedTick = -1;
 let running = false;
 let watched: number[] = [];
 
-scope.onmessage = (event: MessageEvent<ToWorker>): void => {
+/**
+ * Handles worker control messages and queues simulation orders. The `hello`
+ * branch starts the interval only once so reconnects or HMR cannot run two
+ * simulations against the same world.
+ */
+function handleMessage(event: MessageEvent<ToWorker>): void {
   const message = event.data;
 
   if (message.type === "hello") {
@@ -124,7 +129,9 @@ scope.onmessage = (event: MessageEvent<ToWorker>): void => {
     queueOrder(world, order);
     applyWhilePaused();
   }
-};
+}
+
+scope.onmessage = handleMessage;
 
 /** Converts one UI message into a world order. */
 function toOrder(message: ToWorker): Order | null {

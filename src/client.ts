@@ -144,13 +144,18 @@ export async function createClient(
   let speed: Speed = 1;
   let frameHandle = 0;
   let destroyed = false;
-  let frames = 0;
-  let fpsSince = performance.now();
-  let fps = 60;
-  let statsAt = 0;
-  let minimapAt = 0;
+  let framesSinceFpsSample = 0;
+  let fpsSampleStartedAt = performance.now();
+  let measuredFps = 60;
+  let lastStatsAt = 0;
+  let lastMinimapAt = 0;
 
-  worker.onmessage = (event: MessageEvent<FromWorker>): void => {
+  /**
+   * Routes worker messages to the scene, minimap, or save waiters. Snapshots
+   * are the only high-frequency message, so they go through the interpolation
+   * buffer rather than React state.
+   */
+  const handleWorkerMessage = (event: MessageEvent<FromWorker>): void => {
     const message = event.data;
     if (message.type === "terrain") {
       scene.setTerrain(message);
@@ -170,11 +175,12 @@ export async function createClient(
       return;
     }
     if (message.type === "scripts") {
-      const next: Record<number, ScriptRobotState> = { ...scripts };
+      // Merge instead of replacing so unwatched robots keep their last state.
+      const nextScripts: Record<number, ScriptRobotState> = { ...scripts };
       for (const robot of message.robots) {
-        next[robot.id] = robot;
+        nextScripts[robot.id] = robot;
       }
-      scripts = next;
+      scripts = nextScripts;
       return;
     }
     if (message.type === "saved") {
@@ -190,24 +196,31 @@ export async function createClient(
     scene.pushSnapshot(message);
   };
 
+  worker.onmessage = handleWorkerMessage;
   worker.postMessage({ type: "hello" });
 
-  const loop = (now: number): void => {
+  /**
+   * Runs one browser animation frame: render, then publish throttled FPS,
+   * minimap, and inspector stats. Rendering stays in the animation loop so the
+   * worker can keep producing fixed 20 UPS updates independently.
+   */
+  const renderFrame = (timestamp: number): void => {
     if (destroyed) {
       return;
     }
 
-    scene.render(now);
+    scene.render(timestamp);
 
-    frames += 1;
-    if (now - fpsSince >= FPS_INTERVAL_MS) {
-      fps = (frames * 1000) / (now - fpsSince);
-      frames = 0;
-      fpsSince = now;
+    framesSinceFpsSample += 1;
+    const fpsElapsed = timestamp - fpsSampleStartedAt;
+    if (fpsElapsed >= FPS_INTERVAL_MS) {
+      measuredFps = (framesSinceFpsSample * 1000) / fpsElapsed;
+      framesSinceFpsSample = 0;
+      fpsSampleStartedAt = timestamp;
     }
 
-    if (now - minimapAt >= MINIMAP_INTERVAL_MS) {
-      minimapAt = now;
+    if (timestamp - lastMinimapAt >= MINIMAP_INTERVAL_MS) {
+      lastMinimapAt = timestamp;
       minimap.draw(
         scene.getAllRobotViews(),
         selected,
@@ -216,13 +229,13 @@ export async function createClient(
       );
     }
 
-    if (now - statsAt >= STATS_INTERVAL_MS) {
-      statsAt = now;
+    if (timestamp - lastStatsAt >= STATS_INTERVAL_MS) {
+      lastStatsAt = timestamp;
       onStats({
         tick: scene.tick,
         time: scene.time,
         speed,
-        fps: Math.round(fps),
+        fps: Math.round(measuredFps),
         entities: scene.count,
         hash: scene.hash,
         selection: scene.getRobotViews(scene.selection),
@@ -233,10 +246,10 @@ export async function createClient(
       });
     }
 
-    frameHandle = requestAnimationFrame(loop);
+    frameHandle = requestAnimationFrame(renderFrame);
   };
 
-  frameHandle = requestAnimationFrame(loop);
+  frameHandle = requestAnimationFrame(renderFrame);
 
   return {
     /** Changes simulation speed and notifies the worker. */

@@ -209,7 +209,7 @@ export class ScriptRuntime {
   /** Evaluates every robot with a program in ascending id order. */
   evaluate(
     world: World,
-    check: (id: number, intent: IntentOp) => CheckResult
+    checkIntent: (id: number, intent: IntentOp) => CheckResult
   ): Array<{ id: number; intent: ScriptIntent }> {
     const intents: Array<{ id: number; intent: ScriptIntent }> = [];
     for (let id = 0; id < world.robots.count; id += 1) {
@@ -217,7 +217,7 @@ export class ScriptRuntime {
       if (script === undefined || script.instance.error !== null) {
         continue;
       }
-      const host = this.makeHost(world, id, script.instance, check);
+      const host = this.makeHost(world, id, script.instance, checkIntent);
       const context = createContext(host);
       const outcome = script.instance.run(context);
       script.outcome = outcome;

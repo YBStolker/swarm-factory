@@ -100,6 +100,10 @@ export function createContext(host: ScriptHost): ScriptObject {
     return undefined;
   }));
   context.props.set("random", new ScriptNative("random", () => host.random()));
+  /**
+   * Exposes feasibility checks so scripts can inspect range, materials, and
+   * capacity without accidentally issuing the intent.
+   */
   context.props.set(
     "check",
     new ScriptNative("check", (interpreter, args) => {
@@ -134,6 +138,7 @@ export function createContext(host: ScriptHost): ScriptObject {
     const tile = host.resourceTile(id);
     return host.intent({ kind: "mine", x: tile?.x ?? -1, y: tile?.y ?? -1 });
   }));
+  /** Builds a put intent; the executor enforces range and excludes moving. */
   context.props.set("put", new ScriptNative("put", (interpreter, args) => {
     const id = interpreter.number(args[0], "put");
     const item = itemArg(interpreter, args[1], "put");
@@ -147,6 +152,7 @@ export function createContext(host: ScriptHost): ScriptObject {
       count,
     });
   }));
+  /** Builds a take intent; the executor enforces range and capacity. */
   context.props.set("take", new ScriptNative("take", (interpreter, args) => {
     const id = interpreter.number(args[0], "take");
     const item = itemArg(interpreter, args[1], "take");
@@ -160,6 +166,7 @@ export function createContext(host: ScriptHost): ScriptObject {
       count,
     });
   }));
+  /** Builds a placement intent for a plan or a robot spawn. */
   context.props.set("build", new ScriptNative("build", (interpreter, args) => {
     const kind = interpreter.string(args[0], "build");
     if (!isBuildKind(kind)) {
@@ -175,6 +182,7 @@ export function createContext(host: ScriptHost): ScriptObject {
       recipe,
     });
   }));
+  /** Builds a hand-craft intent; validation happens in the executor. */
   context.props.set("craft", new ScriptNative("craft", (interpreter, args) => {
     const recipe = interpreter.string(args[0], "craft");
     if (RECIPES_BY_ID[recipe as RecipeId] === undefined) {
@@ -182,6 +190,7 @@ export function createContext(host: ScriptHost): ScriptObject {
     }
     return host.intent({ kind: "craft", recipe });
   }));
+  /** Builds an intent to finish an already supplied construction plan. */
   context.props.set(
     "construct",
     new ScriptNative("construct", (interpreter, args) => {

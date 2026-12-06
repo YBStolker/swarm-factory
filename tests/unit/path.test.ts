@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PathCache, findPath } from "../../src/sim/path";
 import { ROCK, Terrain } from "../../src/sim/terrain";
 
+/** Builds a small map with a wall down the middle for routing tests. */
 function walledTerrain(): Terrain {
   const terrain = new Terrain(24, 24);
   for (let y = 2; y < 20; y += 1) {

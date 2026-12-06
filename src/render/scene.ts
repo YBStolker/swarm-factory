@@ -451,16 +451,16 @@ export async function createScene(
         });
     }
 
-    const dirs = [
+    const directions = [
       [0, -1],
       [1, 0],
       [0, 1],
       [-1, 0],
     ] as const;
-    const dir = dirs[structure.rotation & 3];
+    const direction = directions[structure.rotation & 3];
     graphic
       .moveTo(0, 0)
-      .lineTo(dir[0] * 9, dir[1] * 9)
+      .lineTo(direction[0] * 9, direction[1] * 9)
       .stroke({ width: 3, color: 0x0b0e13, alpha: 0.7 });
 
     if (plan) {
@@ -706,16 +706,16 @@ export async function createScene(
       buildLayer
         .fill({ color, alpha: 0.3 })
         .stroke({ width: 2, color, alpha: 0.9 });
-      const dirs = [
+      const directions = [
         [0, -1],
         [1, 0],
         [0, 1],
         [-1, 0],
       ] as const;
-      const dir = dirs[buildSpec.rotation & 3];
+      const direction = directions[buildSpec.rotation & 3];
       buildLayer
         .moveTo(cx, cy)
-        .lineTo(cx + dir[0] * 10, cy + dir[1] * 10)
+        .lineTo(cx + direction[0] * 10, cy + direction[1] * 10)
         .stroke({ width: 3, color, alpha: 0.9 });
     }
 
@@ -767,12 +767,12 @@ export async function createScene(
     if (current === null) {
       return;
     }
-    const rect = canvas.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
     const world = camera.screenToWorld(
       screenX,
       screenY,
-      rect.width,
-      rect.height
+      canvasRect.width,
+      canvasRect.height
     );
     const id = pickRobot(world.x, world.y);
     if (id !== hovered) {
@@ -853,14 +853,20 @@ export async function createScene(
 
   /** Converts a screen point into a logical hex tile coordinate. */
   function tileAtPoint(x: number, y: number): WorldTarget {
-    const rect = canvas.getBoundingClientRect();
-    const world = camera.screenToWorld(x, y, rect.width, rect.height);
+    const canvasRect = canvas.getBoundingClientRect();
+    const world = camera.screenToWorld(
+      x,
+      y,
+      canvasRect.width,
+      canvasRect.height
+    );
     return hexTileAt(
       world.x / TILE - HEX_RENDER_ORIGIN_X,
       world.y / TILE - HEX_RENDER_ORIGIN_Y
     );
   }
 
+  /** Applies map shortcuts unless focus is inside an input or the code editor. */
   const onKeyDown = (event: KeyboardEvent): void => {
     const target = event.target;
     if (
@@ -887,10 +893,14 @@ export async function createScene(
 
   /** Converts a pointer event into local canvas coordinates. */
   function pointFromEvent(event: PointerEvent): { x: number; y: number } {
-    const rect = canvas.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const canvasRect = canvas.getBoundingClientRect();
+    return {
+      x: event.clientX - canvasRect.left,
+      y: event.clientY - canvasRect.top,
+    };
   }
 
+  /** Starts a camera pan, move-order gesture, or selection box. */
   const onPointerDown = (event: PointerEvent): void => {
     const point = pointFromEvent(event);
     downX = point.x;
@@ -924,6 +934,7 @@ export async function createScene(
     }
   };
 
+  /** Updates hover, camera panning, and the live selection rectangle. */
   const onPointerMove = (event: PointerEvent): void => {
     const point = pointFromEvent(event);
     const tile = tileAtPoint(point.x, point.y);
@@ -943,14 +954,17 @@ export async function createScene(
     }
 
     if (dragMode === "box") {
-      const dx = point.x - downX;
-      const dy = point.y - downY;
-      if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) {
+      const dragX = point.x - downX;
+      const dragY = point.y - downY;
+      if (
+        Math.abs(dragX) > DRAG_THRESHOLD ||
+        Math.abs(dragY) > DRAG_THRESHOLD
+      ) {
         marquee = {
           x: Math.min(downX, point.x),
           y: Math.min(downY, point.y),
-          w: Math.abs(dx),
-          h: Math.abs(dy),
+          w: Math.abs(dragX),
+          h: Math.abs(dragY),
         };
       }
     }
@@ -960,15 +974,18 @@ export async function createScene(
     }
   };
 
+  /** Resolves a release into a move order, selection, target, or build action. */
   const onPointerUp = (event: PointerEvent): void => {
     const point = pointFromEvent(event);
     const moved =
       Math.abs(point.x - downX) > DRAG_THRESHOLD ||
       Math.abs(point.y - downY) > DRAG_THRESHOLD;
-    const rect = canvas.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
     const tile = tileAtPoint(point.x, point.y);
 
     if (dragButton === 2 && !moved) {
+      // Right click is deliberately separate from actions: it cancels a build
+      // or asks the current selection to walk somewhere.
       if (tool === "build") {
         events.onCancelBuild();
       } else if (selectedOrder.length > 0) {
@@ -977,23 +994,25 @@ export async function createScene(
     } else if (dragMode === "pan") {
       // Middle-button pan ends here; it never issues a world command.
     } else if (dragMode === "box") {
+      // The marquee is in screen space, but robot positions are stored in tile
+      // space, so convert both corners before testing membership.
       if (moved && marquee !== null) {
-        const a = camera.screenToWorld(
+        const marqueeStart = camera.screenToWorld(
           marquee.x,
           marquee.y,
-          rect.width,
-          rect.height
+          canvasRect.width,
+          canvasRect.height
         );
-        const b = camera.screenToWorld(
+        const marqueeEnd = camera.screenToWorld(
           marquee.x + marquee.w,
           marquee.y + marquee.h,
-          rect.width,
-          rect.height
+          canvasRect.width,
+          canvasRect.height
         );
-        const minX = a.x / TILE - HEX_RENDER_ORIGIN_X;
-        const minY = a.y / TILE - HEX_RENDER_ORIGIN_Y;
-        const maxX = b.x / TILE - HEX_RENDER_ORIGIN_X;
-        const maxY = b.y / TILE - HEX_RENDER_ORIGIN_Y;
+        const minX = marqueeStart.x / TILE - HEX_RENDER_ORIGIN_X;
+        const minY = marqueeStart.y / TILE - HEX_RENDER_ORIGIN_Y;
+        const maxX = marqueeEnd.x / TILE - HEX_RENDER_ORIGIN_X;
+        const maxY = marqueeEnd.y / TILE - HEX_RENDER_ORIGIN_Y;
         const hits: number[] = [];
         if (current !== null) {
           for (let i = 0; i < currentCount; i += 1) {
@@ -1009,11 +1028,13 @@ export async function createScene(
         selectedTile = null;
         events.onTarget(null);
       } else {
+        // A plain click prioritises robots, then a structure or resource. Empty
+        // ground clears the selection unless the user is adding to it.
         const world = camera.screenToWorld(
           point.x,
           point.y,
-          rect.width,
-          rect.height
+          canvasRect.width,
+          canvasRect.height
         );
         const hit = pickRobot(world.x, world.y);
         if (hit !== null) {
@@ -1073,6 +1094,7 @@ export async function createScene(
     }
   };
 
+  /** Clears a cancelled drag so the next gesture starts from a known state. */
   const onPointerCancel = (event: PointerEvent): void => {
     marquee = null;
     dragMode = "none";
@@ -1081,6 +1103,7 @@ export async function createScene(
     }
   };
 
+  /** Removes stale hover feedback when the pointer exits the canvas. */
   const onPointerLeave = (): void => {
     hovered = null;
     hoverTile = null;
@@ -1088,16 +1111,17 @@ export async function createScene(
       tool === "build" ? "copy" : tool === "select" ? "" : "crosshair";
   };
 
+  /** Zooms around the pointer so the tile under the cursor stays put. */
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    const factor = Math.exp(-event.deltaY * 0.0015);
+    const canvasRect = canvas.getBoundingClientRect();
+    const zoomFactor = Math.exp(-event.deltaY * 0.0015);
     camera.zoomAt(
-      event.clientX - rect.left,
-      event.clientY - rect.top,
-      factor,
-      rect.width,
-      rect.height
+      event.clientX - canvasRect.left,
+      event.clientY - canvasRect.top,
+      zoomFactor,
+      canvasRect.width,
+      canvasRect.height
     );
   };
 

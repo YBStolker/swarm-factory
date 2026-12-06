@@ -162,6 +162,8 @@ const METHOD_IMPLS: Record<
   string,
   Record<string, (interpreter: NativeCaller, args: readonly ScriptValue[], thisValue: ScriptValue) => ScriptValue>
 > = {
+  // Array methods mirror JavaScript semantics but enforce the sandbox array cap
+  // whenever an operation can grow the buffer.
   array: {
     push: (interpreter, args, self) => {
       const array = self as ScriptArray;
@@ -297,6 +299,8 @@ const METHOD_IMPLS: Record<
         truthy(interpreter.callFunction(callback, [value, index, self], self))
       );
     },
+    // Left-to-right reduce with the callback receiving the live sandbox array,
+    // matching JavaScript's observable order.
     reduce: (interpreter, args, self) => {
       const callback = requireFunction(interpreter, args[0], "reduce");
       const items = (self as ScriptArray).items;
@@ -320,6 +324,8 @@ const METHOD_IMPLS: Record<
       }
       return accumulator;
     },
+    // Stable sort keeps deterministic order even when the comparator reports
+    // equality, which matters for reproducible factory runs.
     sort: (interpreter, args, self) => {
       const array = self as ScriptArray;
       if (!ensureArrayWritable(array)) {
@@ -340,6 +346,8 @@ const METHOD_IMPLS: Record<
       return array;
     },
   },
+  // String methods take and return primitive script strings; indexes are
+  // normalised against UTF-16 length so results match JavaScript.
   string: {
     includes: (interpreter, args, self) => (self as string).includes(interpreter.string(args[0], "includes")),
     startsWith: (interpreter, args, self) => (self as string).startsWith(interpreter.string(args[0], "startsWith")),
@@ -385,6 +393,8 @@ const METHOD_IMPLS: Record<
       return checkedString(interpreter, (self as string).replace(search, replacement));
     },
   },
+  // Number methods are deterministic formatting helpers; no host Math.random
+  // or locale-dependent formatting is exposed.
   number: {
     toString: (
       interpreter: NativeCaller,
@@ -406,10 +416,12 @@ const METHOD_IMPLS: Record<
       return (self as number).toFixed(digits);
     },
   },
+  // Boolean has a single primitive conversion method.
   boolean: {
     toString: (_interpreter: NativeCaller, _args: readonly ScriptValue[], self: ScriptValue) =>
       String(self),
   },
+  // Map methods preserve insertion order and cap entry count alongside arrays.
   map: {
     get: (_interpreter: NativeCaller, args: readonly ScriptValue[], self: ScriptValue) => {
       const map = self as ScriptMap;
@@ -451,6 +463,7 @@ const METHOD_IMPLS: Record<
     entries: (_interpreter: NativeCaller, _args: readonly ScriptValue[], self: ScriptValue) =>
       new ScriptArray((self as ScriptMap).entries.map(([key, value]) => new ScriptArray([key, value]))),
   },
+  // Set methods use the same strict-equality semantics as array membership.
   set: {
     add: (interpreter: NativeCaller, args: readonly ScriptValue[], self: ScriptValue) => {
       const set = self as ScriptSet;

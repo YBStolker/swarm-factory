@@ -71,6 +71,7 @@ function claimStartingKit(world: World): void {
   applyOrders(world);
 }
 
+/** Finds an unblocked, unoccupied tile near the requested map position. */
 function freeTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
   return world.terrain.nearestFree(cx, cy, 20, (x, y) => {
     if (
@@ -89,6 +90,7 @@ function freeTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
   });
 }
 
+/** Returns the first map tile containing the requested resource kind. */
 function resourceTile(terrain: Terrain, kind: "iron" | "copper" | "coal") {
   for (let y = 0; y < terrain.height; y += 1) {
     for (let x = 0; x < terrain.width; x += 1) {
@@ -102,29 +104,30 @@ function resourceTile(terrain: Terrain, kind: "iron" | "copper" | "coal") {
 
 /** Finds the closest resource hex to robot 0. */
 function nearestResourceTile(world: World, kind: "iron" | "copper" | "coal") {
-  let best: { x: number; y: number } | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
+  let closest: { x: number; y: number } | null = null;
+  let closestDistanceSq = Number.POSITIVE_INFINITY;
   for (let y = 0; y < world.terrain.height; y += 1) {
     for (let x = 0; x < world.terrain.width; x += 1) {
       if (resourceKindAt(world.terrain, x, y) !== `${kind}_vein`) {
         continue;
       }
       const center = hexCenter(x, y);
-      const dx = world.robots.x[0] - center.x;
-      const dy = world.robots.y[0] - center.y;
-      const distance = dx * dx + dy * dy;
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = { x, y };
+      const deltaX = world.robots.x[0] - center.x;
+      const deltaY = world.robots.y[0] - center.y;
+      const distanceSq = deltaX * deltaX + deltaY * deltaY;
+      if (distanceSq < closestDistanceSq) {
+        closestDistanceSq = distanceSq;
+        closest = { x, y };
       }
     }
   }
-  if (best === null) {
+  if (closest === null) {
     throw new Error(`no ${kind} vein`);
   }
-  return best;
+  return closest;
 }
 
+/** Places a plan, supplies its build cost, and finishes it with robot 0. */
 function place(
   world: World,
   structure: Exclude<StructureKind, "hub">,
@@ -171,23 +174,27 @@ function place(
   run(world, 100);
 }
 
+/** Places a direct player deposit from every selected robot. */
 function deposit(world: World, x: number, y: number, item: ItemKind, count: number) {
   queueOrder(world, { kind: "deposit", ids: allIds(world), x, y, item, count });
   applyOrders(world);
 }
 
+/** Collects a structure's output into every selected robot. */
 function collect(world: World, x: number, y: number) {
   queueOrder(world, { kind: "collect", ids: allIds(world), x, y });
   applyOrders(world);
 }
 
+/** Reads one item count from a structure's output buffer. */
 function outputCount(world: World, x: number, y: number, item: ItemKind): number {
   const structure = world.structureAt.get(y * world.terrain.width + x);
   return structure?.output[ITEM_INDEX[item]] ?? 0;
 }
 
+/** Advances a test world by a fixed number of simulation ticks. */
 function run(world: World, ticks: number) {
-  for (let i = 0; i < ticks; i += 1) {
+  for (let tickIndex = 0; tickIndex < ticks; tickIndex += 1) {
     step(world);
   }
 }

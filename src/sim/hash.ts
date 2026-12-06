@@ -6,89 +6,91 @@ import type { World } from "./world";
  * of a tile, far below anything a script can act on but enough to catch drift.
  */
 export function hashWorld(world: World): number {
-  let h = 0x811c9dc5;
+  let hash = 0x811c9dc5;
 
-  const mix = (value: number): void => {
-    h ^= value >>> 0;
-    h = Math.imul(h, 0x01000193);
+  /** Folds one integer into the running FNV-1a hash. */
+  const mixHashValue = (value: number): void => {
+    hash ^= value >>> 0;
+    hash = Math.imul(hash, 0x01000193);
   };
-  const mixText = (value: string): void => {
-    for (let i = 0; i < value.length; i += 1) {
-      mix(value.charCodeAt(i));
+  /** Folds a string one UTF-16 code unit at a time so labels affect the hash. */
+  const mixHashText = (value: string): void => {
+    for (let index = 0; index < value.length; index += 1) {
+      mixHashValue(value.charCodeAt(index));
     }
   };
 
-  mix(world.seed);
-  mix(world.tick);
-  mix(world.rngState);
-  mix(world.robots.count);
+  mixHashValue(world.seed);
+  mixHashValue(world.tick);
+  mixHashValue(world.rngState);
+  mixHashValue(world.robots.count);
 
   const robots = world.robots;
   for (let id = 0; id < robots.count; id += 1) {
-    mix(Math.round(robots.x[id] * 100000));
-    mix(Math.round(robots.y[id] * 100000));
-    mix(robots.state[id]);
-    mix(robots.working[id]);
-    mix(robots.pinned[id]);
-    mix(robots.wander[id]);
-    mix(robots.goalX[id]);
-    mix(robots.goalY[id]);
-    mix(robots.pathIndex[id]);
-    mix(robots.pathLength[id]);
-    mix(robots.waitTicks[id]);
-    mix(robots.version[id]);
-    mix(robots.action[id]);
-    mix(robots.actionPhase[id]);
-    mix(Math.round(robots.actionProgress[id] * 100000));
-    mix(robots.actionTargetX[id]);
-    mix(robots.actionTargetY[id]);
-    mix(robots.actionReason[id]);
-    mix(robots.actionStartTick[id]);
-    mix(robots.actionCount[id]);
-    mix(Math.round(robots.softX[id] * 100000));
-    mix(Math.round(robots.softY[id] * 100000));
-    mix(robots.holding[id]);
-    mix(robots.inventoryBonus[id]);
-    mix(world.script.programIdOf(id));
-    mix(world.script.randomStateOf(id));
-    mix(world.script.memorySizeOf(id));
+    mixHashValue(Math.round(robots.x[id] * 100000));
+    mixHashValue(Math.round(robots.y[id] * 100000));
+    mixHashValue(robots.state[id]);
+    mixHashValue(robots.working[id]);
+    mixHashValue(robots.pinned[id]);
+    mixHashValue(robots.wander[id]);
+    mixHashValue(robots.goalX[id]);
+    mixHashValue(robots.goalY[id]);
+    mixHashValue(robots.pathIndex[id]);
+    mixHashValue(robots.pathLength[id]);
+    mixHashValue(robots.waitTicks[id]);
+    mixHashValue(robots.version[id]);
+    mixHashValue(robots.action[id]);
+    mixHashValue(robots.actionPhase[id]);
+    mixHashValue(Math.round(robots.actionProgress[id] * 100000));
+    mixHashValue(robots.actionTargetX[id]);
+    mixHashValue(robots.actionTargetY[id]);
+    mixHashValue(robots.actionReason[id]);
+    mixHashValue(robots.actionStartTick[id]);
+    mixHashValue(robots.actionCount[id]);
+    mixHashValue(Math.round(robots.softX[id] * 100000));
+    mixHashValue(Math.round(robots.softY[id] * 100000));
+    mixHashValue(robots.holding[id]);
+    mixHashValue(robots.inventoryBonus[id]);
+    mixHashValue(world.script.programIdOf(id));
+    mixHashValue(world.script.randomStateOf(id));
+    mixHashValue(world.script.memorySizeOf(id));
     for (let item = 0; item < ITEM_COUNT; item += 1) {
-      mix(robots.cargo[id * ITEM_COUNT + item]);
+      mixHashValue(robots.cargo[id * ITEM_COUNT + item]);
     }
   }
 
   for (const amount of world.resources) {
     if (amount > 0) {
-      mix(amount);
+      mixHashValue(amount);
     }
   }
 
   for (const structure of world.structures) {
-    mix(structure.id);
-    mixText(structure.kind);
-    mix(structure.x);
-    mix(structure.y);
-    mix(structure.rotation);
-    mix(structure.plan ? 1 : 0);
-    mix(structure.fuel);
-    mix(Math.round(structure.progress * 100000));
-    mixText(structure.recipe ?? "");
+    mixHashValue(structure.id);
+    mixHashText(structure.kind);
+    mixHashValue(structure.x);
+    mixHashValue(structure.y);
+    mixHashValue(structure.rotation);
+    mixHashValue(structure.plan ? 1 : 0);
+    mixHashValue(structure.fuel);
+    mixHashValue(Math.round(structure.progress * 100000));
+    mixHashText(structure.recipe ?? "");
     for (const count of structure.input) {
-      mix(count);
+      mixHashValue(count);
     }
     for (const count of structure.output) {
-      mix(count);
+      mixHashValue(count);
     }
     for (const tile of structure.tiles) {
-      mix(tile.x);
-      mix(tile.y);
+      mixHashValue(tile.x);
+      mixHashValue(tile.y);
     }
   }
 
   // Keep item order stable in the hash even if a future content file is reordered.
   for (const item of ITEM_KINDS) {
-    mixText(item);
+    mixHashText(item);
   }
 
-  return h >>> 0;
+  return hash >>> 0;
 }

@@ -6,18 +6,20 @@ import { ROCK } from "../../src/sim/terrain";
 import { hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
 
+/** Runs a seeded world without orders and returns its final state hash. */
 function run(seed: number, ticks: number): number {
   const world = createWorld(seed, 48);
-  for (let i = 0; i < ticks; i += 1) {
+  for (let tickIndex = 0; tickIndex < ticks; tickIndex += 1) {
     step(world);
   }
   return hashWorld(world);
 }
 
+/** Replays a fixed move-order script, optionally mirrored, for replay tests. */
 function runWithOrders(seed: number, reverse: boolean): number {
   const world = createWorld(seed, 64);
-  const ids = [0, 1, 2, 3, 4, 5, 6, 7];
-  const goals = reverse
+  const robotIds = [0, 1, 2, 3, 4, 5, 6, 7];
+  const destinations = reverse
     ? [
         { x: 20, y: 20 },
         { x: 90, y: 90 },
@@ -33,12 +35,12 @@ function runWithOrders(seed: number, reverse: boolean): number {
 
   for (let tick = 1; tick <= 240; tick += 1) {
     if (tick === 5 || tick === 45 || tick === 90) {
-      const goal = goals[(tick / 5) % goals.length];
+      const destination = destinations[(tick / 5) % destinations.length];
       queueOrder(world, {
         kind: "move",
-        ids: tick === 90 ? ids.slice(0, 4) : ids,
-        x: goal.x,
-        y: goal.y,
+        ids: tick === 90 ? robotIds.slice(0, 4) : robotIds,
+        x: destination.x,
+        y: destination.y,
       });
     }
     step(world);

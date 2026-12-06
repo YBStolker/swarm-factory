@@ -27,17 +27,21 @@ export function createLangClient(): LangClient {
     (reply: LangReply) => void
   >();
 
+  /** Resolves the waiter for one language-worker reply, if it is still active. */
   worker.onmessage = (event: MessageEvent<LangReply>): void => {
     const reply = event.data;
-    const resolve = pending.get(reply.id);
-    if (resolve !== undefined) {
+    const resolveReply = pending.get(reply.id);
+    if (resolveReply !== undefined) {
       pending.delete(reply.id);
-      resolve(reply);
+      resolveReply(reply);
     }
   };
 
-  /** Sends one request and resolves when the matching reply arrives. */
-  const request = (
+  /**
+   * Sends one language-worker request and resolves with the reply carrying the
+   * same id. A monotonically increasing id keeps concurrent checks independent.
+   */
+  const sendRequest = (
     message:
       | { type: "check"; source: string }
       | { type: "complete"; source: string; position: number }
@@ -52,7 +56,7 @@ export function createLangClient(): LangClient {
   return {
     /** Requests syntax and type diagnostics plus the function outline. */
     async check(source: string) {
-      const reply = await request({ type: "check", source });
+      const reply = await sendRequest({ type: "check", source });
       if (reply.type !== "checked") {
         return { diagnostics: [], outline: [] };
       }
@@ -60,7 +64,7 @@ export function createLangClient(): LangClient {
     },
     /** Requests completion entries at one source offset. */
     async complete(source: string, position: number) {
-      const reply = await request({ type: "complete", source, position });
+      const reply = await sendRequest({ type: "complete", source, position });
       return reply.type === "completed" ? reply.entries : [];
     },
     /** Terminates the language worker and drops pending requests. */

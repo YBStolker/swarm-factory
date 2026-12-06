@@ -195,7 +195,8 @@ function complete(source: string, position: number): LangCompletion[] {
   }));
 }
 
-scope.onmessage = (event: MessageEvent<LangRequest>): void => {
+/** Dispatches one language-worker request and posts the matching reply id. */
+function handleLanguageRequest(event: MessageEvent<LangRequest>): void {
   const request = event.data;
   let reply: LangReply;
   if (request.type === "check") {
@@ -214,4 +215,6 @@ scope.onmessage = (event: MessageEvent<LangRequest>): void => {
     };
   }
   scope.postMessage(reply);
-};
+}
+
+scope.onmessage = handleLanguageRequest;
