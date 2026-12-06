@@ -28,6 +28,8 @@ export interface RobotSave {
   path: Array<{ x: number; y: number }>;
   waitTicks: number;
   version: number;
+  softX: number;
+  softY: number;
   cargo: number[];
   action: number;
   actionPhase: number;
@@ -223,6 +225,8 @@ function isRobotSave(value: unknown): value is RobotSave {
     ) ||
     !isNonNegativeInt(value.waitTicks) ||
     !isNonNegativeInt(value.version) ||
+    !isNumber(value.softX) ||
+    !isNumber(value.softY) ||
     !isInventory(value.cargo) ||
     !isNonNegativeInt(value.action) ||
     !isNonNegativeInt(value.actionPhase) ||

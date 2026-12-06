@@ -228,7 +228,10 @@ lang worker
   radius. Snapshots are a packed `Float32Array`; the
   world-state message carries the smaller economy payload.
 - **Spatial hash.** Rebuilt from a tick-start snapshot, so separation is
-  order-independent. Neighbours are visited by `(distance, id)`.
+  order-independent. Neighbours are visited by `(distance, id)`. Nearby robots
+  scale desired speed down to 25% and add a smoothed repulsion term, so crowds
+  compress and flow instead of stopping dead. Group move orders claim distinct
+  nearby hexes to avoid everyone fighting for one tile.
 - **Hex A* + cache.** Six-connected flat-top hexes with hex-distance heuristic
   and `(f, h, node)` tie-breaking. Structures feed a blocking predicate and a
   path cache version. Eight searches run per tick. Movement ignores the waypoint

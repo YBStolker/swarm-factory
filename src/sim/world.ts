@@ -76,7 +76,9 @@ export { resourceKindAt } from "./terrain";
 export const STARTING_ROBOTS = 3;
 export const PATH_BUDGET = 8;
 const SUB_STEPS = 4;
-const SEPARATION_CAP = 0.65;
+const SEPARATION_CAP = 0.4;
+const CROWD_SLOW = 1.1;
+const SQUISH_SMOOTHING = 0.55;
 const WANDER_RETRY_TICKS = 30;
 const RESOURCE_AMOUNT = 200;
 
@@ -300,6 +302,7 @@ export function applyOrders(world: World): void {
       continue;
     }
 
+    const claimed = new Set<number>();
     for (const id of order.ids) {
       if (!isRobot(robots, id)) {
         continue;
@@ -317,8 +320,11 @@ export function applyOrders(world: World): void {
         const goal = nearestFreeTile(
           world,
           Math.floor(order.x),
-          Math.floor(order.y)
+          Math.floor(order.y),
+          12,
+          claimed
         );
+        claimed.add(tileKey(world, goal.x, goal.y));
         robots.goalX[id] = goal.x;
         robots.goalY[id] = goal.y;
         robots.state[id] = STATE_MOVING;
@@ -1092,14 +1098,34 @@ function moveRobots(world: World): void {
       }
     }
 
-    const [sepX, sepY] = separation(
+    const separationState = separation(
       world,
       id,
       stepLength * SEPARATION_CAP
     );
+    const slow = Math.max(
+      0.25,
+      Math.min(1, 1 - CROWD_SLOW * separationState.proximity)
+    );
+    desiredX *= slow;
+    desiredY *= slow;
 
-    const moveX = desiredX + sepX;
-    const moveY = desiredY + sepY;
+    // Smooth the repulsion so a crowded robot does not flip direction each tick.
+    robots.softX[id] =
+      robots.softX[id] * SQUISH_SMOOTHING +
+      separationState.x * (1 - SQUISH_SMOOTHING);
+    robots.softY[id] =
+      robots.softY[id] * SQUISH_SMOOTHING +
+      separationState.y * (1 - SQUISH_SMOOTHING);
+
+    let moveX = desiredX + robots.softX[id];
+    let moveY = desiredY + robots.softY[id];
+    const moveLength = Math.sqrt(moveX * moveX + moveY * moveY);
+    if (moveLength > stepLength) {
+      const scale = stepLength / moveLength;
+      moveX *= scale;
+      moveY *= scale;
+    }
     if (moveX !== 0 || moveY !== 0) {
       moveToward(
         robots,
@@ -1144,12 +1170,12 @@ function hasLineOfSight(
   return true;
 }
 
-/** Computes capped repulsion from the tick-start spatial snapshot. */
+/** Computes soft repulsion and the nearest-neighbour proximity from a snapshot. */
 function separation(
   world: World,
   id: number,
   cap: number
-): [number, number] {
+): { x: number; y: number; proximity: number } {
   const spatial = world.spatial;
   const sx = spatial.x(id);
   const sy = spatial.y(id);
@@ -1157,6 +1183,7 @@ function separation(
 
   let pushX = 0;
   let pushY = 0;
+  let proximity = 0;
 
   for (const other of neighbours) {
     if (other === id) {
@@ -1173,6 +1200,7 @@ function separation(
       } else {
         pushX += 1;
       }
+      proximity = 1;
       continue;
     }
 
@@ -1181,16 +1209,21 @@ function separation(
       continue;
     }
     const strength = (SEPARATION_RADIUS - distance) / SEPARATION_RADIUS;
+    proximity = Math.max(proximity, strength);
     pushX += (dx / distance) * strength;
     pushY += (dy / distance) * strength;
   }
 
   const pushLength = Math.sqrt(pushX * pushX + pushY * pushY);
   if (pushLength <= 0) {
-    return [0, 0];
+    return { x: 0, y: 0, proximity };
   }
 
-  return [(pushX / pushLength) * cap, (pushY / pushLength) * cap];
+  return {
+    x: (pushX / pushLength) * cap,
+    y: (pushY / pushLength) * cap,
+    proximity,
+  };
 }
 
 /** Assigns wander goals to idle wanderers. */
@@ -1752,9 +1785,13 @@ function nearestFreeTile(
   world: World,
   x: number,
   y: number,
-  maxRadius = 8
+  maxRadius = 8,
+  claimed?: ReadonlySet<number>
 ): { x: number; y: number } {
   return world.terrain.nearestFree(x, y, maxRadius, (tx, ty) => {
+    if (claimed?.has(tileKey(world, tx, ty))) {
+      return true;
+    }
     const center = hexCenter(tx, ty);
     return blockedAt(world, center.x, center.y);
   });

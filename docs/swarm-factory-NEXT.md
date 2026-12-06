@@ -113,6 +113,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — Crowd collision is now soft: the nearest neighbour scales desired
+  speed down to a 25% floor, repulsion is capped and smoothed over time, and a
+  group move order claims distinct nearby hexes instead of sending every robot
+  to the same tile. This removes the stop-start jitter in large selections.
 - 2026-12-06 — The player inventory and ground-stack storage were removed. Every
   item now lives in a robot's cargo or a structure's input/output/fuel buffer.
   Placement, crafting, deconstruction, collection, and direct deposit are funded

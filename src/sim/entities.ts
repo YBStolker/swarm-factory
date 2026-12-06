@@ -17,7 +17,8 @@ export const MAX_ROBOTS = 512;
 export const MAX_PATH = 512;
 export const ROBOT_SPEED = 3.2;
 export const ROBOT_RADIUS = 0.3;
-export const SEPARATION_RADIUS = 0.95;
+/** Soft personal-space radius; robots slow down before their discs touch. */
+export const SEPARATION_RADIUS = 0.9;
 
 /**
  * Columnar robot storage. Each property is its own array, so stepping 200
@@ -41,6 +42,9 @@ export class Robots {
   readonly waitTicks = new Uint16Array(MAX_ROBOTS);
   readonly version = new Uint32Array(MAX_ROBOTS);
   readonly pinned = new Uint8Array(MAX_ROBOTS);
+  /** Smoothed separation velocity, so crowded robots do not flip direction. */
+  readonly softX = new Float32Array(MAX_ROBOTS);
+  readonly softY = new Float32Array(MAX_ROBOTS);
 
   /** action, phase, progress, target, reason; see protocol.ts */
   readonly action = new Uint8Array(MAX_ROBOTS);
@@ -88,6 +92,8 @@ export class Robots {
     this.actionItem[id] = 255;
     this.actionStartTick[id] = 0;
     this.actionCount[id] = 0;
+    this.softX[id] = 0;
+    this.softY[id] = 0;
     return id;
   }
 

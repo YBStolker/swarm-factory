@@ -105,9 +105,10 @@ Collision is a velocity bias, never a constraint:
 
 Consequences that are deliberately not negotiable:
 
-- **Robots never block each other.** Repulsion is capped below desired speed
-  (about 70%), so a crowded robot still moves at ≥30% of its speed toward its
-  target. Jams slow the factory; they cannot stop it, and no action can hang.
+- **Robots never block each other.** Nearby robots scale desired speed down to
+  25% and add a smoothed repulsion term, so a crowded robot still progresses
+  toward its target. Jams slow the factory; they cannot stop it, and no action
+  can hang.
 - **No deadlock, so no API to detect it.** `moveTo` always arrives eventually and
   scripts never handle congestion. That is why `ctx.action` has no `blocked`
   flag.

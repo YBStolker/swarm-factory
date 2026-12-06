@@ -45,6 +45,8 @@ export function hashWorld(world: World): number {
     mix(robots.actionReason[id]);
     mix(robots.actionStartTick[id]);
     mix(robots.actionCount[id]);
+    mix(Math.round(robots.softX[id] * 100000));
+    mix(Math.round(robots.softY[id] * 100000));
     mix(world.script.programIdOf(id));
     mix(world.script.randomStateOf(id));
     mix(world.script.memorySizeOf(id));

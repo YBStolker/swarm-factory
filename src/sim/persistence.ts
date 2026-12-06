@@ -33,6 +33,8 @@ export function saveWorld(world: World): SaveGame {
       })),
       waitTicks: world.robots.waitTicks[id],
       version: world.robots.version[id],
+      softX: world.robots.softX[id],
+      softY: world.robots.softY[id],
       cargo: Array.from(
         world.robots.cargo.slice(id * ITEM_COUNT, (id + 1) * ITEM_COUNT)
       ),
@@ -114,6 +116,8 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
     robots.goalY[id] = entry.goalY;
     robots.waitTicks[id] = entry.waitTicks;
     robots.version[id] = entry.version;
+    robots.softX[id] = entry.softX;
+    robots.softY[id] = entry.softY;
     robots.pending[id] = 0;
     robots.pathIndex[id] = entry.pathIndex;
     robots.pathLength[id] = entry.pathLength;
