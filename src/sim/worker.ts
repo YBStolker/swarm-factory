@@ -17,8 +17,10 @@ import {
   R_ACTION_REASON,
   R_ACTION_X,
   R_ACTION_Y,
+  R_CAPACITY,
   R_CARGO,
   R_GOAL_X,
+  R_HOLDING,
   R_GOAL_Y,
   R_ID,
   R_KIND,
@@ -193,7 +195,13 @@ function toOrder(message: ToWorker): Order | null {
     case "craft":
       return { kind: "craft", ids: message.ids, recipe: message.recipe };
     case "collect":
-      return { kind: "collect", ids: message.ids, x: message.x, y: message.y };
+      return {
+        kind: "collect",
+        ids: message.ids,
+        x: message.x,
+        y: message.y,
+        item: message.item,
+      };
     case "deposit":
       return {
         kind: "deposit",
@@ -374,6 +382,8 @@ function postSnapshot(): void {
     for (let i = 0; i < ITEM_COUNT; i += 1) {
       entities[offset + cargoOffset + i] = robots.cargo[id * ITEM_COUNT + i];
     }
+    entities[offset + R_HOLDING] = robots.holding[id];
+    entities[offset + R_CAPACITY] = robots.capacity(id);
     entities[offset + itemOffset] = robots.action[id];
     entities[offset + R_ACTION_PHASE] = robots.actionPhase[id];
     entities[offset + R_ACTION_PROGRESS] = robots.actionProgress[id];

@@ -48,7 +48,7 @@ export interface Client {
   setColorblind(enabled: boolean): void;
   order(tool: "mine" | "take" | "put", x: number, y: number): void;
   craft(recipe: RecipeId): void;
-  collect(x: number, y: number): void;
+  collect(x: number, y: number, item?: ItemKind): void;
   deconstruct(x: number, y: number): void;
   deposit(x: number, y: number, item: ItemKind, count: number): void;
   cancelOrders(ids: readonly number[]): void;
@@ -283,9 +283,15 @@ export async function createClient(
     craft(recipe: RecipeId): void {
       worker.postMessage({ type: "craft", ids: scene.selection.slice(), recipe });
     },
-    /** Collects structure output into the current selection. */
-    collect(x: number, y: number): void {
-      worker.postMessage({ type: "collect", ids: scene.selection.slice(), x, y });
+    /** Collects structure output or one storage item into the current selection. */
+    collect(x: number, y: number, item?: ItemKind): void {
+      worker.postMessage({
+        type: "collect",
+        ids: scene.selection.slice(),
+        x,
+        y,
+        item,
+      });
     },
     /** Deconstructs into the current selection's cargo. */
     deconstruct(x: number, y: number): void {

@@ -35,8 +35,10 @@ import {
   R_ACTION_REASON,
   R_ACTION_X,
   R_ACTION_Y,
+  R_CAPACITY,
   R_CARGO,
   R_GOAL_X,
+  R_HOLDING,
   R_GOAL_Y,
   R_ID,
   R_KIND,
@@ -152,6 +154,18 @@ const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
   chest: 0xb08968,
 };
 
+/** Tint of the small held-item pip shown beside each robot. */
+const HELD_ITEM_COLORS: Readonly<Record<ItemKind, number>> = {
+  iron_ore: 0x9ca3af,
+  copper_ore: 0xc2703d,
+  coal: 0x64748b,
+  iron_plate: 0xdbe4ee,
+  copper_plate: 0xe08b52,
+  iron_gear: 0x94a3b8,
+  copper_wire: 0xf59e0b,
+  circuit: 0x4ade80,
+};
+
 export type SceneTool =
   | "select"
   | "mine"
@@ -191,6 +205,8 @@ export interface RobotView {
   actionY: number;
   actionReason: number;
   actionItem: number;
+  holding: ItemKind | null;
+  capacity: number;
   cargo: number[];
 }
 
@@ -271,13 +287,15 @@ export async function createScene(
   const buildLayer = new Graphics();
   const robotLayer = new Container();
   const ringLayer = new Container();
+  const heldLayer = new Container();
   const overlayLayer = new Graphics();
   worldLayer.addChild(
     terrainLayer,
     structureLayer,
     buildLayer,
     robotLayer,
-    ringLayer
+    ringLayer,
+    heldLayer
   );
   app.stage.addChild(worldLayer, overlayLayer);
 
@@ -285,6 +303,7 @@ export async function createScene(
   const ringTexture = makeRingTexture();
   const robotSprites: Sprite[] = [];
   const ringSprites: Sprite[] = [];
+  const heldSprites: Sprite[] = [];
 
   const camera = new Camera(MAP_PX_W, MAP_PX_H);
   let chunkSprites: ChunkSprite[] = [];
@@ -486,6 +505,9 @@ export async function createScene(
         continue;
       }
       total += current[offset + R_CARGO + index];
+      if (current[offset + R_HOLDING] === index + 1) {
+        total += 1;
+      }
     }
     return total;
   }
@@ -568,10 +590,12 @@ export async function createScene(
       const offset = i * ROBOT_STRIDE;
       const sprite = robotSprites[i];
       const ring = ringSprites[i];
+      const held = heldSprites[i];
 
       if (current[offset + R_KIND] !== KIND_ROBOT) {
         sprite.visible = false;
         ring.visible = false;
+        held.visible = false;
         continue;
       }
 
@@ -611,11 +635,24 @@ export async function createScene(
         ring.tint = isSelected ? ringPalette.selected : ringPalette.hover;
         ring.alpha = isSelected ? 1 : 0.7;
       }
+
+      const holdingCode = current[offset + R_HOLDING];
+      const holdingItem =
+        holdingCode === 0 ? null : ITEM_KINDS[holdingCode - 1] ?? null;
+      held.visible = holdingItem !== null;
+      if (holdingItem !== null) {
+        held.position.set(
+          HEX_ORIGIN_X + x * TILE + ROBOT_RADIUS + 3,
+          HEX_ORIGIN_Y + y * TILE - ROBOT_RADIUS - 3
+        );
+        held.tint = HELD_ITEM_COLORS[holdingItem];
+      }
     }
 
     for (let i = currentCount; i < robotSprites.length; i += 1) {
       robotSprites[i].visible = false;
       ringSprites[i].visible = false;
+      heldSprites[i].visible = false;
     }
 
     if (marquee !== null) {
@@ -700,6 +737,14 @@ export async function createScene(
       ring.visible = false;
       ringLayer.addChild(ring);
       ringSprites.push(ring);
+
+      const held = new Sprite(robotTexture);
+      held.anchor.set(0.5);
+      held.width = 7;
+      held.height = 7;
+      held.visible = false;
+      heldLayer.addChild(held);
+      heldSprites.push(held);
     }
   }
 
@@ -1088,6 +1133,11 @@ export async function createScene(
         actionY: current[offset + R_ACTION_Y],
         actionReason: current[offset + R_ACTION_REASON],
         actionItem: current[offset + R_ACTION_ITEM],
+        holding:
+          current[offset + R_HOLDING] === 0
+            ? null
+            : ITEM_KINDS[current[offset + R_HOLDING] - 1] ?? null,
+        capacity: current[offset + R_CAPACITY],
         cargo: Array.from(
           current.subarray(offset + R_CARGO, offset + R_CARGO + ITEM_COUNT)
         ),

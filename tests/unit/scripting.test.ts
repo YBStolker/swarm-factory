@@ -13,7 +13,7 @@ import {
 
 const MINE_AND_DELIVER = `
   export function main(ctx: RobotContext): Intent | null {
-    if (ctx.carrying("iron_ore") >= 3) {
+    if (ctx.carrying("iron_ore") >= 1) {
       return deliver(ctx);
     }
     return mineNearest(ctx);
@@ -38,7 +38,7 @@ const MINE_AND_DELIVER = `
     if (!ctx.isInRange(furnace.id)) {
       return ctx.moveTo(furnace.pos);
     }
-    return ctx.put(furnace.id, "iron_ore", 3);
+    return ctx.put(furnace.id, "iron_ore", 1);
   }
 `;
 
@@ -109,6 +109,7 @@ function placeRobot(world: World, id: number, x: number, y: number): void {
 
 /** Places a furnace next to the vein, paying from robot 0's cargo. */
 function placeFurnace(world: World, x: number, y: number): void {
+  world.robots.addInventoryCapacity(0, 50);
   world.robots.addCargo(0, "iron_plate", 6);
   queueOrder(world, {
     kind: "place",
@@ -123,7 +124,12 @@ function placeFurnace(world: World, x: number, y: number): void {
 
 /** Empties every robot so cargo/space assertions start from a known state. */
 function clearCargo(world: World): void {
-  world.robots.cargo.fill(0);
+  world.robots.clearAllCargo();
+}
+
+/** Simulates an inventory module on one robot. */
+function grantInventory(world: World, id: number, spaces: number): void {
+  world.robots.addInventoryCapacity(id, spaces);
 }
 
 describe("scripting runtime", () => {
@@ -226,12 +232,12 @@ describe("scripting runtime", () => {
 
     const inlinedSource = `
       export function main(ctx: RobotContext): Intent | null {
-        if (ctx.carrying("iron_ore") >= 3) {
+        if (ctx.carrying("iron_ore") >= 1) {
           const furnaces = ctx.scan("furnace");
           if (furnaces.length === 0) { return null; }
           const furnace = furnaces[0];
           if (!ctx.isInRange(furnace.id)) { return ctx.moveTo(furnace.pos); }
-          return ctx.put(furnace.id, "iron_ore", 3);
+          return ctx.put(furnace.id, "iron_ore", 1);
         }
         const veins = ctx.scan("iron_vein");
         if (veins.length === 0) { return null; }
@@ -288,6 +294,7 @@ describe("scripting runtime", () => {
       return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
     });
     clearCargo(world);
+    grantInventory(world, 0, 50);
     world.robots.addCargo(0, "iron_plate", 8);
     world.robots.addCargo(0, "iron_gear", 4);
     world.robots.addCargo(0, "circuit", 1);
@@ -329,6 +336,7 @@ describe("scripting runtime", () => {
     world.robots.clearPath(0);
     world.robots.clearAction(0);
     clearCargo(world);
+    grantInventory(world, 0, 50);
     world.robots.addCargo(0, "iron_plate", 8);
     world.robots.addCargo(0, "iron_gear", 4);
     world.robots.addCargo(0, "circuit", 1);

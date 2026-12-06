@@ -1,15 +1,17 @@
 import {
   ITEM_COUNT,
+  ITEM_KINDS,
   RECIPES_BY_ID,
   STRUCTURE_DEFS_BY_KIND,
   type BuildKind,
+  type ItemKind,
   type RecipeId,
   type StructureKind,
 } from "../content";
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -30,6 +32,10 @@ export interface RobotSave {
   version: number;
   softX: number;
   softY: number;
+  /** Item in the single holding slot, or null when empty. */
+  holding: ItemKind | null;
+  /** Inventory spaces installed by upgrade modules. */
+  inventoryBonus: number;
   cargo: number[];
   action: number;
   actionPhase: number;
@@ -269,6 +275,13 @@ function isRobotSave(value: unknown): value is RobotSave {
     !isNonNegativeInt(value.version) ||
     !isNumber(value.softX) ||
     !isNumber(value.softY) ||
+    !(
+      value.holding === null ||
+      (typeof value.holding === "string" &&
+        ITEM_KINDS.includes(value.holding as ItemKind))
+    ) ||
+    !isNonNegativeInt(value.inventoryBonus) ||
+    value.inventoryBonus > 0xffff ||
     !isInventory(value.cargo) ||
     !isNonNegativeInt(value.action) ||
     !isNonNegativeInt(value.actionPhase) ||

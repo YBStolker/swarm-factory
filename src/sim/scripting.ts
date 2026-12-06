@@ -1,9 +1,7 @@
 import {
   INTERACT_RADIUS,
-  ITEM_COUNT,
   ITEM_INDEX,
   ITEM_KINDS,
-  ROBOT_CAPACITY,
   SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
   isStorageKind,
@@ -334,7 +332,7 @@ export class ScriptRuntime {
       y: robots.y[id],
       tileX: tile.x,
       tileY: tile.y,
-      capacity: ROBOT_CAPACITY,
+      capacity: robots.capacity(id),
       time: world.time,
       memory: instance.memory,
       random: () => instance.nextRandom(),
@@ -511,13 +509,11 @@ function structureData(structure: Structure): ScriptObject {
 
 /** Builds the frozen `data` object for a robot hit. */
 function robotData(world: World, id: number): ScriptObject {
-  const offset = id * ITEM_COUNT;
+  const robots = world.robots;
+  const carrying = ITEM_KINDS.map((item) => robots.carried(id, item));
   return frozenObject([
-    [
-      "carrying",
-      inventoryObject(Array.from(world.robots.cargo.slice(offset, offset + ITEM_COUNT))),
-    ],
-    ["capacity", ROBOT_CAPACITY],
+    ["carrying", inventoryObject(carrying)],
+    ["capacity", robots.capacity(id)],
   ]);
 }
 

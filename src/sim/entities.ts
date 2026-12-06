@@ -3,6 +3,7 @@ import { hexCenter } from "./hex";
 import {
   ITEM_COUNT,
   ITEM_INDEX,
+  ITEM_KINDS,
   ROBOT_CAPACITY,
   type ItemKind,
 } from "../content";
@@ -57,8 +58,15 @@ export class Robots {
   readonly actionStartTick = new Uint32Array(MAX_ROBOTS);
   readonly actionCount = new Uint16Array(MAX_ROBOTS);
 
-  /** Per-robot cargo: robot i owns the slice at i * ITEM_COUNT. */
+  /**
+   * Separate inventory, excluding the holding slot: robot i owns the slice at
+   * i * ITEM_COUNT. Capacity is zero until an inventory module is installed.
+   */
   readonly cargo = new Uint16Array(MAX_ROBOTS * ITEM_COUNT);
+  /** Item in the holding slot, stored as item index + 1; 0 means empty. */
+  readonly holding = new Uint8Array(MAX_ROBOTS);
+  /** Inventory spaces installed by upgrade modules. */
+  readonly inventoryBonus = new Uint16Array(MAX_ROBOTS);
 
   /** Flat paths: robot i owns the slice at i * MAX_PATH. */
   readonly pathX = new Float32Array(MAX_ROBOTS * MAX_PATH);
@@ -94,16 +102,33 @@ export class Robots {
     this.actionCount[id] = 0;
     this.softX[id] = 0;
     this.softY[id] = 0;
+    this.holding[id] = 0;
+    this.inventoryBonus[id] = 0;
     return id;
   }
 
-  /** Returns how many of one item a robot carries. */
+  /** Returns how many of one item a robot carries, including its held item. */
   carried(id: number, item: ItemKind): number {
-    return this.cargo[id * ITEM_COUNT + ITEM_INDEX[item]];
+    const index = ITEM_INDEX[item];
+    return (
+      this.cargo[id * ITEM_COUNT + index] +
+      (this.holding[id] === index + 1 ? 1 : 0)
+    );
   }
 
-  /** Sums every cargo slot for one robot. */
-  cargoCount(id: number): number {
+  /** Returns the item code in the holding slot (item index + 1, or 0). */
+  holdingCode(id: number): number {
+    return this.holding[id];
+  }
+
+  /** Returns the item currently in the holding slot. */
+  heldItem(id: number): ItemKind | null {
+    const code = this.holding[id];
+    return code === 0 ? null : ITEM_KINDS[code - 1] ?? null;
+  }
+
+  /** Returns how many items are stowed in the separate inventory. */
+  inventoryCount(id: number): number {
     let total = 0;
     const offset = id * ITEM_COUNT;
     for (let i = 0; i < ITEM_COUNT; i += 1) {
@@ -112,25 +137,90 @@ export class Robots {
     return total;
   }
 
-  /** Returns the remaining cargo capacity for one robot. */
+  /** Sums the holding slot and separate inventory for one robot. */
+  cargoCount(id: number): number {
+    return this.inventoryCount(id) + (this.holding[id] === 0 ? 0 : 1);
+  }
+
+  /** Total capacity: base holding slot plus installed inventory modules. */
+  capacity(id: number): number {
+    return ROBOT_CAPACITY + this.inventoryBonus[id];
+  }
+
+  /** Inventory capacity added by modules. */
+  inventoryCapacity(id: number): number {
+    return this.inventoryBonus[id];
+  }
+
+  /** Free inventory spaces, excluding the holding slot. */
+  inventorySpace(id: number): number {
+    return Math.max(0, this.inventoryCapacity(id) - this.inventoryCount(id));
+  }
+
+  /** Returns the remaining total capacity for one robot. */
   cargoSpace(id: number): number {
-    return Math.max(0, ROBOT_CAPACITY - this.cargoCount(id));
+    return Math.max(0, this.capacity(id) - this.cargoCount(id));
   }
 
-  /** Adds cargo up to capacity and returns the amount accepted. */
+  /** Installs inventory spaces from an upgrade module. */
+  addInventoryCapacity(id: number, spaces: number): void {
+    const amount = Math.max(0, Math.floor(spaces));
+    this.inventoryBonus[id] = Math.min(0xffff, this.inventoryBonus[id] + amount);
+  }
+
+  /** Moves the held item into free inventory space. */
+  stowHolding(id: number): boolean {
+    const code = this.holding[id];
+    if (code === 0) {
+      return true;
+    }
+    if (this.inventorySpace(id) <= 0) {
+      return false;
+    }
+    this.cargo[id * ITEM_COUNT + code - 1] += 1;
+    this.holding[id] = 0;
+    return true;
+  }
+
+  /**
+   * Adds items to the holding slot first and stows the previous held item into
+   * inventory before taking a different item.
+   */
   addCargo(id: number, item: ItemKind, count: number): number {
-    const index = id * ITEM_COUNT + ITEM_INDEX[item];
-    const added = Math.min(Math.max(0, count), this.cargoSpace(id));
-    this.cargo[index] += added;
-    return added;
+    let remaining = Math.min(Math.max(0, count), this.cargoSpace(id));
+    const accepted = remaining;
+    while (remaining > 0) {
+      if (this.holding[id] === 0) {
+        this.holding[id] = ITEM_INDEX[item] + 1;
+        remaining -= 1;
+        continue;
+      }
+      if (!this.stowHolding(id)) {
+        break;
+      }
+    }
+    return accepted - remaining;
   }
 
-  /** Removes up to the carried amount and returns the amount moved. */
+  /** Removes inventory items first, then the held item. */
   removeCargo(id: number, item: ItemKind, count: number): number {
-    const index = id * ITEM_COUNT + ITEM_INDEX[item];
-    const removed = Math.min(Math.max(0, count), this.cargo[index]);
-    this.cargo[index] -= removed;
-    return removed;
+    let remaining = Math.min(Math.max(0, count), this.carried(id, item));
+    const removed = remaining;
+    const index = ITEM_INDEX[item];
+    const stored = Math.min(this.cargo[id * ITEM_COUNT + index], remaining);
+    this.cargo[id * ITEM_COUNT + index] -= stored;
+    remaining -= stored;
+    if (remaining > 0 && this.holding[id] === index + 1) {
+      this.holding[id] = 0;
+      remaining -= 1;
+    }
+    return removed - remaining;
+  }
+
+  /** Empties the holding slot and separate inventory for every robot. */
+  clearAllCargo(): void {
+    this.cargo.fill(0);
+    this.holding.fill(0);
   }
 
   /** Resets executor fields while preserving pinned work. */

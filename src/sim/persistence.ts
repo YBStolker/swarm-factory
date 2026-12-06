@@ -1,4 +1,4 @@
-import { ITEM_COUNT, type RecipeId } from "../content";
+import { ITEM_COUNT, ITEM_INDEX, type RecipeId } from "../content";
 import type { SaveGame, RobotSave, StructureSave } from "../save/schema";
 import { SAVE_VERSION } from "../save/schema";
 import { MAX_PATH, Robots } from "./entities";
@@ -35,6 +35,8 @@ export function saveWorld(world: World): SaveGame {
       version: world.robots.version[id],
       softX: world.robots.softX[id],
       softY: world.robots.softY[id],
+      holding: world.robots.heldItem(id),
+      inventoryBonus: world.robots.inventoryBonus[id],
       cargo: Array.from(
         world.robots.cargo.slice(id * ITEM_COUNT, (id + 1) * ITEM_COUNT)
       ),
@@ -119,6 +121,9 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
     robots.version[id] = entry.version;
     robots.softX[id] = entry.softX;
     robots.softY[id] = entry.softY;
+    robots.holding[id] =
+      entry.holding === null ? 0 : ITEM_INDEX[entry.holding] + 1;
+    robots.inventoryBonus[id] = entry.inventoryBonus;
     robots.pending[id] = 0;
     robots.pathIndex[id] = entry.pathIndex;
     robots.pathLength[id] = entry.pathLength;

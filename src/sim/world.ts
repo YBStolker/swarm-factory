@@ -126,7 +126,13 @@ export type Order =
     }
   | { kind: "deconstruct"; ids: readonly number[]; x: number; y: number }
   | { kind: "craft"; ids: readonly number[]; recipe: RecipeId }
-  | { kind: "collect"; ids: readonly number[]; x: number; y: number }
+  | {
+      kind: "collect";
+      ids: readonly number[];
+      x: number;
+      y: number;
+      item?: ItemKind;
+    }
   | {
       kind: "deposit";
       ids: readonly number[];
@@ -453,7 +459,13 @@ function applyPlayerOrder(
       }
     | { kind: "deconstruct"; ids: readonly number[]; x: number; y: number }
     | { kind: "craft"; ids: readonly number[]; recipe: RecipeId }
-    | { kind: "collect"; ids: readonly number[]; x: number; y: number }
+    | {
+        kind: "collect";
+        ids: readonly number[];
+        x: number;
+        y: number;
+        item?: ItemKind;
+      }
     | {
         kind: "deposit";
         ids: readonly number[];
@@ -478,7 +490,7 @@ function applyPlayerOrder(
   } else if (order.kind === "craft") {
     craftItem(world, order.ids, order.recipe);
   } else if (order.kind === "collect") {
-    collectAt(world, order.ids, order.x, order.y);
+    collectAt(world, order.ids, order.x, order.y, order.item);
   } else {
     depositPlayerItem(
       world,
@@ -978,15 +990,12 @@ function runActionWork(world: World, id: number): void {
       if (itemFilter !== 255 && index !== itemFilter) {
         continue;
       }
-      const count = Math.min(
-        robots.cargo[id * ITEM_COUNT + index],
-        remaining
-      );
+      const item = ITEM_KINDS[index];
+      const count = Math.min(robots.carried(id, item), remaining);
       if (count <= 0) {
         continue;
       }
       offered += count;
-      const item = ITEM_KINDS[index];
       const moved = depositToStructure(structure, item, count);
       robots.removeCargo(id, item, moved);
       accepted += moved;
@@ -1488,7 +1497,7 @@ function selectionInventory(world: World, ids: readonly number[]): number[] {
   const total = emptyInventory();
   for (const id of ids) {
     for (let index = 0; index < ITEM_COUNT; index += 1) {
-      total[index] += world.robots.cargo[id * ITEM_COUNT + index];
+      total[index] += world.robots.carried(id, ITEM_KINDS[index]);
     }
   }
   return total;
@@ -1694,7 +1703,8 @@ function collectAt(
   world: World,
   ids: readonly number[],
   x: number,
-  y: number
+  y: number,
+  only?: ItemKind
 ): void {
   const structure = structureAt(world, x, y);
   if (structure === null) {
@@ -1709,6 +1719,9 @@ function collectAt(
 
   let moved = 0;
   for (const item of ITEM_KINDS) {
+    if (only !== undefined && item !== only) {
+      continue;
+    }
     const index = ITEM_INDEX[item];
     const source = isStorageKind(structure.kind)
       ? structure.input
@@ -2103,7 +2116,7 @@ export function structureList(): readonly StructureKind[] {
   return STRUCTURE_DEFS.map((def) => def.kind);
 }
 
-/** Returns the shared robot cargo capacity. */
+/** Returns the base carrying capacity of a robot with no modules. */
 export function robotCapacity(): number {
   return ROBOT_CAPACITY;
 }

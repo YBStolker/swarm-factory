@@ -1,9 +1,9 @@
-/** The starter program: mine three ore, then walk to a furnace and put them in. */
+/** The starter program: mine one ore, then walk to a furnace and put it in. */
 export const DEFAULT_SCRIPT = `
 // One robot: mine iron, carry it to the nearest furnace, repeat.
 // Helpers are ordinary functions and are hoisted, so order does not matter.
 export function main(ctx: RobotContext): Intent | null {
-  if (ctx.carrying("iron_ore") >= 3) {
+  if (ctx.carrying("iron_ore") >= 1) {
     return deliver(ctx);
   }
   return mineNearest(ctx);
@@ -30,7 +30,7 @@ function deliver(ctx: RobotContext): Intent | null {
   if (!ctx.isInRange(furnace.id)) {
     return ctx.moveTo(furnace.pos);
   }
-  return ctx.put(furnace.id, "iron_ore", 3);
+  return ctx.put(furnace.id, "iron_ore", 1);
 }
 `.trim();
 

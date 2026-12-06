@@ -45,9 +45,10 @@ export const REASON_UNREACHABLE = 7;
 
 /**
  * Snapshot rows: x, y, kind, id, state, speed, pathIndex, pathLength, goalX,
- * goalY, working, wandering, then cargo counts, then action fields.
+ * goalY, working, wandering, then inventory counts, action fields, the held
+ * item code, and total capacity.
  */
-export const ROBOT_STRIDE = 12 + ITEM_COUNT + 8;
+export const ROBOT_STRIDE = 12 + ITEM_COUNT + 10;
 export const R_X = 0;
 export const R_Y = 1;
 export const R_KIND = 2;
@@ -69,6 +70,8 @@ export const R_ACTION_X = 16 + ITEM_COUNT;
 export const R_ACTION_Y = 17 + ITEM_COUNT;
 export const R_ACTION_REASON = 18 + ITEM_COUNT;
 export const R_ACTION_ITEM = 19 + ITEM_COUNT;
+export const R_HOLDING = 20 + ITEM_COUNT;
+export const R_CAPACITY = 21 + ITEM_COUNT;
 
 export type ToWorker =
   | { type: "hello" }
@@ -113,7 +116,13 @@ export type ToWorker =
     }
   | { type: "deconstruct"; ids: readonly number[]; x: number; y: number }
   | { type: "craft"; ids: readonly number[]; recipe: RecipeId }
-  | { type: "collect"; ids: readonly number[]; x: number; y: number }
+  | {
+      type: "collect";
+      ids: readonly number[];
+      x: number;
+      y: number;
+      item?: ItemKind;
+    }
   | {
       type: "deposit";
       ids: readonly number[];

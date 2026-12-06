@@ -345,14 +345,17 @@ classroom mode, mod API, Steam via Tauri, **robot upgrades (§11)**.
 
 ## 11. Post-v1.0: robot upgrades
 
-**Status: parked.** Deliberately after v1.0. Nothing in M0–M7 implements this.
-The only obligation on v1.0 is not to make it expensive later — see "What v1.0
-must do now" below.
+**Status: partially landed.** The base robot now has a one-item holding slot and
+zero inventory spaces, so inventory space is explicitly an upgrade-module stat.
+The module item, installation UI, and the other upgrade stats remain future
+work.
 
 ### The model
 
 - A robot has exactly **one upgrade slot**.
 - The slot takes one **upgrade module**, which improves one stat.
+- The base chassis carries one item in its holding slot. A separate inventory
+  starts at zero spaces; inventory modules add those spaces.
 - Upgradeable stats: walk speed, mine speed, inventory space, script clock speed.
 - These four are the initial set. The mechanism generalises to any chassis stat;
   `ctx.scanRadius` and `ctx.interactRadius` are the obvious next candidates,

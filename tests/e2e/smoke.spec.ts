@@ -214,18 +214,31 @@ test("middle-drag pans and right-drag does not", async ({ page }) => {
   expect((await page.screenshot({ clip })).equals(before)).toBe(false);
 });
 
-test("builds another robot from selected cargo", async ({ page }) => {
+test("default robots hold one item each", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await claimStartingKit(page);
+  await selectStartingRobots(page);
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId("target")).toContainText("hub");
 
-  // Pan the known free ore hex into the clickable area, then place one robot.
-  await panMap(page);
-  await page.getByTestId("build-robot").click();
-  await page.mouse.click(990, 160);
-  await expect(page.getByTestId("notice")).toContainText("robot built");
-  await expect(page.getByTestId("entities")).toHaveText("4");
+  await page.getByTestId("withdraw-iron_plate").click();
+  const cargo = page.getByTestId("selection-cargo");
+  await expect(cargo).toContainText("iron_plate ×3");
+
+  await page.getByTestId("withdraw-coal").click();
+  await expect(page.getByTestId("notice")).toContainText("Nothing to collect");
+  await expect(cargo).toContainText("iron_plate ×3");
+  await expect(cargo).not.toContainText("coal");
+
+  // The top robot shows its held item and has no inventory spaces yet.
+  await page.mouse.click(665, 129);
+  await expect(page.getByTestId("robot-holding")).toHaveText("iron_plate");
+  await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
 
 test("saves and loads the world through the autosave slot", async ({ page }) => {
@@ -265,7 +278,15 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await claimStartingKit(page);
+  await selectStartingRobots(page);
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId("target")).toContainText("hub");
+  await page.getByTestId("withdraw-iron_plate").click();
+  await expect(page.getByTestId("notice")).toContainText("Collected storage");
 
   // Pan the iron patch into the clickable area with a middle-button drag.
   await panMap(page);
@@ -274,10 +295,16 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.mouse.click(990, 160);
   await page.waitForTimeout(300);
   await page.getByRole("button", { name: "select", exact: true }).click();
-  await page.mouse.click(990, 160);
 
+  // The hub has moved with the camera; its right edge is still visible.
+  await page.mouse.click(370, 220);
+  await expect(page.getByTestId("target")).toContainText("hub");
+  await page.getByTestId("withdraw-coal").click();
+  await expect(page.getByTestId("notice")).toContainText("Collected storage");
+
+  await page.mouse.click(990, 160);
   await expect(page.getByTestId("target")).toContainText("drill");
-  await page.getByRole("button", { name: /^coal .10$/ }).click();
+  await page.getByTestId("deposit-coal").click();
   await page.getByRole("button", { name: /^4/ }).click();
 
   await expect(page.getByTestId("target")).toContainText("iron_ore", {

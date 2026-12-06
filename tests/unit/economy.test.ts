@@ -39,7 +39,14 @@ function totalItems(inventory: readonly number[]): number {
 
 /** Empties every robot so cargo assertions start from a known state. */
 function clearCargo(world: World): void {
-  world.robots.cargo.fill(0);
+  world.robots.clearAllCargo();
+}
+
+/** Simulates installed inventory modules for bulk-cargo tests. */
+function grantInventory(world: World, spaces: number): void {
+  for (let id = 0; id < world.robots.count; id += 1) {
+    world.robots.addInventoryCapacity(id, spaces);
+  }
 }
 
 /** Collects the starting hub's kit into all robots. */
@@ -48,6 +55,7 @@ function claimStartingKit(world: World): void {
   if (hub === undefined) {
     return;
   }
+  grantInventory(world, 50);
   queueOrder(world, {
     kind: "collect",
     ids: allIds(world),
@@ -261,6 +269,7 @@ describe("economy", () => {
     const cargo =
       world.robots.cargoCount(0);
     expect(cargo).toBeGreaterThan(0);
+    expect(world.robots.heldItem(0)).not.toBeNull();
     expect(
       world.robots.carried(0, "iron_ore") +
         world.robots.carried(0, "copper_ore") +
@@ -330,6 +339,7 @@ describe("economy", () => {
       return;
     }
     clearCargo(world);
+    world.robots.addInventoryCapacity(0, 50);
     const start = world.terrain.nearestFree(hub.x + 6, hub.y, 16, (x, y) => {
       if (
         world.terrain.isBlocked(x, y) ||
@@ -403,6 +413,7 @@ describe("economy", () => {
     const world = createWorld(19, 4);
     const tile = freeTile(world, 64, 64);
     clearCargo(world);
+    world.robots.addInventoryCapacity(0, 10);
     const neighbor = hexNeighbors(tile.x, tile.y)[0];
     const center = hexCenter(neighbor.x, neighbor.y);
     world.robots.x[0] = center.x;

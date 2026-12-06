@@ -25,9 +25,9 @@ like. Each robot gets its own module instance, so top-level state and
   production.
 - **Grow the factory** by building more robots from plates, gears, circuits,
   and wire.
-- **Physical storage only**: every item sits in a robot's cargo or a structure's
-  buffer. The hub stores three chests' worth; there is no global player
-  inventory.
+- **Physical storage only**: every item sits in a robot's one-item holding
+  slot, its module-backed inventory, or a structure's buffer. The hub stores
+  three chests' worth; there is no global player inventory or ground storage.
 - **Save anywhere**: autosave to IndexedDB, or export/import JSON.
 - **No backend, no accounts, no network calls.** The whole game is a static
   bundle; scripts run in a sandbox with no host capabilities.

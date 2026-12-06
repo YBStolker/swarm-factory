@@ -639,10 +639,11 @@ export function App() {
                 target={stats.target}
                 inventory={selectedInventory}
                 hasSelection={selection.length > 0}
-                onCollect={() =>
+                onCollect={(item) =>
                   clientRef.current?.collect(
                     stats.target?.x ?? 0,
-                    stats.target?.y ?? 0
+                    stats.target?.y ?? 0,
+                    item
                   )
                 }
                 onDeconstruct={() =>
@@ -743,6 +744,8 @@ function RobotDetails({
     item,
     count: robot.cargo[ITEM_INDEX[item]] ?? 0,
   })).filter((entry) => entry.count > 0);
+  const inventoryCount = cargo.reduce((sum, entry) => sum + entry.count, 0);
+  const inventoryCapacity = Math.max(0, robot.capacity - 1);
 
   return (
     <>
@@ -791,11 +794,15 @@ function RobotDetails({
             ? ` ${Math.round(robot.actionProgress * 100)}%`
             : ""}
         </dd>
-        <dt>cargo</dt>
-        <dd>
+        <dt>holding</dt>
+        <dd data-testid="robot-holding">{robot.holding ?? "empty"}</dd>
+        <dt>inventory</dt>
+        <dd data-testid="robot-inventory">
           {cargo.length === 0
-            ? "empty"
-            : cargo.map((entry) => `${entry.item} ×${entry.count}`).join(", ")}
+            ? `empty (0/${inventoryCapacity})`
+            : `${cargo
+                .map((entry) => `${entry.item} ×${entry.count}`)
+                .join(", ")} (${inventoryCount}/${inventoryCapacity})`}
         </dd>
         {script !== undefined && (
           <>
@@ -848,13 +855,17 @@ function Diagnostics({
     message = actionFailureHelp(robot.actionReason);
     tone = "error";
   } else if (script === undefined) {
-    message = "This robot has no program. Select it and press program.";
+    message = "This robot has no program. Open the editor and deploy one.";
   } else if (robot.working || robot.state === STATE_WORKING) {
     message = "Working as instructed.";
   } else if (robot.state === STATE_IDLE) {
     message = "The script returned null or has no current target.";
-  } else if (robot.cargo.reduce((sum, count) => sum + count, 0) >= 50) {
-    message = "Cargo is full. Deliver or take something before mining again.";
+  } else if (
+    robot.cargo.reduce((sum, count) => sum + count, 0) +
+      (robot.holding === null ? 0 : 1) >=
+    robot.capacity
+  ) {
+    message = "Holding slot and inventory are full. Deliver something first.";
   } else {
     message = "Moving toward the current intent.";
   }
@@ -877,7 +888,7 @@ function actionFailureHelp(reason: number): string {
     case 2:
       return "No target there. The resource may be empty or the structure removed.";
     case 3:
-      return "Full. Empty the cargo or structure before retrying.";
+      return "Full. Empty the holding slot, inventory, or structure before retrying.";
     case 4:
       return "Empty. There was nothing to take.";
     case 5:
@@ -931,7 +942,7 @@ interface TargetDetailsProps {
   target: NonNullable<Stats["target"]>;
   inventory: readonly number[];
   hasSelection: boolean;
-  onCollect(): void;
+  onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
   onOrder(order: "mine" | "take" | "put"): void;
   onDeposit(item: ItemKind): void;
@@ -995,7 +1006,7 @@ interface StructureDetailsProps {
   structure: StructureState;
   inventory: readonly number[];
   hasSelection: boolean;
-  onCollect(): void;
+  onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
   onOrder(order: "take" | "put"): void;
   onDeposit(item: ItemKind): void;
@@ -1014,6 +1025,9 @@ function StructureDetails({
   const def = STRUCTURE_DEFS_BY_KIND[structure.kind];
   const storage = structure.kind === "hub" || structure.kind === "chest";
   const relevant = depositItems(structure);
+  const stored = ITEM_KINDS.filter(
+    (item) => (structure.input[ITEM_INDEX[item]] ?? 0) > 0
+  );
   const input = formatItems(structure.input);
   const output = formatItems(structure.output);
 
@@ -1053,7 +1067,11 @@ function StructureDetails({
       </dl>
 
       <div className="actions">
-        <button type="button" disabled={!hasSelection} onClick={onCollect}>
+        <button
+          type="button"
+          disabled={!hasSelection}
+          onClick={() => onCollect()}
+        >
           {storage ? "Collect storage" : "Collect output"}
         </button>
         {hasSelection && (
@@ -1078,6 +1096,23 @@ function StructureDetails({
         )}
       </div>
 
+      {storage && stored.length > 0 && (
+        <div className="deposit">
+          <h3>withdraw to selected</h3>
+          {stored.map((item) => (
+            <button
+              key={item}
+              type="button"
+              data-testid={`withdraw-${item}`}
+              disabled={!hasSelection}
+              onClick={() => onCollect(item)}
+            >
+              {item} ×{Math.min(10, structure.input[ITEM_INDEX[item]] ?? 0)}
+            </button>
+          ))}
+        </div>
+      )}
+
       {relevant.length > 0 && (
         <div className="deposit">
           <h3>deposit from selected cargo</h3>
@@ -1087,6 +1122,7 @@ function StructureDetails({
               <button
                 key={item}
                 type="button"
+                data-testid={`deposit-${item}`}
                 disabled={count <= 0}
                 onClick={() => onDeposit(item)}
               >
@@ -1128,6 +1164,9 @@ function emptySelectedInventory(selection: readonly RobotView[]): number[] {
   for (const robot of selection) {
     for (const item of ITEM_KINDS) {
       total[ITEM_INDEX[item]] += robot.cargo[ITEM_INDEX[item]] ?? 0;
+    }
+    if (robot.holding !== null) {
+      total[ITEM_INDEX[robot.holding]] += 1;
     }
   }
   return total;

@@ -9,7 +9,7 @@ contract, the M0 spike, and the escape suite.
 **Status: v1.0 - shipped.** The worker owns a fixed-step world with a finite
 flat-top hex map, a seven-tile starting hub, 3 starting robots (hundreds
 supported), structures, fuel, crafting, and executor actions. Items live only in
-robot cargo and structure buffers. A sandboxed TypeScript subset interpreter
+a robot's holding slot, its module-backed inventory, or structure buffers. A sandboxed TypeScript subset interpreter
 runs one module per robot: helpers, closures, arrays, module state, seeded
 randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
@@ -68,18 +68,19 @@ horizontal (stacked) and vertical (side-by-side) orientation. The chosen layout
 is remembered in localStorage.
 
 The inspector pins a selection as working robots (they ignore separation) or
-resumes/stops wandering. It also shows cargo and the current executor action.
-The target panel shows structure buffers, storage contents, fuel, progress, and
-recipe. It can collect output into selected robots, deposit from their cargo,
-deconstruct into their cargo, or send the selected robots to mine/take/put.
-Hubs and chests show their shared storage capacity instead of processing state.
+resumes/stops wandering. It shows the held item, the separate inventory, and the
+current executor action. The target panel shows structure buffers, storage
+contents, fuel, progress, and recipe. It can collect output into selected robots,
+withdraw a chosen item from storage, deposit from carried items, or send the
+selected robots to mine/take/put. Hubs and chests show their shared storage
+capacity instead of processing state.
 
 ## Economy
 
 - **Items.** Iron ore, copper ore, coal, iron plate, copper plate, iron gear,
-  copper wire, circuit. Every item lives in robot cargo or in a structure's
-  input, output, or fuel buffer; there is no player inventory and no ground
-  storage.
+  copper wire, circuit. Every item lives in a robot's holding slot, its separate
+  inventory, or a structure's input, output, or fuel buffer. There is no player
+  inventory and no ground storage.
 - **Resources.** Iron, copper, and coal tiles each hold 200 units. A drill mines
   the tile under it; when the tile is exhausted the drill stops.
 - **Structures.** The fixed starting hub (7 hexes, 600 storage), drill (3 iron
@@ -93,8 +94,9 @@ Hubs and chests show their shared storage capacity instead of processing state.
 - **Fuel.** Coal is 10 fuel units. Drills and furnaces consume 1 fuel per craft;
   assemblers do not burn fuel. Coal goes to the fuel slot automatically.
 - **Crafting.** The recipe browser hand-crafts from the selected robots'
-  combined cargo and puts the output back into that cargo. Placement,
-  deconstruction, and direct deposit/collect all use the selected robots.
+  combined holding slots and inventories and puts the output back into that
+  cargo. Placement, deconstruction, and direct deposit/collect all use the
+  selected robots.
 - **Deconstruction.** Deconstructing a structure refunds its build cost into
   the selected robots but destroys every stored input, output, and fuel unit.
   If the selected robots cannot hold the refund, the structure stays intact.
@@ -102,20 +104,28 @@ Hubs and chests show their shared storage capacity instead of processing state.
   2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
   "robot", tile)` pays from the building robot's cargo. New robots start idle
   and scriptless, ready to be selected and programmed.
+- **Holding and inventory.** Every robot has one holding slot and a separate
+  inventory. The base chassis has **zero inventory spaces**: inventory space is
+  an upgrade module, not a base stat. Picking up a new item automatically stows
+  the currently held item first when there is inventory room; otherwise the
+  pickup fails. The held item is drawn beside the robot and shown in the
+  inspector. Saving and loading preserves the holding slot, inventory, and
+  installed spaces.
 - **Starting kit.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate, 12
   copper plate, 10 iron gear, 4 copper wire, and 3 circuit, stored in the
-  central hub. The three robots spawn on the ring around it, so the first move
-  is to collect the kit into their cargo (or leave it in the hub for later).
-  Enough to build the first drill/furnace and start a loop.
+  central hub. The three robots spawn on the ring around it. With one holding
+  slot each, use the storage withdraw buttons to pull exactly the items needed;
+  a general collect fills only the free slots.
 
 ## Balance
 
-The starting kit in the hub (24 iron plate, 12 copper plate, 10 iron gear,
-4 copper wire, 3 circuit, 40 coal, 30 iron ore, 15 copper ore) fits into the
-three robots' combined cargo and is enough for the first drill, furnace, and
-robot, plus an assembler if the player chooses the order carefully. The second robot needs a working plate/gear/circuit line, which is
-the intended mid-game goal; the exact wall-clock time depends on how much
-infrastructure the player builds first.
+The starting kit in the hub is unchanged, but the base robots can carry only one
+item each, so the whole kit no longer fits into the starting crew at once.
+Withdrawing specific items from the hub is the intended early-game rhythm.
+Inventory modules are the upgrade path for larger loads; the module item and
+installation UI are not in this build yet, so treat the current build order as
+work in progress. The second robot still needs a working plate/gear/circuit
+line, which is the intended mid-game goal.
 
 | Item | Cost |
 |---|---|
@@ -183,7 +193,7 @@ deploy a program, build an assembler, and grow the swarm. Each mission has a
 hint and captures a checkpoint when it starts; retry restores that snapshot.
 
 The simulation can be captured as a versioned JSON document: seed, tick, sparse
-resource amounts, structures, every robot's position/cargo/path/action, script
+resource amounts, structures, every robot's position/holding/inventory/path/action, script
 sources, top-level state, memory, and PRNG state. Saves are validated before restore, and scripts are recompiled
 through the same whitelist validator. The main thread stores autosaves in
 IndexedDB every 30 seconds; save/load and JSON export/import are in the HUD.
@@ -234,7 +244,8 @@ lang worker
 - **Chunked terrain.** The map is 16 chunks of 32×32 flat-top hexes. Blocking is
   a hex lookup; the renderer culls chunks outside the viewport and draws each
   chunk as a pre-rendered half-resolution hex texture.
-- **Columnar robots.** Positions, states, goals, paths, cargo, and action fields
+- **Columnar robots.** Positions, states, goals, paths, holding slots,
+  inventories, and action fields
   live in parallel typed arrays. Robot sprites match the 0.3-tile collision
   radius. Snapshots are a packed `Float32Array`; the
   world-state message carries the smaller economy payload.

@@ -71,7 +71,11 @@ export const STRUCTURE_DEFS_BY_KIND: Readonly<
 ) as Readonly<Record<StructureKind, StructureDef>>;
 
 export const COAL_FUEL = 10;
-export const ROBOT_CAPACITY = 50;
+/**
+ * Base carrying capacity: one holding slot, no inventory spaces. Inventory
+ * spaces come from upgrade modules.
+ */
+export const ROBOT_CAPACITY = 1;
 /** Reaches adjacent hex centres, which sit sqrt(3) tiles away. */
 export const INTERACT_RADIUS = 1.8;
 export const SCAN_RADIUS = 16;
@@ -93,7 +97,7 @@ export function isStorageKind(kind: StructureKind): kind is StorageKind {
   return kind === "hub" || kind === "chest";
 }
 
-/** Cost to spawn one new robot from carried or player-held parts. */
+/** Cost to spawn one new robot from carried parts. */
 export const ROBOT_COST: Readonly<Partial<Record<ItemKind, number>>> =
   Object.freeze({ iron_plate: 8, iron_gear: 4, circuit: 1, copper_wire: 2 });
 

@@ -46,6 +46,9 @@ describe("save and load", () => {
   it("round-trips the economy, structures, robots, and paths", () => {
     const world = createWorld(401, 4);
     const ids = [0, 1, 2, 3];
+    for (const id of ids) {
+      world.robots.addInventoryCapacity(id, 50);
+    }
     const hub = world.structures.find((structure) => structure.kind === "hub");
     if (hub !== undefined) {
       queueOrder(world, { kind: "collect", ids, x: hub.x, y: hub.y });
@@ -94,6 +97,8 @@ describe("save and load", () => {
     const restored = restoreWorld(parsed.save!);
     const hubSave = save.structures.find((entry) => entry.kind === "hub");
     expect(hubSave?.tiles).toHaveLength(7);
+    expect(save.robots.some((entry) => entry.holding !== null)).toBe(true);
+    expect(save.robots.every((entry) => entry.inventoryBonus === 50)).toBe(true);
     expect(restored.structures).toHaveLength(world.structures.length);
     const restoredHub = restored.structures.find(
       (entry) => entry.kind === "hub"

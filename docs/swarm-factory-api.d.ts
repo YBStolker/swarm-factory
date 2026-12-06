@@ -387,10 +387,11 @@ interface StorageData {
 /** Details of another robot. */
 interface RobotData {
   /**
-   * Snapshot of that robot's hold. Plain frozen data, so it is a record here
-   * even though ctx.carrying is a query.
+   * Snapshot of that robot's holding slot plus separate inventory. Plain frozen
+   * data, so it is a record here even though ctx.carrying is a query.
    */
   readonly carrying: Readonly<Record<ItemKind, number>>;
+  /** Holding slot plus inventory spaces from installed modules. */
   readonly capacity: number;
 }
 
@@ -474,8 +475,9 @@ interface RobotContext {
   readonly pos: Tile;
 
   /**
-   * How many of the item the robot is carrying. Returns 0 when it carries
-   * none, so every read is total: no undefined, no `?? 0`.
+   * How many of the item the robot is carrying, including the holding slot.
+   * Returns 0 when it carries none, so every read is total: no undefined, no
+   * `?? 0`.
    *
    * A method rather than a property because it is a question with a subject,
    * like has() and scan(). Properties on this context are scalars with no
@@ -483,7 +485,10 @@ interface RobotContext {
    */
   carrying(item: ItemKind): number;
 
-  /** Maximum total items the robot can hold. */
+  /**
+   * Maximum total items the robot can carry: one holding slot plus inventory
+   * spaces added by upgrade modules. The base chassis has no inventory spaces.
+   */
   readonly capacity: number;
 
   /**
@@ -560,7 +565,8 @@ interface RobotContext {
    * Mine a resource you are already in range of. Requires the target to be
    * within ctx.interactRadius; otherwise it fails with "out of range" and the
    * robot does not move. Use isInRange to check first. Extracts as much as
-   * fits in cargo. Fails if cargo is full or the resource is exhausted.
+   * fits in the holding slot and inventory. Fails if the robot is full or the
+   * resource is exhausted.
    */
   mine(id: ObjectId): Intent;
 

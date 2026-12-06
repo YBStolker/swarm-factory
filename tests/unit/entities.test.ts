@@ -19,6 +19,57 @@ describe("columnar robot store", () => {
   });
 });
 
+describe("robot carrying", () => {
+  it("starts with one holding slot and no inventory space", () => {
+    const robots = new Robots();
+    const id = robots.add(1, 1);
+
+    expect(robots.capacity(id)).toBe(1);
+    expect(robots.cargoSpace(id)).toBe(1);
+    expect(robots.addCargo(id, "iron_ore", 1)).toBe(1);
+    expect(robots.heldItem(id)).toBe("iron_ore");
+    expect(robots.cargoCount(id)).toBe(1);
+    expect(robots.cargoSpace(id)).toBe(0);
+
+    expect(robots.addCargo(id, "coal", 1)).toBe(0);
+    expect(robots.heldItem(id)).toBe("iron_ore");
+  });
+
+  it("stows the held item into module inventory before holding a new one", () => {
+    const robots = new Robots();
+    const id = robots.add(1, 1);
+    robots.addInventoryCapacity(id, 2);
+
+    expect(robots.addCargo(id, "iron_ore", 1)).toBe(1);
+    expect(robots.addCargo(id, "coal", 1)).toBe(1);
+    expect(robots.heldItem(id)).toBe("coal");
+    expect(robots.carried(id, "iron_ore")).toBe(1);
+    expect(robots.inventoryCount(id)).toBe(1);
+    expect(robots.capacity(id)).toBe(3);
+
+    expect(robots.addCargo(id, "circuit", 3)).toBe(1);
+    expect(robots.heldItem(id)).toBe("circuit");
+    expect(robots.carried(id, "coal")).toBe(1);
+    expect(robots.carried(id, "circuit")).toBe(1);
+    expect(robots.cargoSpace(id)).toBe(0);
+  });
+
+  it("removes inventory first and the held item last", () => {
+    const robots = new Robots();
+    const id = robots.add(1, 1);
+    robots.addInventoryCapacity(id, 4);
+    robots.addCargo(id, "coal", 3);
+
+    expect(robots.heldItem(id)).toBe("coal");
+    expect(robots.inventoryCount(id)).toBe(2);
+    expect(robots.removeCargo(id, "coal", 1)).toBe(1);
+    expect(robots.heldItem(id)).toBe("coal");
+    expect(robots.removeCargo(id, "coal", 2)).toBe(2);
+    expect(robots.heldItem(id)).toBe(null);
+    expect(robots.cargoCount(id)).toBe(0);
+  });
+});
+
 describe("spatial hash", () => {
   it("returns neighbours sorted by distance then id", () => {
     const robots = new Robots();

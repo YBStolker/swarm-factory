@@ -113,6 +113,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — Robots now have a one-item holding slot plus a separate
+  inventory whose base capacity is zero. Inventory spaces come only from
+  upgrade modules. Picking up a new item automatically stows the held item first
+  when inventory space exists; otherwise the pickup fails. The held item is
+  rendered beside the robot and shown in the inspector. Save schema is version
+  5; old saves are rejected. The module item and installation UI remain future
+  work.
 - 2026-12-06 — Items never exist on the ground. Producers store their output in
   a capped buffer and pause when full instead of spilling. Deconstructing a
   structure refunds only its build cost; stored inputs, outputs, and fuel are
