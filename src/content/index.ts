@@ -105,7 +105,8 @@ export const RESOURCE_ITEM: Readonly<Record<ResourceKind, ItemKind>> =
     coal_vein: "coal",
   });
 
-export const STARTING_INVENTORY = inventoryFrom(
+/** Items loaded into the starting robots; there is no player inventory. */
+export const STARTING_KIT = inventoryFrom(
   startingInventoryData.inventory as Partial<Record<ItemKind, number>>
 );
 

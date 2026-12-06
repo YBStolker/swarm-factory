@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   ITEM_INDEX,
-  itemCount,
   type ItemKind,
   type StructureKind,
 } from "../../src/content";
@@ -17,6 +16,25 @@ import {
   type World,
 } from "../../src/sim/world";
 import { PHASE_FAILED, PHASE_WORK, REASON_OUT_OF_RANGE } from "../../src/sim/protocol";
+
+/** All robot ids, used to fund player commands from cargo. */
+function allIds(world: World): number[] {
+  return Array.from({ length: world.robots.count }, (_value, index) => index);
+}
+
+/** Sums one item across every robot's cargo. */
+function totalCargo(world: World, item: ItemKind): number {
+  let total = 0;
+  for (let id = 0; id < world.robots.count; id += 1) {
+    total += world.robots.carried(id, item);
+  }
+  return total;
+}
+
+/** Empties every robot so cargo assertions start from a known state. */
+function clearCargo(world: World): void {
+  world.robots.cargo.fill(0);
+}
 
 function freeTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
   return world.terrain.nearestFree(cx, cy, 20, (x, y) => {
@@ -56,6 +74,7 @@ function place(
 ): void {
   queueOrder(world, {
     kind: "place",
+    ids: allIds(world),
     structure,
     x,
     y,
@@ -66,12 +85,12 @@ function place(
 }
 
 function deposit(world: World, x: number, y: number, item: ItemKind, count: number) {
-  queueOrder(world, { kind: "deposit", x, y, item, count });
+  queueOrder(world, { kind: "deposit", ids: allIds(world), x, y, item, count });
   applyOrders(world);
 }
 
 function collect(world: World, x: number, y: number) {
-  queueOrder(world, { kind: "collect", x, y });
+  queueOrder(world, { kind: "collect", ids: allIds(world), x, y });
   applyOrders(world);
 }
 
@@ -108,8 +127,9 @@ describe("economy", () => {
     run(world, 45);
 
     expect(outputCount(world, tile.x, tile.y, "iron_plate")).toBe(1);
+    const before = totalCargo(world, "iron_plate");
     collect(world, tile.x, tile.y);
-    expect(itemCount(world.inventory, "iron_plate")).toBeGreaterThan(0);
+    expect(totalCargo(world, "iron_plate")).toBeGreaterThan(before);
   });
 
   it("assembler runs the selected recipe", () => {
@@ -122,27 +142,30 @@ describe("economy", () => {
     expect(outputCount(world, tile.x, tile.y, "iron_gear")).toBe(1);
   });
 
-  it("hand-crafts a recipe from player inventory", () => {
+  it("hand-crafts from selected robot cargo", () => {
     const world = createWorld(14, 4);
-    const before = itemCount(world.inventory, "circuit");
-    queueOrder(world, { kind: "craft", recipe: "circuit" });
+    const before = totalCargo(world, "circuit");
+    queueOrder(world, { kind: "craft", ids: allIds(world), recipe: "circuit" });
     applyOrders(world);
-    expect(itemCount(world.inventory, "circuit")).toBe(before + 1);
+    expect(totalCargo(world, "circuit")).toBe(before + 1);
   });
 
-  it("deconstructs into a ground stack and collects it", () => {
+  it("deconstructs into selected robot cargo", () => {
     const world = createWorld(15, 4);
     const tile = freeTile(world);
     place(world, "chest", tile.x, tile.y);
     deposit(world, tile.x, tile.y, "coal", 5);
-    queueOrder(world, { kind: "deconstruct", x: tile.x, y: tile.y });
+    const coalBefore = totalCargo(world, "coal");
+    queueOrder(world, {
+      kind: "deconstruct",
+      ids: allIds(world),
+      x: tile.x,
+      y: tile.y,
+    });
     applyOrders(world);
 
-    const stack = world.ground.get(tile.y * world.terrain.width + tile.x);
-    expect(stack).toBeDefined();
-    const coalBefore = itemCount(world.inventory, "coal");
-    collect(world, tile.x, tile.y);
-    expect(itemCount(world.inventory, "coal")).toBe(coalBefore + 5);
+    expect(world.structures).toHaveLength(0);
+    expect(totalCargo(world, "coal")).toBe(coalBefore + 5);
   });
 
   it("places only on valid tiles and refuses rock", () => {
@@ -163,6 +186,7 @@ describe("economy", () => {
 
   it("robot approaches and harvests a resource into cargo", () => {
     const world = createWorld(17, 4);
+    clearCargo(world);
     const ore = resourceTile(world.terrain, "iron");
     queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
     run(world, 700);
@@ -211,6 +235,7 @@ describe("economy", () => {
     const world = createWorld(18, 4);
     const free = freeTile(world);
     place(world, "chest", free.x, free.y);
+    clearCargo(world);
     const neighbor = hexCenter(
       hexNeighbors(free.x, free.y)[0].x,
       hexNeighbors(free.x, free.y)[0].y
@@ -233,6 +258,7 @@ describe("economy", () => {
   it("robot build command consumes carried materials", () => {
     const world = createWorld(19, 4);
     const tile = freeTile(world, 64, 64);
+    clearCargo(world);
     const neighbor = hexNeighbors(tile.x, tile.y)[0];
     const center = hexCenter(neighbor.x, neighbor.y);
     world.robots.x[0] = center.x;

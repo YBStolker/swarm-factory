@@ -43,7 +43,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 - `ctx.build("robot", tile)` walks to the tile, consumes the robot cost from
   cargo, and spawns an idle scriptless robot.
-- The build tool can place a robot from player inventory.
+- The build tool can place a robot from selected robot cargo.
 - Saved programs can be applied directly to the current selection; the local
   library persists in localStorage.
 - Robots can be renamed and their memory is visible in the inspector.
@@ -113,6 +113,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — The player inventory and ground-stack storage were removed. Every
+  item now lives in a robot's cargo or a structure's input/output/fuel buffer.
+  Placement, crafting, deconstruction, collection, and direct deposit are funded
+  by the selected robots' combined cargo. The starting kit is split across the
+  starting robots. Save schema is version 3; old saves are rejected.
 - 2026-12-06 — The world is now a flat-top odd-q hex grid. Logical tiles keep
   the 128×128 rectangular index, while simulation centres and rendering use hex
   geometry. A* uses six neighbours, placement and interaction convert world

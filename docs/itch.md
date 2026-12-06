@@ -7,24 +7,26 @@ placing belts. Mine, smelt, build, and scale a robot swarm in one browser tab.
 
 ## Long description
 
-Swarm Factory starts with three robots, a finite flat-top hex map, and a
-hand-crafting inventory. Place a drill, feed it coal, smelt plates, build an
-assembler, and keep the line moving. Then open the editor and teach the robots
-to do it for you.
+Swarm Factory starts with three robots carrying a shared kit, on a finite
+flat-top hex map. Place a drill, feed it coal, smelt plates, build an assembler,
+and keep the line moving. Then open the editor and teach the robots to do it for
+you.
 
 Scripts are real TypeScript, typed against the game's API and checked in the
 browser. Write one module with a `main(ctx)` entry point and any helpers you
 like. Each robot gets its own module instance, so top-level state and
 `ctx.memory` belong to that robot alone.
 
-- **Mine and build by hand** with placement ghosts, rotation, deconstruction,
-  and ground drops.
+- **Mine and build by hand** with placement ghosts, rotation, and
+  deconstruction into robot cargo.
 - **Program the swarm** with a sandboxed TypeScript subset: helpers, closures,
   arrays, `Map`/`Set`, logs, and seeded randomness.
 - **Five missions** teach fuel, smelting, programming, assemblers, and robot
   production.
 - **Grow the factory** by building more robots from plates, gears, circuits,
   and wire.
+- **Physical storage only**: every item sits in a robot's cargo or a structure's
+  buffer. There is no global player inventory.
 - **Save anywhere**: autosave to IndexedDB, or export/import JSON.
 - **No backend, no accounts, no network calls.** The whole game is a static
   bundle; scripts run in a sandbox with no host capabilities.

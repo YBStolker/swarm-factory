@@ -196,6 +196,10 @@ Do not polish it. Do not keep it. See `swarm-factory-m0-spike.md`.
 
 **Exit:** you can play the whole game by hand, with zero code.
 
+> Post-v1.0 revision: the player inventory and ground stacks were removed.
+> Items now live only in robot cargo or structure buffers, and every economy
+> action is funded by the selected robots' combined cargo.
+
 ### M4 — Language & editor (45–60 h)
 
 - [x] `swarm-factory-api.d.ts` as ambient global types (3 h)

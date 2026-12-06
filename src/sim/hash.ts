@@ -53,9 +53,6 @@ export function hashWorld(world: World): number {
     }
   }
 
-  for (const count of world.inventory) {
-    mix(count);
-  }
   for (const amount of world.resources) {
     if (amount > 0) {
       mix(amount);
@@ -75,14 +72,6 @@ export function hashWorld(world: World): number {
       mix(count);
     }
     for (const count of structure.output) {
-      mix(count);
-    }
-  }
-
-  for (const stack of world.ground.values()) {
-    mix(stack.x);
-    mix(stack.y);
-    for (const count of stack.items) {
       mix(count);
     }
   }

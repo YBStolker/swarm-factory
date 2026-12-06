@@ -13,7 +13,6 @@ import {
   ITEM_COUNT,
   RECIPES_BY_ID,
   buildCost,
-  canAfford,
   type BuildKind,
   type ItemKind,
   type RecipeId,
@@ -21,7 +20,6 @@ import {
 } from "../content";
 import type {
   ChunkMessage,
-  GroundState,
   ResourceState,
   SnapshotMessage,
   StructureState,
@@ -153,17 +151,6 @@ const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
   chest: 0xb08968,
 };
 
-const ITEM_COLORS: Readonly<Record<ItemKind, number>> = {
-  iron_ore: 0x9a6b46,
-  copper_ore: 0xc4743a,
-  coal: 0x4b5563,
-  iron_plate: 0xb8c2cc,
-  copper_plate: 0xd98a55,
-  iron_gear: 0x8fa3b8,
-  copper_wire: 0xe0a36a,
-  circuit: 0x6ee7b7,
-};
-
 export type SceneTool =
   | "select"
   | "mine"
@@ -275,7 +262,6 @@ export async function createScene(
 
   const worldLayer = new Container();
   const terrainLayer = new Container();
-  const groundLayer = new Container();
   const structureLayer = new Container();
   const buildLayer = new Graphics();
   const robotLayer = new Container();
@@ -283,7 +269,6 @@ export async function createScene(
   const overlayLayer = new Graphics();
   worldLayer.addChild(
     terrainLayer,
-    groundLayer,
     structureLayer,
     buildLayer,
     robotLayer,
@@ -313,7 +298,6 @@ export async function createScene(
   let terrainHeight = MAP_H;
   const structureTiles = new Map<number, StructureState>();
   const resourceTiles = new Map<number, ResourceState>();
-  const groundTiles = new Map<number, GroundState>();
 
   let tool: SceneTool = "select";
   let buildSpec: BuildSpec | null = null;
@@ -364,7 +348,6 @@ export async function createScene(
     worldState = message;
     structureTiles.clear();
     resourceTiles.clear();
-    groundTiles.clear();
 
     for (const structure of message.structures) {
       structureTiles.set(structure.y * terrainWidth + structure.x, structure);
@@ -372,12 +355,8 @@ export async function createScene(
     for (const resource of message.resources) {
       resourceTiles.set(resource.y * terrainWidth + resource.x, resource);
     }
-    for (const stack of message.ground) {
-      groundTiles.set(stack.y * terrainWidth + stack.x, stack);
-    }
 
     redrawStructures();
-    redrawGround();
   }
 
   /** Stores a new robot snapshot and interpolates against the previous one. */
@@ -459,36 +438,6 @@ export async function createScene(
     }
   }
 
-  /** Rebuilds ground-stack markers. */
-  function redrawGround(): void {
-    groundLayer.removeChildren();
-    const stacks = worldState?.ground ?? [];
-    for (const stack of stacks) {
-      const graphic = new Graphics();
-      graphic.position.set(
-        hexPixelX(stack.x),
-        hexPixelY(stack.x, stack.y)
-      );
-      let slot = 0;
-      for (const item of ITEM_KINDS) {
-        const count = stack.items[ITEM_INDEX[item]];
-        if (count <= 0) {
-          continue;
-        }
-        const offset = -8 + slot * 6;
-        graphic
-          .rect(offset, -4, 4, 8)
-          .fill({ color: ITEM_COLORS[item], alpha: 1 });
-        slot += 1;
-        if (slot >= 4) {
-          break;
-        }
-      }
-      graphic.position.set(stack.x * TILE, stack.y * TILE);
-      groundLayer.addChild(graphic);
-    }
-  }
-
   /** Packs a tile coordinate into an integer key. */
   function tileKey(x: number, y: number): number {
     return y * terrainWidth + x;
@@ -504,9 +453,32 @@ export async function createScene(
     return resourceTiles.get(tileKey(x, y)) ?? null;
   }
 
-  /** Finds a ground stack on a selected tile. */
-  function groundAtTile(x: number, y: number): GroundState | null {
-    return groundTiles.get(tileKey(x, y)) ?? null;
+  /** Sums one cargo slot across the selected robots in the latest snapshot. */
+  function selectedCargo(index: number): number {
+    if (current === null) {
+      return 0;
+    }
+    let total = 0;
+    for (let row = 0; row < currentCount; row += 1) {
+      const offset = row * ROBOT_STRIDE;
+      if (!selected.has(current[offset + R_ID])) {
+        continue;
+      }
+      total += current[offset + R_CARGO + index];
+    }
+    return total;
+  }
+
+  /** Checks a build cost against the selected robots' combined cargo. */
+  function canAffordSelection(
+    cost: Readonly<Partial<Record<ItemKind, number>>>
+  ): boolean {
+    for (const item of ITEM_KINDS) {
+      if (selectedCargo(ITEM_INDEX[item]) < (cost[item] ?? 0)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Checks build validity for the hovered tile. */
@@ -517,7 +489,7 @@ export async function createScene(
     if (terrainKinds[tileKey(x, y)] === ROCK) {
       return false;
     }
-    if (structureTiles.has(tileKey(x, y)) || groundTiles.has(tileKey(x, y))) {
+    if (structureTiles.has(tileKey(x, y))) {
       return false;
     }
     for (let i = 0; i < currentCount; i += 1) {
@@ -533,7 +505,7 @@ export async function createScene(
     if (worldState === null) {
       return false;
     }
-    if (!canAfford(worldState.inventory, buildCost(spec.kind))) {
+    if (!canAffordSelection(buildCost(spec.kind))) {
       return false;
     }
     if (spec.kind === "drill") {
@@ -971,17 +943,16 @@ export async function createScene(
         } else {
           const target =
             structureAtTile(tile.x, tile.y) ??
-            resourceAtTile(tile.x, tile.y) ??
-            groundAtTile(tile.x, tile.y);
+            resourceAtTile(tile.x, tile.y);
           if (target !== null) {
             selectedTile = tile;
             events.onTarget(tile);
           } else {
             selectedTile = null;
             events.onTarget(null);
-          }
-          if (!event.shiftKey) {
-            select([], false);
+            if (!event.shiftKey) {
+              select([], false);
+            }
           }
         }
       }

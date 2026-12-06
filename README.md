@@ -7,8 +7,9 @@ The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
 **Status: v1.0 - shipped.** The worker owns a fixed-step world with a finite
-flat-top hex map, 3 starting robots (hundreds supported), player inventory,
-structures, ground stacks, fuel, crafting, and executor actions. A sandboxed TypeScript subset interpreter
+flat-top hex map, 3 starting robots (hundreds supported), structures, fuel,
+crafting, and executor actions. Items live only in robot cargo and structure
+buffers. A sandboxed TypeScript subset interpreter
 runs one module per robot: helpers, closures, arrays, module state, seeded
 randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
@@ -62,14 +63,16 @@ port; install the browser matrix once with `npx playwright install`.
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It also shows cargo and the current executor action.
-The target panel shows structure buffers, fuel, progress, recipe, and a ground
-drop. It can collect output, deposit from player inventory, deconstruct, or send
-the selected robots to mine/take/put.
+The target panel shows structure buffers, fuel, progress, and recipe. It can
+collect output into selected robots, deposit from their cargo, deconstruct into
+their cargo, or send the selected robots to mine/take/put.
 
 ## Economy
 
 - **Items.** Iron ore, copper ore, coal, iron plate, copper plate, iron gear,
-  copper wire, circuit.
+  copper wire, circuit. Every item lives in robot cargo or in a structure's
+  input, output, or fuel buffer; there is no player inventory and no ground
+  storage.
 - **Resources.** Iron, copper, and coal tiles each hold 200 units. A drill mines
   the tile under it; when the tile is exhausted the drill stops.
 - **Structures.** Drill (3 iron plate), furnace (6 iron plate), assembler
@@ -79,24 +82,27 @@ the selected robots to mine/take/put.
   wire, circuit. Assemblers fix their recipe at build time.
 - **Fuel.** Coal is 10 fuel units. Drills and furnaces consume 1 fuel per craft;
   assemblers do not burn fuel. Coal goes to the fuel slot automatically.
-- **Crafting.** The recipe browser hand-crafts any item recipe from player
-  inventory. Structure costs are paid by the placement tool.
-- **Drops.** Deconstructing a structure returns its cost and contents to a
-  ground stack. Ground stacks can be collected from the target panel.
+- **Crafting.** The recipe browser hand-crafts from the selected robots'
+  combined cargo and puts the output back into that cargo. Placement,
+  deconstruction, and direct deposit/collect all use the selected robots.
+- **Deconstruction.** Deconstructing a structure moves its cost and contents
+  into the selected robots. If they cannot hold everything, the structure stays
+  intact.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
-  2 copper wire. The build tool pays from player inventory; `ctx.build("robot",
-  tile)` pays from the robot's cargo. New robots start idle and scriptless, ready
-  to be selected and programmed.
-- **Starting inventory.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate,
-  12 copper plate, 10 iron gear, 4 copper wire, 3 circuit. Enough to build the
-  first drill/furnace and start a loop.
+  2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
+  "robot", tile)` pays from the building robot's cargo. New robots start idle
+  and scriptless, ready to be selected and programmed.
+- **Starting kit.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate, 12
+  copper plate, 10 iron gear, 4 copper wire, and 3 circuit, split across the
+  three starting robots. Enough to build the first drill/furnace and start a
+  loop.
 
 ## Balance
 
-The starting kit (24 iron plate, 12 copper plate, 10 iron gear, 4 copper wire,
-3 circuit, 40 coal, 30 iron ore, 15 copper ore) is enough for the first drill,
-furnace, and robot, plus an assembler if the player chooses the order
-carefully. The second robot needs a working plate/gear/circuit line, which is
+The starting kit spread across the three robots (24 iron plate, 12 copper plate,
+10 iron gear, 4 copper wire, 3 circuit, 40 coal, 30 iron ore, 15 copper ore) is
+enough for the first drill, furnace, and robot, plus an assembler if the player
+chooses the order carefully. The second robot needs a working plate/gear/circuit line, which is
 the intended mid-game goal; the exact wall-clock time depends on how much
 infrastructure the player builds first.
 
@@ -165,10 +171,9 @@ Five missions teach the hand-play loop in order: fuel a drill, smelt a plate,
 deploy a program, build an assembler, and grow the swarm. Each mission has a
 hint and captures a checkpoint when it starts; retry restores that snapshot.
 
-The simulation can be captured as a versioned JSON document: seed, tick,
-player inventory, sparse resource amounts, structures, ground stacks, every
-robot's position/cargo/path/action, script sources, top-level state, memory,
-and PRNG state. Saves are validated before restore, and scripts are recompiled
+The simulation can be captured as a versioned JSON document: seed, tick, sparse
+resource amounts, structures, every robot's position/cargo/path/action, script
+sources, top-level state, memory, and PRNG state. Saves are validated before restore, and scripts are recompiled
 through the same whitelist validator. The main thread stores autosaves in
 IndexedDB every 30 seconds; save/load and JSON export/import are in the HUD.
 Loading a save reconstructs paths and resumes the fixed-step timeline.
@@ -180,12 +185,12 @@ autosave. The keybind reference lives in the same panel.
 
 ```
 src/
-  content/   JSON items/recipes/structures/starting inventory + validator
+  content/   JSON items/recipes/structures/starting kit + validator
   sim/       worker: terrain, robots, spatial hash, A*, economy, executor
   vm/        TypeScript validator, interpreter, sandbox values, built-ins
   lang/      TypeScript language-service worker + main-thread client
   render/    Pixi chunks, structures, ghost, camera, interpolation, minimap
-  ui/        React HUD, inventory, recipes, inspector, editor, missions
+  ui/        React HUD, recipes, inspector, editor, missions
   save/      versioned save schema and IndexedDB storage
   client.ts  main-thread glue: worker <-> scene <-> React
 docs/        design documents
@@ -270,7 +275,7 @@ lang worker
 ## M5 checklist
 
 - [x] Robot build cost paid from cargo (`ctx.build("robot", tile)`)
-- [x] Player build tool can place a robot from inventory
+- [x] Player build tool can place a robot from selected robot cargo
 - [x] New robots spawn idle and scriptless, ready to program
 - [x] Apply a saved program to the selection
 - [x] Local program library (localStorage)

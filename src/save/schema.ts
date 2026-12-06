@@ -9,7 +9,7 @@ import {
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -59,13 +59,6 @@ export interface StructureSave {
   recipe: RecipeId | null;
 }
 
-/** One ground stack. */
-export interface GroundSave {
-  x: number;
-  y: number;
-  items: number[];
-}
-
 /** A complete deterministic snapshot of the world. */
 export interface SaveGame {
   version: number;
@@ -73,10 +66,8 @@ export interface SaveGame {
   tick: number;
   time: number;
   rngState: number;
-  inventory: number[];
   resources: Array<{ x: number; y: number; amount: number }>;
   structures: StructureSave[];
-  ground: GroundSave[];
   robots: RobotSave[];
   scripts: ScriptSave;
   nextStructureId: number;
@@ -114,7 +105,7 @@ export function validateSave(value: unknown): value is SaveGame {
   ) {
     return false;
   }
-  if (!isInventory(value.inventory) || !isIntArray(value.scriptAction)) {
+  if (!isIntArray(value.scriptAction)) {
     return false;
   }
   if (
@@ -128,13 +119,6 @@ export function validateSave(value: unknown): value is SaveGame {
     !Array.isArray(value.structures) ||
     value.structures.length > 5_000 ||
     !value.structures.every(isStructureSave)
-  ) {
-    return false;
-  }
-  if (
-    !Array.isArray(value.ground) ||
-    value.ground.length > 20_000 ||
-    !value.ground.every(isGroundSave)
   ) {
     return false;
   }
@@ -211,16 +195,6 @@ function isStructureSave(value: unknown): value is StructureSave {
     isNumber(value.progress) &&
     (value.recipe === null ||
       (typeof value.recipe === "string" && RECIPES_BY_ID[value.recipe as RecipeId] !== undefined))
-  );
-}
-
-/** Validates one ground stack entry. */
-function isGroundSave(value: unknown): value is GroundSave {
-  return (
-    isRecord(value) &&
-    isNonNegativeInt(value.x) &&
-    isNonNegativeInt(value.y) &&
-    isInventory(value.items)
   );
 }
 

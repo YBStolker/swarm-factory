@@ -181,6 +181,7 @@ function toOrder(message: ToWorker): Order | null {
     case "place":
       return {
         kind: "place",
+        ids: message.ids,
         structure: message.kind,
         x: message.x,
         y: message.y,
@@ -188,14 +189,15 @@ function toOrder(message: ToWorker): Order | null {
         recipe: message.recipe,
       };
     case "deconstruct":
-      return { kind: "deconstruct", x: message.x, y: message.y };
+      return { kind: "deconstruct", ids: message.ids, x: message.x, y: message.y };
     case "craft":
-      return { kind: "craft", recipe: message.recipe };
+      return { kind: "craft", ids: message.ids, recipe: message.recipe };
     case "collect":
-      return { kind: "collect", x: message.x, y: message.y };
+      return { kind: "collect", ids: message.ids, x: message.x, y: message.y };
     case "deposit":
       return {
         kind: "deposit",
+        ids: message.ids,
         x: message.x,
         y: message.y,
         item: message.item,
@@ -417,7 +419,6 @@ function postState(): void {
   const message: FromWorker = {
     type: "state",
     tick: world.tick,
-    inventory: [...world.inventory],
     structures: world.structures.map((structure) => ({
       id: structure.id,
       kind: structure.kind,
@@ -429,11 +430,6 @@ function postState(): void {
       fuel: structure.fuel,
       progress: structure.progress,
       recipe: structure.recipe,
-    })),
-    ground: Array.from(world.ground.values()).map((stack) => ({
-      x: stack.x,
-      y: stack.y,
-      items: [...stack.items],
     })),
     resources,
     notice: world.notice,

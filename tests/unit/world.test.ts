@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hashWorld } from "../../src/sim/hash";
 import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
+import { ITEM_INDEX, ITEM_KINDS, STARTING_KIT } from "../../src/content";
 import { ROCK } from "../../src/sim/terrain";
 import { hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
@@ -74,6 +75,17 @@ describe("world", () => {
       expect(world.terrain.isBlockedAt(world.robots.x[id], world.robots.y[id])).toBe(
         false
       );
+    }
+  });
+
+  it("stores the whole starting kit in robot cargo", () => {
+    const world = createWorld(7);
+    for (const item of ITEM_KINDS) {
+      let carried = 0;
+      for (let id = 0; id < world.robots.count; id += 1) {
+        carried += world.robots.carried(id, item);
+      }
+      expect(carried).toBe(STARTING_KIT[ITEM_INDEX[item]]);
     }
   });
 

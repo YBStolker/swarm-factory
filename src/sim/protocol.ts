@@ -104,16 +104,24 @@ export type ToWorker =
   | { type: "cancel"; ids: readonly number[] }
   | {
       type: "place";
+      ids: readonly number[];
       kind: BuildKind;
       x: number;
       y: number;
       rotation: number;
       recipe?: RecipeId;
     }
-  | { type: "deconstruct"; x: number; y: number }
-  | { type: "craft"; recipe: RecipeId }
-  | { type: "collect"; x: number; y: number }
-  | { type: "deposit"; x: number; y: number; item: ItemKind; count: number }
+  | { type: "deconstruct"; ids: readonly number[]; x: number; y: number }
+  | { type: "craft"; ids: readonly number[]; recipe: RecipeId }
+  | { type: "collect"; ids: readonly number[]; x: number; y: number }
+  | {
+      type: "deposit";
+      ids: readonly number[];
+      x: number;
+      y: number;
+      item: ItemKind;
+      count: number;
+    }
   | { type: "deploy"; ids: readonly number[]; source: string; name: string }
   | { type: "watch"; ids: readonly number[] }
   | { type: "rename"; id: number; name: string }
@@ -158,12 +166,6 @@ export interface StructureState {
   recipe: RecipeId | null;
 }
 
-export interface GroundState {
-  x: number;
-  y: number;
-  items: number[];
-}
-
 export interface ResourceState {
   x: number;
   y: number;
@@ -174,9 +176,7 @@ export interface ResourceState {
 export interface WorldStateMessage {
   type: "state";
   tick: number;
-  inventory: number[];
   structures: StructureState[];
-  ground: GroundState[];
   resources: ResourceState[];
   notice: string;
   noticeTick: number;

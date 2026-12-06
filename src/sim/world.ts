@@ -8,17 +8,14 @@ import {
   RECIPES_BY_ID,
   RESOURCE_ITEM,
   ROBOT_CAPACITY,
-  STARTING_INVENTORY,
+  STARTING_KIT,
   STRUCTURE_DEFS,
   STRUCTURE_DEFS_BY_KIND,
   TRANSFER_TICKS,
-  addItem,
   buildCost,
   canAfford,
   emptyInventory,
-  itemCount,
   payCost,
-  removeItem,
   type BuildKind,
   type ItemKind,
   type RecipeId,
@@ -115,17 +112,19 @@ export type Order =
   | { kind: "cancel"; ids: readonly number[] }
   | {
       kind: "place";
+      ids: readonly number[];
       structure: BuildKind;
       x: number;
       y: number;
       rotation: number;
       recipe?: RecipeId;
     }
-  | { kind: "deconstruct"; x: number; y: number }
-  | { kind: "craft"; recipe: RecipeId }
-  | { kind: "collect"; x: number; y: number }
+  | { kind: "deconstruct"; ids: readonly number[]; x: number; y: number }
+  | { kind: "craft"; ids: readonly number[]; recipe: RecipeId }
+  | { kind: "collect"; ids: readonly number[]; x: number; y: number }
   | {
       kind: "deposit";
+      ids: readonly number[];
       x: number;
       y: number;
       item: ItemKind;
@@ -158,12 +157,6 @@ export interface Structure {
   recipe: RecipeId | null;
 }
 
-export interface GroundStack {
-  x: number;
-  y: number;
-  items: number[];
-}
-
 export interface World {
   seed: number;
   tick: number;
@@ -175,11 +168,9 @@ export interface World {
   rngState: number;
   orders: Order[];
   requests: PathRequest[];
-  inventory: number[];
   resources: Uint16Array;
   structures: Structure[];
   structureAt: Map<number, Structure>;
-  ground: Map<number, GroundStack>;
   nextStructureId: number;
   pathVersion: number;
   actionExtra: Map<number, ActionExtra>;
@@ -205,6 +196,7 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     robots.wander[id] = 0;
     robots.waitTicks[id] = (id * 7) % 60;
   }
+  loadStartingKit(robots);
 
   const resources = new Uint16Array(terrain.width * terrain.height);
   for (let y = 0; y < terrain.height; y += 1) {
@@ -226,11 +218,9 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     rngState: (seed ^ 0x51ed270b) >>> 0,
     orders: [],
     requests: [],
-    inventory: [...STARTING_INVENTORY],
     resources,
     structures: [],
     structureAt: new Map(),
-    ground: new Map(),
     nextStructureId: 1,
     pathVersion: 0,
     actionExtra: new Map(),
@@ -244,6 +234,27 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
 /** Queues one player or robot order for the next tick. */
 export function queueOrder(world: World, order: Order): void {
   world.orders.push(order);
+}
+
+/** Spreads the starting kit across the starting robots, one item at a time. */
+function loadStartingKit(robots: Robots): void {
+  for (let index = 0; index < ITEM_COUNT; index += 1) {
+    let remaining = STARTING_KIT[index];
+    while (remaining > 0) {
+      let progressed = false;
+      for (let id = 0; id < robots.count && remaining > 0; id += 1) {
+        if (robots.cargoSpace(id) <= 0) {
+          continue;
+        }
+        robots.addCargo(id, ITEM_KINDS[index], 1);
+        remaining -= 1;
+        progressed = true;
+      }
+      if (!progressed) {
+        break;
+      }
+    }
+  }
 }
 
 /**
@@ -386,17 +397,19 @@ function applyPlayerOrder(
   order:
     | {
         kind: "place";
+        ids: readonly number[];
         structure: BuildKind;
         x: number;
         y: number;
         rotation: number;
         recipe?: RecipeId;
       }
-    | { kind: "deconstruct"; x: number; y: number }
-    | { kind: "craft"; recipe: RecipeId }
-    | { kind: "collect"; x: number; y: number }
+    | { kind: "deconstruct"; ids: readonly number[]; x: number; y: number }
+    | { kind: "craft"; ids: readonly number[]; recipe: RecipeId }
+    | { kind: "collect"; ids: readonly number[]; x: number; y: number }
     | {
         kind: "deposit";
+        ids: readonly number[];
         x: number;
         y: number;
         item: ItemKind;
@@ -406,6 +419,7 @@ function applyPlayerOrder(
   if (order.kind === "place") {
     placePlayerBuild(
       world,
+      order.ids,
       order.structure,
       order.x,
       order.y,
@@ -413,13 +427,20 @@ function applyPlayerOrder(
       order.recipe
     );
   } else if (order.kind === "deconstruct") {
-    deconstructStructure(world, order.x, order.y);
+    deconstructStructure(world, order.ids, order.x, order.y);
   } else if (order.kind === "craft") {
-    craftItem(world, order.recipe);
+    craftItem(world, order.ids, order.recipe);
   } else if (order.kind === "collect") {
-    collectAt(world, order.x, order.y);
+    collectAt(world, order.ids, order.x, order.y);
   } else {
-    depositPlayerItem(world, order.x, order.y, order.item, order.count);
+    depositPlayerItem(
+      world,
+      order.ids,
+      order.x,
+      order.y,
+      order.item,
+      order.count
+    );
   }
 }
 
@@ -1334,9 +1355,10 @@ function updateStructures(world: World): void {
   }
 }
 
-/** Pays for and places a structure from the build tool. */
+/** Pays for a build from the selected robots and places it on the map. */
 function placePlayerBuild(
   world: World,
+  ids: readonly number[],
   kind: BuildKind,
   x: number,
   y: number,
@@ -1348,11 +1370,17 @@ function placePlayerBuild(
     setNotice(world, placementProblemText(problem));
     return;
   }
-
-  if (!payCost(world.inventory, buildCost(kind))) {
-    setNotice(world, `Missing materials for ${kind}`);
+  const selected = selectionRobots(world, ids);
+  if (selected.length === 0) {
+    setNotice(world, "Select robots carrying the build cost");
     return;
   }
+  const cost = buildCost(kind);
+  if (!canAffordSelection(world, selected, cost)) {
+    setNotice(world, `Selected robots are missing materials for ${kind}`);
+    return;
+  }
+  paySelection(world, selected, cost);
 
   if (kind === "robot") {
     spawnRobot(world, x, y);
@@ -1362,6 +1390,98 @@ function placePlayerBuild(
 
   addStructure(world, kind, x, y, rotation, recipe);
   setNotice(world, `${kind} placed`);
+}
+
+/** Returns unique, valid robot ids from a selection. */
+function selectionRobots(world: World, ids: readonly number[]): number[] {
+  const seen = new Set<number>();
+  const result: number[] = [];
+  for (const id of ids) {
+    if (!isRobot(world.robots, id) || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+/** Sums the cargo of the selected robots into one inventory array. */
+function selectionInventory(world: World, ids: readonly number[]): number[] {
+  const total = emptyInventory();
+  for (const id of ids) {
+    for (let index = 0; index < ITEM_COUNT; index += 1) {
+      total[index] += world.robots.cargo[id * ITEM_COUNT + index];
+    }
+  }
+  return total;
+}
+
+/** Checks a cost against the selected robots' combined cargo. */
+function canAffordSelection(
+  world: World,
+  ids: readonly number[],
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): boolean {
+  return canAfford(selectionInventory(world, ids), cost);
+}
+
+/** Deducts a cost from the selected robots in id order. */
+function paySelection(
+  world: World,
+  ids: readonly number[],
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): void {
+  for (const item of ITEM_KINDS) {
+    let remaining = cost[item] ?? 0;
+    for (const id of ids) {
+      if (remaining <= 0) {
+        break;
+      }
+      const removed = world.robots.removeCargo(id, item, remaining);
+      remaining -= removed;
+    }
+  }
+}
+
+/** Adds items to the selected robots in id order and returns the amount stored. */
+function addToSelection(
+  world: World,
+  ids: readonly number[],
+  item: ItemKind,
+  count: number
+): number {
+  let remaining = Math.max(0, count);
+  let moved = 0;
+  for (const id of ids) {
+    if (remaining <= 0) {
+      break;
+    }
+    const added = world.robots.addCargo(id, item, remaining);
+    remaining -= added;
+    moved += added;
+  }
+  return moved;
+}
+
+/** Removes items from the selected robots in id order. */
+function removeFromSelection(
+  world: World,
+  ids: readonly number[],
+  item: ItemKind,
+  count: number
+): number {
+  let remaining = Math.max(0, count);
+  let moved = 0;
+  for (const id of ids) {
+    if (remaining <= 0) {
+      break;
+    }
+    const removed = world.robots.removeCargo(id, item, remaining);
+    remaining -= removed;
+    moved += removed;
+  }
+  return moved;
 }
 
 /** Creates a structure, registers it, and invalidates paths. */
@@ -1404,67 +1524,88 @@ function spawnRobot(world: World, x: number, y: number): void {
   world.robots.state[id] = STATE_IDLE;
 }
 
-/** Removes a structure and drops its cost and contents. */
-function deconstructStructure(world: World, x: number, y: number): void {
+/** Moves a deconstructed structure's cost and contents into selected robots. */
+function deconstructStructure(
+  world: World,
+  ids: readonly number[],
+  x: number,
+  y: number
+): void {
   const structure = structureAt(world, x, y);
   if (structure === null) {
     setNotice(world, "No structure there");
+    return;
+  }
+  const selected = selectionRobots(world, ids);
+  if (selected.length === 0) {
+    setNotice(world, "Select robots to carry the deconstructed parts");
+    return;
+  }
+
+  const returned = emptyInventory();
+  for (const item of ITEM_KINDS) {
+    const index = ITEM_INDEX[item];
+    returned[index] =
+      (STRUCTURE_DEFS_BY_KIND[structure.kind].cost[item] ?? 0) +
+      structure.input[index] +
+      structure.output[index];
+  }
+  returned[ITEM_INDEX.coal] += Math.floor(structure.fuel / COAL_FUEL);
+  const total = returned.reduce((sum, count) => sum + count, 0);
+  const space = selected.reduce(
+    (sum, id) => sum + world.robots.cargoSpace(id),
+    0
+  );
+  if (total > space) {
+    setNotice(world, "Selected robots need more cargo space");
     return;
   }
 
   world.structures = world.structures.filter((entry) => entry !== structure);
   world.structureAt.delete(tileKey(world, x, y));
   blockPathCache(world);
-
-  const stack = groundStack(world, x, y);
   for (const item of ITEM_KINDS) {
-    const index = ITEM_INDEX[item];
-    addItem(
-      stack.items,
-      item,
-      STRUCTURE_DEFS_BY_KIND[structure.kind].cost[item] ?? 0
-    );
-    addItem(stack.items, item, structure.input[index]);
-    addItem(stack.items, item, structure.output[index]);
+    addToSelection(world, selected, item, returned[ITEM_INDEX[item]]);
   }
-  const coal = Math.floor(structure.fuel / COAL_FUEL);
-  if (coal > 0) {
-    addItem(stack.items, "coal", coal);
-  }
-  setNotice(world, `${structure.kind} deconstructed; collect the drop`);
+  setNotice(world, `${structure.kind} deconstructed into robot cargo`);
 }
 
-/** Hand-crafts one recipe into the player inventory. */
-function craftItem(world: World, recipeId: RecipeId): void {
+/** Hand-crafts one recipe using materials carried by selected robots. */
+function craftItem(world: World, ids: readonly number[], recipeId: RecipeId): void {
   const recipe = RECIPES_BY_ID[recipeId];
   if (recipe === undefined) {
     setNotice(world, "Unknown recipe");
     return;
   }
-  if (!payCost(world.inventory, recipe.inputs)) {
-    setNotice(world, `Missing materials for ${recipeId}`);
+  const selected = selectionRobots(world, ids);
+  if (selected.length === 0) {
+    setNotice(world, "Select robots carrying the recipe inputs");
     return;
   }
-  addItem(world.inventory, recipe.output, recipe.outputCount);
+  if (!canAffordSelection(world, selected, recipe.inputs)) {
+    setNotice(world, `Selected robots are missing materials for ${recipeId}`);
+    return;
+  }
+  paySelection(world, selected, recipe.inputs);
+  addToSelection(world, selected, recipe.output, recipe.outputCount);
   setNotice(world, `Crafted ${recipe.output} x${recipe.outputCount}`);
 }
 
-/** Collects a ground stack or structure output into inventory. */
-function collectAt(world: World, x: number, y: number): void {
-  const key = tileKey(world, x, y);
-  const ground = world.ground.get(key);
-  if (ground !== undefined) {
-    for (const item of ITEM_KINDS) {
-      addItem(world.inventory, item, ground.items[ITEM_INDEX[item]]);
-    }
-    world.ground.delete(key);
-    setNotice(world, "Collected dropped items");
-    return;
-  }
-
+/** Collects structure output or chest contents into selected robots. */
+function collectAt(
+  world: World,
+  ids: readonly number[],
+  x: number,
+  y: number
+): void {
   const structure = structureAt(world, x, y);
   if (structure === null) {
     setNotice(world, "Nothing to collect");
+    return;
+  }
+  const selected = selectionRobots(world, ids);
+  if (selected.length === 0) {
+    setNotice(world, "Select robots to collect the output");
     return;
   }
 
@@ -1473,21 +1614,17 @@ function collectAt(world: World, x: number, y: number): void {
     const index = ITEM_INDEX[item];
     const source =
       structure.kind === "chest" ? structure.input : structure.output;
-    const count = source[index];
-    if (count > 0 && structure.kind === "chest") {
-      structure.input[index] = 0;
-    } else if (count > 0) {
-      structure.output[index] = 0;
-    }
-    addItem(world.inventory, item, count);
-    moved += count;
+    const stored = addToSelection(world, selected, item, source[index]);
+    source[index] -= stored;
+    moved += stored;
   }
   setNotice(world, moved > 0 ? "Collected output" : "Nothing to collect");
 }
 
-/** Deposits inventory items into a structure. */
+/** Deposits items from selected robots into a structure. */
 function depositPlayerItem(
   world: World,
+  ids: readonly number[],
   x: number,
   y: number,
   item: ItemKind,
@@ -1498,14 +1635,19 @@ function depositPlayerItem(
     setNotice(world, "No structure there");
     return;
   }
-  const available = itemCount(world.inventory, item);
+  const selected = selectionRobots(world, ids);
+  if (selected.length === 0) {
+    setNotice(world, "Select robots carrying the item");
+    return;
+  }
+  const available = selectionInventory(world, selected)[ITEM_INDEX[item]] ?? 0;
   const amount = Math.min(available, Math.max(0, count));
   const moved = depositToStructure(structure, item, amount);
   if (moved <= 0) {
     setNotice(world, "Structure is full");
     return;
   }
-  removeItem(world.inventory, item, moved);
+  removeFromSelection(world, selected, item, moved);
   setNotice(world, `Deposited ${moved} ${item}`);
 }
 
@@ -1594,17 +1736,6 @@ function structureAt(
   y: number
 ): Structure | null {
   return world.structureAt.get(tileKey(world, x, y)) ?? null;
-}
-
-/** Gets or creates the ground stack on one tile. */
-function groundStack(world: World, x: number, y: number): GroundStack {
-  const key = tileKey(world, x, y);
-  let stack = world.ground.get(key);
-  if (stack === undefined) {
-    stack = { x, y, items: emptyInventory() };
-    world.ground.set(key, stack);
-  }
-  return stack;
 }
 
 /** Tests terrain and structure blocking at a world position. */
@@ -1707,9 +1838,6 @@ function buildPlacementProblem(
     return REASON_INVALID_TILE;
   }
   if (world.structureAt.has(tileKey(world, x, y))) {
-    return REASON_INVALID_TILE;
-  }
-  if (world.ground.has(tileKey(world, x, y))) {
     return REASON_INVALID_TILE;
   }
   for (let id = 0; id < world.robots.count; id += 1) {

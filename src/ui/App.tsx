@@ -263,7 +263,7 @@ export function App() {
   const allWandering =
     selection.length > 0 && selection.every((robot) => robot.wandering);
   const world = stats.world;
-  const inventory = world?.inventory ?? [];
+  const selectedInventory = emptySelectedInventory(selection);
   const notice =
     world !== null &&
     world.notice !== "" &&
@@ -438,8 +438,8 @@ export function App() {
           )}
 
           <p className="hint">
-            select with left click · middle-drag pan · right-click move · wheel
-            zoom · R rotate ghost · program opens the script editor
+            select with left click · middle-drag pan · right-click move · select
+            robots to fund building and crafting · R rotate ghost
           </p>
         </header>
 
@@ -450,23 +450,11 @@ export function App() {
           scripted={world?.scripted ?? 0}
         />
 
-        <section className="panel inventory" data-testid="inventory">
-          <h2>inventory</h2>
-          <div className="item-grid">
-            {ITEM_KINDS.map((item) => (
-              <div key={item} className="item-row">
-                <span>{item}</span>
-                <b data-testid={`item-${item}`}>{itemCount(inventory, item)}</b>
-              </div>
-            ))}
-          </div>
-        </section>
-
         <details className="panel recipes" open>
           <summary>recipes</summary>
           <div className="recipe-list">
             {RECIPES.map((recipe) => {
-              const affordable = canAfford(inventory, recipe.inputs);
+              const affordable = canAfford(selectedInventory, recipe.inputs);
               return (
                 <div key={recipe.id} className="recipe-row">
                   <div>
@@ -480,7 +468,7 @@ export function App() {
                   <button
                     type="button"
                     data-testid={`craft-${recipe.id}`}
-                    disabled={!affordable}
+                    disabled={!affordable || selection.length === 0}
                     onClick={() => clientRef.current?.craft(recipe.id)}
                   >
                     craft
@@ -543,7 +531,7 @@ export function App() {
         {stats.target !== null && (
           <TargetDetails
             target={stats.target}
-            inventory={inventory}
+            inventory={selectedInventory}
             hasSelection={selection.length > 0}
             onCollect={() =>
               clientRef.current?.collect(
@@ -787,6 +775,7 @@ function MultiSelection({ selection }: { selection: RobotView[] }) {
   const ids = selection.map((robot) => robot.id);
   const shown =
     ids.length > 12 ? `${ids.slice(0, 12).join(", ")}, …` : ids.join(", ");
+  const cargo = emptySelectedInventory(selection);
 
   return (
     <div className="multi">
@@ -800,6 +789,8 @@ function MultiSelection({ selection }: { selection: RobotView[] }) {
         <dd>{selection.length - moving - working}</dd>
         <dt>ids</dt>
         <dd>{shown}</dd>
+        <dt>cargo</dt>
+        <dd data-testid="selection-cargo">{formatItems(cargo)}</dd>
       </dl>
     </div>
   );
@@ -825,7 +816,7 @@ function TargetDetails({
   onOrder,
   onDeposit,
 }: TargetDetailsProps) {
-  const { structure, resource, ground } = target;
+  const { structure, resource } = target;
 
   return (
     <section className="target" data-testid="target">
@@ -849,20 +840,6 @@ function TargetDetails({
               onClick={() => onOrder("mine")}
             >
               Mine with selected
-            </button>
-          </div>
-        </>
-      )}
-
-      {ground !== null && (
-        <>
-          <dl className="details">
-            <dt>drop</dt>
-            <dd>{formatItems(ground.items)}</dd>
-          </dl>
-          <div className="actions">
-            <button type="button" onClick={onCollect}>
-              Collect drop
             </button>
           </div>
         </>
@@ -934,7 +911,7 @@ function StructureDetails({
       </dl>
 
       <div className="actions">
-        <button type="button" onClick={onCollect}>
+        <button type="button" disabled={!hasSelection} onClick={onCollect}>
           Collect output
         </button>
         {hasSelection && (
@@ -947,14 +924,14 @@ function StructureDetails({
             </button>
           </>
         )}
-        <button type="button" onClick={onDeconstruct}>
+        <button type="button" disabled={!hasSelection} onClick={onDeconstruct}>
           Deconstruct
         </button>
       </div>
 
       {relevant.length > 0 && (
         <div className="deposit">
-          <h3>deposit from inventory</h3>
+          <h3>deposit from selected cargo</h3>
           {relevant.map((item) => {
             const count = itemCount(inventory, item);
             return (
@@ -974,7 +951,7 @@ function StructureDetails({
   );
 }
 
-/** Lists the items a structure accepts from player inventory. */
+/** Lists the items a structure accepts from selected robot cargo. */
 function depositItems(structure: StructureState): ItemKind[] {
   if (structure.kind === "drill") {
     return ["coal"];
@@ -993,7 +970,18 @@ function depositItems(structure: StructureState): ItemKind[] {
   return [...ITEM_KINDS];
 }
 
-/** Formats an inventory array as readable item counts. */
+/** Sums the cargo of every selected robot for crafting and deposits. */
+function emptySelectedInventory(selection: readonly RobotView[]): number[] {
+  const total = new Array<number>(ITEM_KINDS.length).fill(0);
+  for (const robot of selection) {
+    for (const item of ITEM_KINDS) {
+      total[ITEM_INDEX[item]] += robot.cargo[ITEM_INDEX[item]] ?? 0;
+    }
+  }
+  return total;
+}
+
+/** Formats a cargo array as readable item counts. */
 function formatItems(items: readonly number[]): string {
   const parts: string[] = [];
   for (const item of ITEM_KINDS) {

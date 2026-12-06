@@ -222,6 +222,11 @@ body {
   background: #202a36;
 }
 
+.actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .minimap {
   position: absolute;
   right: 14px;

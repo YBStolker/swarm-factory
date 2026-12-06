@@ -32,14 +32,14 @@ export const MISSIONS: readonly Mission[] = [
     id: "power",
     title: "Power the drill",
     objective: "Build a drill on an ore tile and give it coal.",
-    hint: "Pick build → drill, click an ore tile, then select the drill and deposit coal from the target panel.",
+    hint: "Select robots carrying the build cost, pick build → drill, click an ore tile, then select the drill and deposit coal from their cargo.",
     check: (context) => anyStructure(context.world, "drill", (structure) => structure.fuel > 0),
   },
   {
     id: "smelt",
     title: "Smelt a plate",
     objective: "Build a furnace and turn ore into a plate.",
-    hint: "Furnaces accept iron ore, copper ore, and coal. Select the furnace and deposit both, then wait.",
+    hint: "Furnaces accept iron ore, copper ore, and coal. Select robots carrying them, open the furnace target, deposit both, then wait.",
     check: (context) =>
       anyStructure(
         context.world,

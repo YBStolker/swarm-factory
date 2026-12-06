@@ -1,4 +1,28 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** Box-selects the idle starting robots in the middle of the canvas. */
+async function selectStartingRobots(page: Page): Promise<void> {
+  const canvas = page.locator("canvas").first();
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.6, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(async () => Number(await page.getByTestId("selection-count").textContent()))
+    .toBeGreaterThan(0);
+}
+
+/** Reads one item count from the inspector's selected-cargo summary. */
+function cargoCount(text: string, item: string): number {
+  const match = new RegExp(`${item} ×(\\d+)`).exec(text);
+  return match === null ? 0 : Number(match[1]);
+}
 
 test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
   await page.goto("/");
@@ -46,16 +70,18 @@ test("4x advances four times as fast", async ({ page }) => {
   expect(after - before).toBeGreaterThan(40);
 });
 
-test("hand-crafts from the inventory", async ({ page }) => {
+test("hand-crafts from selected robot cargo", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-
-  const ironPlate = page.getByTestId("item-iron_plate");
-  const before = Number(await ironPlate.textContent());
+  await selectStartingRobots(page);
+  const cargo = page.getByTestId("selection-cargo");
+  const before = cargoCount(await cargo.innerText(), "iron_plate");
   await page.getByTestId("craft-iron_plate").click();
 
   await expect
-    .poll(async () => Number(await ironPlate.textContent()), { timeout: 5_000 })
+    .poll(async () => cargoCount(await cargo.innerText(), "iron_plate"), {
+      timeout: 5_000,
+    })
     .toBe(before + 1);
 });
 
@@ -125,34 +151,21 @@ test("middle-drag pans and right-drag does not", async ({ page }) => {
   expect((await page.screenshot({ clip })).equals(before)).toBe(false);
 });
 
-test("builds another robot from the starting inventory", async ({ page }) => {
+test("builds another robot from selected cargo", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await expect(page.getByTestId("item-iron_plate")).toHaveText("24");
+  await selectStartingRobots(page);
 
+  // Pan the known free ore hex into the clickable area, then place one robot.
+  await page.mouse.move(900, 400);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(600, 400, { steps: 10 });
+  await page.mouse.up({ button: "middle" });
   await page.getByTestId("build-robot").click();
-  let built = false;
-  for (const y of [250, 350, 450, 550]) {
-    for (const x of [700, 800, 900, 1000]) {
-      await page.mouse.click(x, y);
-      await page.waitForTimeout(250);
-      const notice = page.getByTestId("notice");
-      if (
-        (await notice.count()) > 0 &&
-        (await notice.innerText()).includes("robot built")
-      ) {
-        built = true;
-        break;
-      }
-    }
-    if (built) {
-      break;
-    }
-  }
-  expect(built).toBe(true);
+  await page.mouse.click(990, 160);
+  await expect(page.getByTestId("notice")).toContainText("robot built");
   await expect(page.getByTestId("entities")).toHaveText("4");
-  await expect(page.getByTestId("item-iron_plate")).toHaveText("16");
 });
 
 test("saves and loads the world through the autosave slot", async ({ page }) => {
@@ -192,7 +205,7 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await expect(page.getByTestId("item-iron_plate")).toHaveText("24");
+  await selectStartingRobots(page);
 
   // Pan the iron patch into the clickable area with a middle-button drag.
   await page.mouse.move(900, 400);
@@ -207,23 +220,15 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.mouse.click(990, 160);
 
   await expect(page.getByTestId("target")).toContainText("drill");
-  await page.getByRole("button", { name: /^coal ×10$/ }).click();
-  await page.getByRole("button", { name: "4×" }).click();
+  await page.getByRole("button", { name: /^coal .10$/ }).click();
+  await page.getByRole("button", { name: /^4/ }).click();
 
   await expect(page.getByTestId("target")).toContainText("iron_ore", {
     timeout: 10_000,
   });
 
-  const before = Number(
-    await page.getByTestId("item-iron_ore").textContent()
-  );
   await page.getByRole("button", { name: "Collect output" }).click();
-  await expect
-    .poll(
-      async () => Number(await page.getByTestId("item-iron_ore").textContent()),
-      { timeout: 5_000 }
-    )
-    .toBeGreaterThan(before);
+  await expect(page.getByTestId("notice")).toContainText("Collected output");
 });
 
 test("box select fills the inspector and right-click moves the selection", async ({

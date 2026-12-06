@@ -8,9 +8,7 @@ function worldWith(structures: StructureState[] = []): WorldStateMessage {
   return {
     type: "state",
     tick: 0,
-    inventory: new Array(8).fill(0),
     structures,
-    ground: [],
     resources: [],
     notice: "",
     noticeTick: -1,

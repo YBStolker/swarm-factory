@@ -107,16 +107,30 @@ function placeRobot(world: World, id: number, x: number, y: number): void {
   world.robots.wander[id] = 0;
 }
 
-/** Places a furnace next to the vein, paying its cost from player inventory. */
+/** Places a furnace next to the vein, paying from robot 0's cargo. */
 function placeFurnace(world: World, x: number, y: number): void {
-  queueOrder(world, { kind: "place", structure: "furnace", x, y, rotation: 0 });
+  world.robots.addCargo(0, "iron_plate", 6);
+  queueOrder(world, {
+    kind: "place",
+    ids: [0],
+    structure: "furnace",
+    x,
+    y,
+    rotation: 0,
+  });
   applyOrders(world);
+}
+
+/** Empties every robot so cargo/space assertions start from a known state. */
+function clearCargo(world: World): void {
+  world.robots.cargo.fill(0);
 }
 
 describe("scripting runtime", () => {
   it("deploys a helper script that mines and delivers unattended", () => {
     const world = createWorld(101, 1);
     const site = findMineSite(world);
+    clearCargo(world);
     placeFurnace(world, site.furnace.x, site.furnace.y);
     placeRobot(world, 0, site.robot.x, site.robot.y);
 
@@ -203,6 +217,8 @@ describe("scripting runtime", () => {
     const scripted = createWorld(105, 1);
     const inlined = createWorld(105, 1);
     const site = findMineSite(scripted);
+    clearCargo(scripted);
+    clearCargo(inlined);
     placeFurnace(scripted, site.furnace.x, site.furnace.y);
     placeFurnace(inlined, site.furnace.x, site.furnace.y);
     placeRobot(scripted, 0, site.robot.x, site.robot.y);
@@ -260,7 +276,7 @@ describe("scripting runtime", () => {
     expect(restoredStates[1].memory).toMatchObject({ n: 2 });
   });
 
-  it("builds a robot from player inventory with the placement tool", () => {
+  it("builds a robot from selected cargo with the placement tool", () => {
     const world = createWorld(109, 1);
     const target = world.terrain.nearestFree(66, 66, 12, (x, y) => {
       if (world.terrain.get(x, y) === ROCK) {
@@ -271,9 +287,14 @@ describe("scripting runtime", () => {
       }
       return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
     });
-    const plate = world.inventory[ITEM_INDEX.iron_plate];
+    clearCargo(world);
+    world.robots.addCargo(0, "iron_plate", 8);
+    world.robots.addCargo(0, "iron_gear", 4);
+    world.robots.addCargo(0, "circuit", 1);
+    world.robots.addCargo(0, "copper_wire", 2);
     queueOrder(world, {
       kind: "place",
+      ids: [0],
       structure: "robot",
       x: target.x,
       y: target.y,
@@ -281,7 +302,7 @@ describe("scripting runtime", () => {
     });
     applyOrders(world);
     expect(world.robots.count).toBe(2);
-    expect(world.inventory[ITEM_INDEX.iron_plate]).toBe(plate - 8);
+    expect(world.robots.cargoCount(0)).toBe(0);
     expect(world.robots.wander[1]).toBe(0);
   });
 
@@ -296,6 +317,7 @@ describe("scripting runtime", () => {
       }
       return Math.floor(world.robots.x[0]) === x && Math.floor(world.robots.y[0]) === y;
     });
+    clearCargo(world);
     world.robots.addCargo(0, "iron_plate", 8);
     world.robots.addCargo(0, "iron_gear", 4);
     world.robots.addCargo(0, "circuit", 1);

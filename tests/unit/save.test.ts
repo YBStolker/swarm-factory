@@ -44,9 +44,11 @@ function run(world: World, ticks: number): void {
 describe("save and load", () => {
   it("round-trips the economy, structures, robots, and paths", () => {
     const world = createWorld(401, 4);
-    queueOrder(world, { kind: "craft", recipe: "circuit" });
+    const ids = [0, 1, 2, 3];
+    queueOrder(world, { kind: "craft", ids, recipe: "circuit" });
     queueOrder(world, {
       kind: "place",
+      ids,
       structure: "furnace",
       x: 64,
       y: 64,
@@ -66,9 +68,7 @@ describe("save and load", () => {
 
     const restored = restoreWorld(parsed.save!);
     expect(hashWorld(restored)).toBe(hashWorld(world));
-    expect(restored.inventory[ITEM_INDEX.circuit]).toBe(
-      world.inventory[ITEM_INDEX.circuit]
-    );
+    expect(totalCargo(restored, "circuit")).toBe(totalCargo(world, "circuit"));
     expect(restored.structures).toHaveLength(world.structures.length);
     expect(restored.script.states([0, 1])[0].memory).toEqual(
       world.script.states([0, 1])[0].memory
@@ -98,8 +98,17 @@ describe("save and load", () => {
     expect(parseSave("{}").save).toBeNull();
     const save = saveWorld(createWorld(403, 1));
     expect(validateSave({ ...save, version: 999 })).toBe(false);
-    expect(validateSave({ ...save, inventory: [1, 2, 3] })).toBe(false);
+    expect(validateSave({ ...save, structures: "nope" })).toBe(false);
     expect(validateSave({ ...save, robots: "nope" })).toBe(false);
     expect(validateSave(save)).toBe(true);
   });
 });
+
+/** Sums one item across every robot's cargo. */
+function totalCargo(world: World, item: keyof typeof ITEM_INDEX): number {
+  let total = 0;
+  for (let id = 0; id < world.robots.count; id += 1) {
+    total += world.robots.carried(id, item);
+  }
+  return total;
+}

@@ -4,7 +4,7 @@ import {
   ITEM_KINDS,
   RECIPES,
   RECIPES_BY_ID,
-  STARTING_INVENTORY,
+  STARTING_KIT,
   STRUCTURE_DEFS,
   STRUCTURE_DEFS_BY_KIND,
   addItem,
@@ -36,12 +36,12 @@ describe("content", () => {
   });
 
   it("can afford the starting drill and furnace", () => {
-    expect(canAfford(STARTING_INVENTORY, STRUCTURE_DEFS_BY_KIND.drill.cost)).toBe(
+    expect(canAfford(STARTING_KIT, STRUCTURE_DEFS_BY_KIND.drill.cost)).toBe(
       true
     );
-    expect(
-      canAfford(STARTING_INVENTORY, STRUCTURE_DEFS_BY_KIND.furnace.cost)
-    ).toBe(true);
+    expect(canAfford(STARTING_KIT, STRUCTURE_DEFS_BY_KIND.furnace.cost)).toBe(
+      true
+    );
   });
 
   it("pays costs atomically", () => {

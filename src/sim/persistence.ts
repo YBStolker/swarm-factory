@@ -5,7 +5,6 @@ import { MAX_PATH, Robots } from "./entities";
 import {
   createWorld,
   restoreRobotPaths,
-  type GroundStack,
   type Structure,
   type World,
 } from "./world";
@@ -86,14 +85,8 @@ export function saveWorld(world: World): SaveGame {
     tick: world.tick,
     time: world.time,
     rngState: world.rngState,
-    inventory: [...world.inventory],
     resources,
     structures,
-    ground: Array.from(world.ground.values()).map((stack) => ({
-      x: stack.x,
-      y: stack.y,
-      items: [...stack.items],
-    })),
     robots,
     scripts: world.script.save(),
     nextStructureId: world.nextStructureId,
@@ -158,7 +151,6 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
   world.tick = save.tick;
   world.time = save.time;
   world.rngState = save.rngState >>> 0;
-  world.inventory = [...save.inventory];
   world.resources.fill(0);
   for (const entry of save.resources) {
     if (
@@ -177,15 +169,6 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
       structure.y * world.terrain.width + structure.x,
       structure
     );
-  }
-  world.ground.clear();
-  for (const entry of save.ground) {
-    const stack: GroundStack = {
-      x: entry.x,
-      y: entry.y,
-      items: [...entry.items],
-    };
-    world.ground.set(entry.y * world.terrain.width + entry.x, stack);
   }
   world.nextStructureId = save.nextStructureId;
   world.notice = save.notice;

@@ -1,7 +1,6 @@
 import type {
   DeployMessage,
   FromWorker,
-  GroundState,
   ResourceState,
   ScriptRobotState,
   Speed,
@@ -24,7 +23,6 @@ export interface TargetView {
   y: number;
   structure: StructureState | null;
   resource: ResourceState | null;
-  ground: GroundState | null;
 }
 
 export interface Stats {
@@ -115,14 +113,15 @@ export async function createClient(
           : { type: tool, ids, x, y }
       );
     },
-    /** Sends a deconstruct command for one tile. */
+    /** Sends a deconstruct command funded by the current selection. */
     onDeconstruct(x, y): void {
-      worker.postMessage({ type: "deconstruct", x, y });
+      worker.postMessage({ type: "deconstruct", ids: scene.selection.slice(), x, y });
     },
-    /** Sends a player placement command. */
+    /** Sends a player placement funded by the current selection. */
     onPlace(kind, x, y, rotation, recipe): void {
       worker.postMessage({
         type: "place",
+        ids: scene.selection.slice(),
         kind,
         x,
         y,
@@ -280,21 +279,28 @@ export async function createClient(
         );
       }
     },
-    /** Requests one hand-craft. */
+    /** Hand-crafts one recipe from the current selection's cargo. */
     craft(recipe: RecipeId): void {
-      worker.postMessage({ type: "craft", recipe });
+      worker.postMessage({ type: "craft", ids: scene.selection.slice(), recipe });
     },
-    /** Requests collection at one tile. */
+    /** Collects structure output into the current selection. */
     collect(x: number, y: number): void {
-      worker.postMessage({ type: "collect", x, y });
+      worker.postMessage({ type: "collect", ids: scene.selection.slice(), x, y });
     },
-    /** Requests deconstruction at one tile. */
+    /** Deconstructs into the current selection's cargo. */
     deconstruct(x: number, y: number): void {
-      worker.postMessage({ type: "deconstruct", x, y });
+      worker.postMessage({ type: "deconstruct", ids: scene.selection.slice(), x, y });
     },
-    /** Deposits inventory items into a structure. */
+    /** Deposits selected robots' items into a structure. */
     deposit(x: number, y: number, item: ItemKind, count: number): void {
-      worker.postMessage({ type: "deposit", x, y, item, count });
+      worker.postMessage({
+        type: "deposit",
+        ids: scene.selection.slice(),
+        x,
+        y,
+        item,
+        count,
+      });
     },
     /** Cancels executor actions for the selection. */
     cancelOrders(ids: readonly number[]): void {
@@ -360,13 +366,10 @@ function resolveTarget(
     world.resources.find(
       (entry) => entry.x === tile.x && entry.y === tile.y
     ) ?? null;
-  const ground =
-    world.ground.find((entry) => entry.x === tile.x && entry.y === tile.y) ??
-    null;
-  if (structure === null && resource === null && ground === null) {
+  if (structure === null && resource === null) {
     return null;
   }
-  return { x: tile.x, y: tile.y, structure, resource, ground };
+  return { x: tile.x, y: tile.y, structure, resource };
 }
 
 export type { ItemKind, RecipeId, StructureKind };
