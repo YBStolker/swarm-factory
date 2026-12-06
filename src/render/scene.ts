@@ -89,6 +89,24 @@ const COLORS = {
   marquee: 0x6fb8ff,
 };
 
+const ROBOT_COLORS = {
+  idle: COLORS.idle,
+  moving: COLORS.moving,
+  working: COLORS.working,
+  selected: COLORS.selected,
+  hover: COLORS.hover,
+  marquee: COLORS.marquee,
+} as const;
+
+const COLORBLIND_ROBOT_COLORS = {
+  idle: 0x9aa7b8,
+  moving: 0x56b4e9,
+  working: 0xe69f00,
+  selected: 0xffffff,
+  hover: 0x56b4e9,
+  marquee: 0x56b4e9,
+} as const;
+
 const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
   drill: 0x2dd4bf,
   furnace: 0xf59e0b,
@@ -178,6 +196,7 @@ export interface Scene {
   pushSnapshot(message: SnapshotMessage): void;
   setTool(tool: SceneTool, build?: BuildSpec | null): void;
   rotateBuild(): number;
+  setColorblind(enabled: boolean): void;
   render(now: number): void;
   getRobotViews(ids: readonly number[]): RobotView[];
   getAllRobotViews(): RobotView[];
@@ -261,6 +280,7 @@ export async function createScene(
 
   let tool: SceneTool = "select";
   let buildSpec: BuildSpec | null = null;
+  let colorblind = false;
   let hoverTile: WorldTarget | null = null;
   let selectedTile: WorldTarget | null = null;
 
@@ -524,12 +544,13 @@ export async function createScene(
       }
 
       const state = current[offset + R_STATE];
+      const palette = colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS;
       const color =
         state === STATE_WORKING
-          ? COLORS.working
+          ? palette.working
           : state === STATE_MOVING
-            ? COLORS.moving
-            : COLORS.idle;
+            ? palette.moving
+            : palette.idle;
 
       sprite.visible = true;
       sprite.position.set(x * TILE + TILE / 2, y * TILE + TILE / 2);
@@ -541,7 +562,8 @@ export async function createScene(
       ring.visible = isSelected || isHovered;
       if (ring.visible) {
         ring.position.set(x * TILE + TILE / 2, y * TILE + TILE / 2);
-        ring.tint = isSelected ? COLORS.selected : COLORS.hover;
+        const ringPalette = colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS;
+        ring.tint = isSelected ? ringPalette.selected : ringPalette.hover;
         ring.alpha = isSelected ? 1 : 0.7;
       }
     }
@@ -554,8 +576,15 @@ export async function createScene(
     if (marquee !== null) {
       overlayLayer
         .rect(marquee.x, marquee.y, marquee.w, marquee.h)
-        .fill({ color: COLORS.marquee, alpha: 0.12 })
-        .stroke({ width: 1, color: COLORS.marquee, alpha: 0.8 });
+        .fill({
+          color: (colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS).marquee,
+          alpha: 0.12,
+        })
+        .stroke({
+          width: 1,
+          color: (colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS).marquee,
+          alpha: 0.8,
+        });
     }
 
     buildLayer.clear();
@@ -567,7 +596,11 @@ export async function createScene(
           TILE - 2,
           TILE - 2
         )
-        .stroke({ width: 2, color: COLORS.selected, alpha: 0.9 });
+        .stroke({
+          width: 2,
+          color: (colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS).selected,
+          alpha: 0.9,
+        });
     }
     if (tool === "build" && buildSpec !== null && hoverTile !== null) {
       const valid = canPlaceHere(hoverTile.x, hoverTile.y, buildSpec);
@@ -701,6 +734,11 @@ export async function createScene(
     }
     canvas.style.cursor =
       next === "build" ? "copy" : next === "select" ? "" : "crosshair";
+  }
+
+  /** Switches robot and selection tints to a colorblind-safe palette. */
+  function setColorblind(enabled: boolean): void {
+    colorblind = enabled;
   }
 
   /** Advances the build ghost rotation by 90 degrees. */
@@ -1038,6 +1076,7 @@ export async function createScene(
     pushSnapshot,
     setTool,
     rotateBuild,
+    setColorblind,
     render,
     getRobotViews,
     getAllRobotViews,

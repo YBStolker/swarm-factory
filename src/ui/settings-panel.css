@@ -1,0 +1,82 @@
+.settings-modal {
+  position: absolute;
+  top: 90px;
+  left: 50%;
+  z-index: 25;
+  width: 340px;
+  padding: 12px 14px;
+  transform: translateX(-50%);
+  border: 1px solid #2b3644;
+  border-radius: 8px;
+  background: rgba(9, 12, 17, 0.98);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+}
+
+.settings-modal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.settings-modal h2,
+.settings-modal h3 {
+  margin: 0;
+  color: #61748a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.settings-modal header button {
+  padding: 3px 8px;
+  border: 1px solid #2b3644;
+  border-radius: 4px;
+  background: #161d26;
+  color: #cfd8e3;
+  font: inherit;
+  cursor: pointer;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: #9aacbf;
+  font-size: 12px;
+}
+
+.setting-row input[type="range"] {
+  flex: 1;
+}
+
+.setting-row span {
+  min-width: 38px;
+  color: #d6e4f2;
+  text-align: right;
+}
+
+.keybinds {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #1e2630;
+}
+
+.keybinds dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 8px 0 0;
+  font-size: 11px;
+}
+
+.keybinds dt {
+  color: #d6e4f2;
+}
+
+.keybinds dd {
+  margin: 0;
+  color: #61748a;
+}

@@ -57,7 +57,7 @@ import {
   STATE_WORKING,
   TICK_MS,
 } from "./protocol";
-import { mulberry32 } from "./rng";
+import { nextMulberry32 } from "./rng";
 import { ScriptRuntime } from "./scripting";
 import {
   ROCK,
@@ -164,7 +164,7 @@ export interface World {
   robots: Robots;
   spatial: SpatialHash;
   paths: PathCache;
-  rng: () => number;
+  rngState: number;
   orders: Order[];
   requests: PathRequest[];
   inventory: number[];
@@ -214,7 +214,7 @@ export function createWorld(seed: number, robotCount = ROBOT_COUNT): World {
     robots,
     spatial: new SpatialHash(terrain.width, terrain.height),
     paths: new PathCache(),
-    rng: mulberry32(seed ^ 0x51ed270b),
+    rngState: (seed ^ 0x51ed270b) >>> 0,
     orders: [],
     requests: [],
     inventory: [...STARTING_INVENTORY],
@@ -550,6 +550,43 @@ function setActionFailure(world: World, id: number, reason: number): void {
 /** Evaluates scripts immediately, used for editor feedback while paused. */
 export function evaluateScriptsNow(world: World): void {
   runScripts(world);
+}
+
+/** Rebuilds path requests for robots that were moving when a save was taken. */
+export function restoreRobotPaths(world: World): void {
+  for (let id = 0; id < world.robots.count; id += 1) {
+    if (world.robots.pathIndex[id] < world.robots.pathLength[id]) {
+      continue;
+    }
+    const phase = world.robots.actionPhase[id];
+    if (phase === PHASE_APPROACH) {
+      const action = world.robots.action[id];
+      const approach = findApproachTile(
+        world,
+        id,
+        world.robots.actionTargetX[id],
+        world.robots.actionTargetY[id],
+        action === ACTION_MINE
+      );
+      if (approach === null) {
+        failAction(world, id, REASON_UNREACHABLE);
+      } else {
+        world.robots.goalX[id] = approach.x;
+        world.robots.goalY[id] = approach.y;
+        world.robots.state[id] = STATE_MOVING;
+        requestPath(world, id, approach.x, approach.y);
+      }
+      continue;
+    }
+    if (world.robots.state[id] === STATE_MOVING) {
+      requestPath(
+        world,
+        id,
+        world.robots.goalX[id],
+        world.robots.goalY[id]
+      );
+    }
+  }
 }
 
 /** Evaluates player scripts and applies their intents in robot-id order. */
@@ -1139,8 +1176,12 @@ function wanderGoal(world: World, id: number): { x: number; y: number } {
   );
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const x = Math.floor(world.rng() * world.terrain.width);
-    const y = Math.floor(world.rng() * world.terrain.height);
+    const rollX = nextMulberry32(world.rngState);
+    world.rngState = rollX.state;
+    const rollY = nextMulberry32(world.rngState);
+    world.rngState = rollY.state;
+    const x = Math.floor(rollX.value * world.terrain.width);
+    const y = Math.floor(rollY.value * world.terrain.height);
     if (blockedAt(world, x + 0.5, y + 0.5)) {
       continue;
     }

@@ -20,6 +20,7 @@ export function hashWorld(world: World): number {
 
   mix(world.seed);
   mix(world.tick);
+  mix(world.rngState);
   mix(world.robots.count);
 
   const robots = world.robots;

@@ -1,4 +1,5 @@
 import { ITEM_COUNT } from "../content";
+import type { SaveGame } from "../save/schema";
 import type {
   BuildKind,
   ItemKind,
@@ -115,7 +116,9 @@ export type ToWorker =
   | { type: "deposit"; x: number; y: number; item: ItemKind; count: number }
   | { type: "deploy"; ids: readonly number[]; source: string; name: string }
   | { type: "watch"; ids: readonly number[] }
-  | { type: "rename"; id: number; name: string };
+  | { type: "rename"; id: number; name: string }
+  | { type: "save"; id: number }
+  | { type: "load"; id: number; data: SaveGame; activeScripts?: boolean };
 
 export interface ChunkMessage {
   cx: number;
@@ -177,6 +180,8 @@ export interface WorldStateMessage {
   resources: ResourceState[];
   notice: string;
   noticeTick: number;
+  /** Number of robots with a deployed program. */
+  scripted: number;
 }
 
 /** One robot's script status for the inspector and editor. */
@@ -248,9 +253,26 @@ export function reasonLabel(reason: number): string {
   }
 }
 
+/** A completed save request carrying the full world snapshot. */
+export interface SavedMessage {
+  type: "saved";
+  id: number;
+  data: SaveGame;
+}
+
+/** The outcome of a load request. */
+export interface LoadedMessage {
+  type: "loaded";
+  id: number;
+  ok: boolean;
+  error: string | null;
+}
+
 export type FromWorker =
   | TerrainMessage
   | SnapshotMessage
   | WorldStateMessage
   | DeployMessage
-  | ScriptsMessage;
+  | ScriptsMessage
+  | SavedMessage
+  | LoadedMessage;

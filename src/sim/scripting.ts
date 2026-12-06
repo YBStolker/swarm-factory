@@ -153,6 +153,11 @@ export class ScriptRuntime {
     return this.robots.has(id);
   }
 
+  /** Number of robots with a deployed program. */
+  programmedCount(): number {
+    return this.robots.size;
+  }
+
   /** Program id assigned to a robot, or 0 when it has no program. */
   programIdOf(id: number): number {
     return this.robots.get(id)?.programId ?? 0;
@@ -270,8 +275,8 @@ export class ScriptRuntime {
     };
   }
 
-  /** Restores programs and per-robot instances from a validated save. */
-  restore(save: ScriptSave, seed: number): void {
+  /** Restores programs and, when trusted, per-robot instances from a save. */
+  restore(save: ScriptSave, seed: number, activeScripts = true): void {
     this.programs.clear();
     this.robots.clear();
     this.names.clear();
@@ -287,6 +292,9 @@ export class ScriptRuntime {
         source: entry.source,
         program: result.program,
       });
+    }
+    if (!activeScripts) {
+      return;
     }
     for (const entry of save.robots) {
       const program = this.programs.get(entry.programId);

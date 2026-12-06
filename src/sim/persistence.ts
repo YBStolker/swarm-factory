@@ -1,0 +1,217 @@
+import { ITEM_COUNT, type RecipeId } from "../content";
+import type { SaveGame, RobotSave, StructureSave } from "../save/schema";
+import { SAVE_VERSION } from "../save/schema";
+import { MAX_PATH, Robots } from "./entities";
+import {
+  createWorld,
+  restoreRobotPaths,
+  type GroundStack,
+  type Structure,
+  type World,
+} from "./world";
+
+/** Captures every mutable field needed to resume the simulation exactly. */
+export function saveWorld(world: World): SaveGame {
+  const robots: RobotSave[] = [];
+  for (let id = 0; id < world.robots.count; id += 1) {
+    const extra = world.actionExtra.get(id);
+    robots.push({
+      id,
+      x: world.robots.x[id],
+      y: world.robots.y[id],
+      speed: world.robots.speed[id],
+      state: world.robots.state[id],
+      working: world.robots.working[id],
+      wander: world.robots.wander[id],
+      pinned: world.robots.pinned[id],
+      goalX: world.robots.goalX[id],
+      goalY: world.robots.goalY[id],
+      pathLength: world.robots.pathLength[id],
+      pathIndex: world.robots.pathIndex[id],
+      path: Array.from({ length: world.robots.pathLength[id] }, (_value, index) => ({
+        x: world.robots.pathX[id * MAX_PATH + index],
+        y: world.robots.pathY[id * MAX_PATH + index],
+      })),
+      waitTicks: world.robots.waitTicks[id],
+      version: world.robots.version[id],
+      cargo: Array.from(
+        world.robots.cargo.slice(id * ITEM_COUNT, (id + 1) * ITEM_COUNT)
+      ),
+      action: world.robots.action[id],
+      actionPhase: world.robots.actionPhase[id],
+      actionProgress: world.robots.actionProgress[id],
+      actionTargetX: world.robots.actionTargetX[id],
+      actionTargetY: world.robots.actionTargetY[id],
+      actionReason: world.robots.actionReason[id],
+      actionItem: world.robots.actionItem[id],
+      actionStartTick: world.robots.actionStartTick[id],
+      actionCount: world.robots.actionCount[id],
+      actionExtra:
+        extra === undefined
+          ? null
+          : {
+              structure: extra.structure ?? null,
+              rotation: extra.rotation ?? null,
+              recipe: extra.recipe ?? null,
+            },
+    });
+  }
+
+  const structures: StructureSave[] = world.structures.map((structure) => ({
+    id: structure.id,
+    kind: structure.kind,
+    x: structure.x,
+    y: structure.y,
+    rotation: structure.rotation,
+    input: [...structure.input],
+    output: [...structure.output],
+    fuel: structure.fuel,
+    progress: structure.progress,
+    recipe: structure.recipe,
+  }));
+
+  const resources: SaveGame["resources"] = [];
+  for (let y = 0; y < world.terrain.height; y += 1) {
+    for (let x = 0; x < world.terrain.width; x += 1) {
+      const amount = world.resources[y * world.terrain.width + x];
+      if (amount > 0) {
+        resources.push({ x, y, amount });
+      }
+    }
+  }
+
+  return {
+    version: SAVE_VERSION,
+    seed: world.seed,
+    tick: world.tick,
+    time: world.time,
+    rngState: world.rngState,
+    inventory: [...world.inventory],
+    resources,
+    structures,
+    ground: Array.from(world.ground.values()).map((stack) => ({
+      x: stack.x,
+      y: stack.y,
+      items: [...stack.items],
+    })),
+    robots,
+    scripts: world.script.save(),
+    nextStructureId: world.nextStructureId,
+    scriptAction: [...world.scriptAction].sort((a, b) => a - b),
+    notice: world.notice,
+    noticeTick: world.noticeTick,
+  };
+}
+
+/** Rebuilds a world from a validated save, recompiling scripts with validation. */
+export function restoreWorld(save: SaveGame, activeScripts = true): World {
+  const world = createWorld(save.seed, 1);
+  const robots = new Robots();
+  robots.count = save.robots.length;
+  for (let id = 0; id < save.robots.length; id += 1) {
+    const entry = save.robots[id];
+    robots.x[id] = entry.x;
+    robots.y[id] = entry.y;
+    robots.speed[id] = entry.speed;
+    robots.state[id] = entry.state;
+    robots.working[id] = entry.working;
+    robots.wander[id] = entry.wander;
+    robots.pinned[id] = entry.pinned;
+    robots.goalX[id] = entry.goalX;
+    robots.goalY[id] = entry.goalY;
+    robots.waitTicks[id] = entry.waitTicks;
+    robots.version[id] = entry.version;
+    robots.pending[id] = 0;
+    robots.pathIndex[id] = entry.pathIndex;
+    robots.pathLength[id] = entry.pathLength;
+    for (let index = 0; index < entry.path.length; index += 1) {
+      robots.pathX[id * MAX_PATH + index] = entry.path[index].x;
+      robots.pathY[id * MAX_PATH + index] = entry.path[index].y;
+    }
+    robots.action[id] = entry.action;
+    robots.actionPhase[id] = entry.actionPhase;
+    robots.actionProgress[id] = entry.actionProgress;
+    robots.actionTargetX[id] = entry.actionTargetX;
+    robots.actionTargetY[id] = entry.actionTargetY;
+    robots.actionReason[id] = entry.actionReason;
+    robots.actionItem[id] = entry.actionItem;
+    robots.actionStartTick[id] = entry.actionStartTick;
+    robots.actionCount[id] = entry.actionCount;
+    for (let item = 0; item < entry.cargo.length; item += 1) {
+      robots.cargo[id * ITEM_COUNT + item] = entry.cargo[item];
+    }
+    if (entry.actionExtra !== null) {
+      world.actionExtra.set(id, {
+        structure:
+          entry.actionExtra.structure === null
+            ? undefined
+            : entry.actionExtra.structure,
+        rotation: entry.actionExtra.rotation ?? undefined,
+        recipe:
+          entry.actionExtra.recipe === null
+            ? undefined
+            : (entry.actionExtra.recipe as RecipeId),
+      });
+    }
+  }
+  world.robots = robots;
+  world.tick = save.tick;
+  world.time = save.time;
+  world.rngState = save.rngState >>> 0;
+  world.inventory = [...save.inventory];
+  world.resources.fill(0);
+  for (const entry of save.resources) {
+    if (
+      entry.x >= 0 &&
+      entry.y >= 0 &&
+      entry.x < world.terrain.width &&
+      entry.y < world.terrain.height
+    ) {
+      world.resources[entry.y * world.terrain.width + entry.x] = entry.amount;
+    }
+  }
+  world.structures = save.structures.map((entry) => restoreStructure(entry));
+  world.structureAt.clear();
+  for (const structure of world.structures) {
+    world.structureAt.set(
+      structure.y * world.terrain.width + structure.x,
+      structure
+    );
+  }
+  world.ground.clear();
+  for (const entry of save.ground) {
+    const stack: GroundStack = {
+      x: entry.x,
+      y: entry.y,
+      items: [...entry.items],
+    };
+    world.ground.set(entry.y * world.terrain.width + entry.x, stack);
+  }
+  world.nextStructureId = save.nextStructureId;
+  world.notice = save.notice;
+  world.noticeTick = save.noticeTick;
+  world.scriptAction = new Set(save.scriptAction);
+  world.script.restore(save.scripts, save.seed, activeScripts);
+  world.orders = [];
+  world.requests = [];
+  world.pathVersion += 1;
+  world.paths.clear();
+  restoreRobotPaths(world);
+  return world;
+}
+
+/** Rebuilds one structure object from its save entry. */
+function restoreStructure(entry: StructureSave): Structure {
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    x: entry.x,
+    y: entry.y,
+    rotation: entry.rotation,
+    input: [...entry.input],
+    output: [...entry.output],
+    fuel: entry.fuel,
+    progress: entry.progress,
+    recipe: entry.recipe,
+  };
+}

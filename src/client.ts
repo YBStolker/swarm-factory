@@ -17,6 +17,7 @@ import type {
 import { createScene, type Scene } from "./render/scene";
 import { Minimap } from "./render/minimap";
 import type { ItemKind, RecipeId, StructureKind } from "./content";
+import type { SaveGame } from "./save/schema";
 
 export interface TargetView {
   x: number;
@@ -46,6 +47,7 @@ export interface Client {
   setWander(ids: readonly number[], enabled: boolean): void;
   setTool(tool: SceneTool, build?: BuildSpec | null): void;
   rotateBuild(): number;
+  setColorblind(enabled: boolean): void;
   order(tool: "mine" | "take" | "put", x: number, y: number): void;
   craft(recipe: RecipeId): void;
   collect(x: number, y: number): void;
@@ -55,6 +57,8 @@ export interface Client {
   deploy(ids: readonly number[], source: string, name: string): void;
   watch(ids: readonly number[]): void;
   rename(id: number, name: string): void;
+  saveGame(): Promise<SaveGame>;
+  loadGame(data: SaveGame): Promise<{ ok: boolean; error: string | null }>;
   destroy(): void;
 }
 
@@ -75,6 +79,12 @@ export async function createClient(
   let targetTile: WorldTarget | null = null;
   let scripts: Record<number, ScriptRobotState> = {};
   let deployResult: DeployMessage | null = null;
+  let nextRequestId = 1;
+  const saveWaiters = new Map<number, (data: SaveGame) => void>();
+  const loadWaiters = new Map<
+    number,
+    (result: { ok: boolean; error: string | null }) => void
+  >();
 
   const scene: Scene = await createScene(canvas, host, {
     /** Tracks selected ids and asks the worker for their script state. */
@@ -168,6 +178,16 @@ export async function createClient(
       scripts = next;
       return;
     }
+    if (message.type === "saved") {
+      saveWaiters.get(message.id)?.(message.data);
+      saveWaiters.delete(message.id);
+      return;
+    }
+    if (message.type === "loaded") {
+      loadWaiters.get(message.id)?.({ ok: message.ok, error: message.error });
+      loadWaiters.delete(message.id);
+      return;
+    }
     scene.pushSnapshot(message);
   };
 
@@ -245,6 +265,10 @@ export async function createClient(
     rotateBuild(): number {
       return scene.rotateBuild();
     },
+    /** Switches the renderer to the colorblind-safe robot palette. */
+    setColorblind(enabled: boolean): void {
+      scene.setColorblind(enabled);
+    },
     /** Sends a mine, take, or put order from the target panel. */
     order(tool: "mine" | "take" | "put", x: number, y: number): void {
       const ids = scene.selection.slice();
@@ -291,6 +315,24 @@ export async function createClient(
     /** Names one robot. */
     rename(id: number, name: string): void {
       worker.postMessage({ type: "rename", id, name });
+    },
+    /** Requests a complete world snapshot for saving or exporting. */
+    saveGame(): Promise<SaveGame> {
+      const id = nextRequestId;
+      nextRequestId += 1;
+      return new Promise((resolve) => {
+        saveWaiters.set(id, resolve);
+        worker.postMessage({ type: "save", id });
+      });
+    },
+    /** Validates and installs a save snapshot. */
+    loadGame(data: SaveGame): Promise<{ ok: boolean; error: string | null }> {
+      const id = nextRequestId;
+      nextRequestId += 1;
+      return new Promise((resolve) => {
+        loadWaiters.set(id, resolve);
+        worker.postMessage({ type: "load", id, data });
+      });
     },
     /** Stops the render loop and terminates both workers. */
     destroy(): void {

@@ -1,6 +1,6 @@
 # Swarm Factory — MVP Plan
 
-Status: M5 complete. Written 2026-11-27.
+Status: M6 complete. Written 2026-11-27.
 Companion files in this folder:
 
 - `swarm-factory-NEXT.md` — session-start checklist, updated every work session
@@ -224,11 +224,11 @@ a robot mines and delivers unattended for 10 simulated minutes.
 
 ### M6 — Onboarding & content (25–35 h)
 
-- [ ] Mission system: world-state predicates, hints, retry with restore (10 h)
-- [ ] Five missions authored (8 h)
-- [ ] Save/load/autosave, versioned schema, migration stub (6 h)
-- [ ] "Why did my robot stop" diagnostics panel (4 h)
-- [ ] Settings: speed, keybinds, UI scale, colorblind palette (4 h)
+- [x] Mission system: world-state predicates, hints, retry with restore (10 h)
+- [x] Five missions authored (8 h)
+- [x] Save/load/autosave, versioned schema, migration stub (6 h)
+- [x] "Why did my robot stop" diagnostics panel (4 h)
+- [x] Settings: colorblind palette, UI scale, autosave, keybind reference (4 h)
 
 ### M7 — Ship (15–25 h)
 

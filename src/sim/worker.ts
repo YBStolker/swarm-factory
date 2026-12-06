@@ -2,7 +2,9 @@ import { ITEM_COUNT } from "../content";
 import type {
   DeployMessage,
   FromWorker,
+  LoadedMessage,
   ResourceState,
+  SavedMessage,
   ScriptsMessage,
   Speed,
   ToWorker,
@@ -34,6 +36,8 @@ import {
 } from "./protocol";
 import { hashWorld } from "./hash";
 import { advance } from "./loop";
+import { restoreWorld, saveWorld } from "./persistence";
+import { validateSave } from "../save/schema";
 import {
   applyOrders,
   createWorld,
@@ -50,7 +54,7 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 
 const SEED = 0x5eed;
 
-const world: World = createWorld(SEED);
+let world: World = createWorld(SEED);
 let speed: Speed = 1;
 let accumulator = 0;
 let lastNow = 0;
@@ -95,6 +99,21 @@ scope.onmessage = (event: MessageEvent<ToWorker>): void => {
   if (message.type === "rename") {
     world.script.setName(message.id, message.name);
     postScripts();
+    return;
+  }
+
+  if (message.type === "save") {
+    const reply: SavedMessage = {
+      type: "saved",
+      id: message.id,
+      data: saveWorld(world),
+    };
+    scope.postMessage(reply);
+    return;
+  }
+
+  if (message.type === "load") {
+    loadWorld(message.data, message.activeScripts ?? true, message.id);
     return;
   }
 
@@ -187,8 +206,37 @@ function toOrder(message: ToWorker): Order | null {
     case "deploy":
     case "watch":
     case "rename":
+    case "save":
+    case "load":
       return null;
   }
+}
+
+/** Validates and installs a save, then republishes terrain and state. */
+function loadWorld(data: unknown, activeScripts: boolean, requestId: number): void {
+  let reply: LoadedMessage = { type: "loaded", id: requestId, ok: false, error: null };
+  if (!validateSave(data)) {
+    reply = { ...reply, error: "Save is not valid" };
+    scope.postMessage(reply);
+    return;
+  }
+  try {
+    world = restoreWorld(data, activeScripts);
+    accumulator = 0;
+    lastNow = performance.now();
+    lastPostedTick = -1;
+    postTerrain();
+    postSnapshot();
+    postState();
+    postScripts();
+    reply = { ...reply, ok: true };
+  } catch (error) {
+    reply = {
+      ...reply,
+      error: error instanceof Error ? error.message : "Could not load save",
+    };
+  }
+  scope.postMessage(reply);
 }
 
 /** Compiles a program, assigns it to robots, and reports the outcome. */
@@ -390,6 +438,7 @@ function postState(): void {
     resources,
     notice: world.notice,
     noticeTick: world.noticeTick,
+    scripted: world.script.programmedCount(),
   };
   scope.postMessage(message);
 }

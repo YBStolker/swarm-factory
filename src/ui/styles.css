@@ -98,6 +98,33 @@ body {
   color: #e8f2ff;
 }
 
+.file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.file-actions button {
+  min-width: 44px;
+  padding: 4px 7px;
+  border: 1px solid #2b3644;
+  border-radius: 4px;
+  background: #161d26;
+  color: #cfd8e3;
+  font: inherit;
+  cursor: pointer;
+}
+
+.file-actions button:hover {
+  background: #202a36;
+}
+
+.save-status {
+  margin: 0;
+  color: #6ee7b7;
+  font-size: 11px;
+}
+
 .hud dl {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -332,6 +359,83 @@ body {
   margin-bottom: 8px;
 }
 
+.missions h2 span {
+  color: #9aacbf;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.missions h3 {
+  margin: 0 0 3px;
+  color: #d6e4f2;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mission-objective {
+  margin: 0;
+  color: #9aacbf;
+  font-size: 12px;
+}
+
+.mission-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.mission-actions button {
+  padding: 3px 7px;
+  border: 1px solid #2b3644;
+  border-radius: 4px;
+  background: #161d26;
+  color: #cfd8e3;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mission-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mission-hint {
+  margin: 6px 0 0;
+  padding: 5px 7px;
+  border-left: 2px solid #2f6ea8;
+  background: #101722;
+  color: #9aacbf;
+  font-size: 11px;
+}
+
+.mission-status,
+.mission-done {
+  margin: 6px 0 0;
+  color: #6ee7b7;
+  font-size: 11px;
+}
+
+.mission-dots {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.mission-dots span {
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: #1e2630;
+}
+
+.mission-dots span.current {
+  background: #2f6ea8;
+}
+
+.mission-dots span.done {
+  background: #6ee7b7;
+}
+
 .item-grid {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -380,6 +484,21 @@ body {
 .inspector {
   max-height: calc(100% - 210px);
   overflow-y: auto;
+}
+
+.diagnostics-panel {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #1e2630;
+}
+
+.diagnostics-panel h2 {
+  margin-bottom: 6px;
+}
+
+.diagnostics-panel p {
+  margin: 0 0 4px;
+  font-size: 11px;
 }
 
 .target {

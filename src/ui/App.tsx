@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient, type Client, type Stats } from "../client";
 import { createLangClient, type LangClient } from "../lang/client";
+import { parseSave, stringifySave } from "../save/schema";
+import { readAutosave, writeAutosave } from "../save/storage";
+import { MissionPanel } from "./MissionPanel";
 import { ScriptPanel } from "./ScriptPanel";
+import { SettingsPanel } from "./SettingsPanel";
 import {
   BUILD_KINDS,
   ITEM_INDEX,
@@ -21,6 +25,7 @@ import {
   PHASE_APPROACH,
   PHASE_FAILED,
   PHASE_WORK,
+  STATE_IDLE,
   STATE_MOVING,
   STATE_WORKING,
   actionLabel,
@@ -59,6 +64,11 @@ export function App() {
   const [client, setClient] = useState<Client | null>(null);
   const [lang, setLang] = useState<LangClient | null>(null);
   const [programOpen, setProgramOpen] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState(readSettings);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const bootLoaded = useRef(false);
   const [tool, setTool] = useState<SceneTool>("select");
   const [buildKind, setBuildKind] = useState<BuildKind>("drill");
   const [buildRecipe, setBuildRecipe] = useState<RecipeId>("iron_gear");
@@ -101,6 +111,107 @@ export function App() {
       langClient.destroy();
     };
   }, []);
+
+  useEffect(() => {
+    if (client === null || bootLoaded.current) {
+      return;
+    }
+    bootLoaded.current = true;
+    void readAutosave()
+      .then(async (save) => {
+        if (save === null) {
+          return;
+        }
+        const result = await client.loadGame(save);
+        setSaveStatus(result.ok ? "autosave restored" : "autosave rejected");
+      })
+      .catch(() => setSaveStatus("autosave unavailable"));
+  }, [client]);
+
+  useEffect(() => {
+    if (client === null || !settings.autosave) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void client
+        .saveGame()
+        .then((save) => writeAutosave(save))
+        .catch(() => setSaveStatus("autosave failed"));
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [client, settings.autosave]);
+
+  useEffect(() => {
+    client?.setColorblind(settings.colorblind);
+    document.body.style.zoom = String(settings.scale);
+    localStorage.setItem("swarm-factory-settings", JSON.stringify(settings));
+  }, [client, settings]);
+
+  /** Captures the world, writes the autosave slot, and reports the outcome. */
+  const saveNow = async (): Promise<void> => {
+    if (client === null) {
+      return;
+    }
+    try {
+      const save = await client.saveGame();
+      await writeAutosave(save);
+      setSaveStatus(`saved at tick ${save.tick}`);
+    } catch {
+      setSaveStatus("save failed");
+    }
+  };
+
+  /** Loads the autosave slot, if it exists. */
+  const loadNow = async (): Promise<void> => {
+    if (client === null) {
+      return;
+    }
+    try {
+      const save = await readAutosave();
+      if (save === null) {
+        setSaveStatus("no save found");
+        return;
+      }
+      const result = await client.loadGame(save);
+      setSaveStatus(result.ok ? `loaded tick ${save.tick}` : result.error ?? "load failed");
+    } catch {
+      setSaveStatus("load failed");
+    }
+  };
+
+  /** Downloads the current world as a JSON save file. */
+  const exportNow = async (): Promise<void> => {
+    if (client === null) {
+      return;
+    }
+    try {
+      const save = await client.saveGame();
+      const blob = new Blob([stringifySave(save)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `swarm-factory-${save.tick}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setSaveStatus("exported");
+    } catch {
+      setSaveStatus("export failed");
+    }
+  };
+
+  /** Imports a JSON save file after schema validation. */
+  const importFile = async (file: File): Promise<void> => {
+    if (client === null) {
+      return;
+    }
+    const parsed = parseSave(await file.text());
+    if (parsed.save === null) {
+      setSaveStatus(parsed.error ?? "invalid save");
+      return;
+    }
+    const result = await client.loadGame(parsed.save);
+    setSaveStatus(result.ok ? `imported tick ${parsed.save.tick}` : result.error ?? "import failed");
+  };
 
   const changeSpeed = (next: Speed): void => {
     setSpeed(next);
@@ -184,6 +295,42 @@ export function App() {
               </button>
             ))}
           </div>
+
+          <div className="file-actions" role="group" aria-label="save game">
+            <button type="button" data-testid="save-game" onClick={() => void saveNow()}>
+              save
+            </button>
+            <button type="button" data-testid="load-game" onClick={() => void loadNow()}>
+              load
+            </button>
+            <button type="button" onClick={() => void exportNow()}>
+              export
+            </button>
+            <button type="button" onClick={() => fileInputRef.current?.click()}>
+              import
+            </button>
+            <button type="button" onClick={() => setSettingsOpen(true)}>
+              settings
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file !== undefined) {
+                  void importFile(file);
+                }
+                event.target.value = "";
+              }}
+            />
+          </div>
+          {saveStatus !== "" && (
+            <p className="save-status" data-testid="save-status">
+              {saveStatus}
+            </p>
+          )}
 
           <dl>
             <dt>tick</dt>
@@ -296,6 +443,13 @@ export function App() {
           </p>
         </header>
 
+        <MissionPanel
+          client={client}
+          world={world}
+          entities={stats.entities}
+          scripted={world?.scripted ?? 0}
+        />
+
         <section className="panel inventory" data-testid="inventory">
           <h2>inventory</h2>
           <div className="item-grid">
@@ -350,6 +504,13 @@ export function App() {
           />
         ) : (
           <MultiSelection selection={selection} />
+        )}
+
+        {selection.length === 1 && (
+          <Diagnostics
+            robot={selection[0]}
+            script={stats.scripts[selection[0].id]}
+          />
         )}
 
         {selection.length > 0 && (
@@ -418,6 +579,17 @@ export function App() {
       <div className="minimap">
         <canvas ref={minimapRef} aria-label="minimap" />
       </div>
+
+      <SettingsPanel
+        open={settingsOpen}
+        colorblind={settings.colorblind}
+        scale={settings.scale}
+        autosave={settings.autosave}
+        onColorblind={(colorblind) => setSettings((value) => ({ ...value, colorblind }))}
+        onScale={(scale) => setSettings((value) => ({ ...value, scale }))}
+        onAutosave={(autosave) => setSettings((value) => ({ ...value, autosave }))}
+        onClose={() => setSettingsOpen(false)}
+      />
 
       <ScriptPanel
         open={programOpen}
@@ -537,6 +709,67 @@ function RobotDetails({
       )}
     </>
   );
+}
+
+/** Renders aggregate state for a multi-robot selection. */
+/** Explains why one robot is idle, failed, or halted. */
+function Diagnostics({
+  robot,
+  script,
+}: {
+  robot: RobotView;
+  script?: ScriptRobotState;
+}) {
+  let message = "No problem detected.";
+  let tone = "muted";
+  if (script?.error !== undefined && script.error !== null) {
+    message = `Script halted at ${script.error.line}:${script.error.column}. ${script.error.message}`;
+    tone = "error";
+  } else if (robot.actionPhase === PHASE_FAILED) {
+    message = actionFailureHelp(robot.actionReason);
+    tone = "error";
+  } else if (script === undefined) {
+    message = "This robot has no program. Select it and press program.";
+  } else if (robot.working || robot.state === STATE_WORKING) {
+    message = "Working as instructed.";
+  } else if (robot.state === STATE_IDLE) {
+    message = "The script returned null or has no current target.";
+  } else if (robot.cargo.reduce((sum, count) => sum + count, 0) >= 50) {
+    message = "Cargo is full. Deliver or take something before mining again.";
+  } else {
+    message = "Moving toward the current intent.";
+  }
+  return (
+    <section className="diagnostics-panel" data-testid="diagnostics">
+      <h2>diagnostics</h2>
+      <p className={tone}>{message}</p>
+      {script !== undefined && script.logs.length > 0 && (
+        <p className="muted">last log: {script.logs[script.logs.length - 1]}</p>
+      )}
+    </section>
+  );
+}
+
+/** Turns one executor failure into a concrete next step. */
+function actionFailureHelp(reason: number): string {
+  switch (reason) {
+    case 1:
+      return "Out of range. Move closer before acting; ctx.mine does not walk.";
+    case 2:
+      return "No target there. The resource may be empty or the structure removed.";
+    case 3:
+      return "Full. Empty the cargo or structure before retrying.";
+    case 4:
+      return "Empty. There was nothing to take.";
+    case 5:
+      return "Missing materials. Carry the full build cost or craft the parts.";
+    case 6:
+      return "Invalid tile. Rocks, structures, drops, and robots block placement.";
+    case 7:
+      return "Unreachable. Pick a target with a walkable approach tile.";
+    default:
+      return "The last action failed. Check the target and try again.";
+  }
 }
 
 /** Renders aggregate state for a multi-robot selection. */
@@ -788,6 +1021,33 @@ function actionName(robot: RobotView): string {
     return "approaching";
   }
   return actionLabel(robot.action);
+}
+
+interface AppSettings {
+  colorblind: boolean;
+  scale: number;
+  autosave: boolean;
+}
+
+/** Reads persisted presentation settings, falling back to safe defaults. */
+function readSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem("swarm-factory-settings");
+    if (raw !== null) {
+      const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      return {
+        colorblind: parsed.colorblind === true,
+        scale:
+          typeof parsed.scale === "number"
+            ? Math.min(1.2, Math.max(0.8, parsed.scale))
+            : 1,
+        autosave: parsed.autosave !== false,
+      };
+    }
+  } catch {
+    // Fall through to defaults when storage is blocked or malformed.
+  }
+  return { colorblind: false, scale: 1, autosave: true };
 }
 
 /** Names a robot's movement or script state. */

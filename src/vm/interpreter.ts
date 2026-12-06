@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { nextMulberry32 } from "../sim/rng";
 import {
   MEMORY_LIMIT,
   STRING_LIMIT,
@@ -239,13 +240,11 @@ export class ModuleInstance {
     }
   }
 
-  /** Advances the per-robot PRNG with a deterministic mulberry32 step. */
+  /** Advances the per-robot PRNG with the shared deterministic step. */
   nextRandom(): number {
-    this.randomState = (this.randomState + 0x6d2b79f5) >>> 0;
-    let value = this.randomState;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    const next = nextMulberry32(this.randomState);
+    this.randomState = next.state;
+    return next.value;
   }
 
   /** Enforces the memory and top-level-state caps after a call. */

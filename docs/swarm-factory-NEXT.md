@@ -1,7 +1,7 @@
 # NEXT — read this before every session
 
 Updated: 2026-12-06
-Current milestone: **M5 complete — next is M6**
+Current milestone: **M6 complete — next is M7**
 
 ## Session start ritual
 
@@ -12,9 +12,21 @@ Current milestone: **M5 complete — next is M6**
 
 ## Next three tasks
 
-- [ ] Save/load/autosave with a versioned schema
-- [ ] Mission system with five missions and retry
-- [ ] Diagnostics panel and settings
+- [ ] Performance pass and stress scene in CI
+- [ ] Browser matrix and CSP/bundle checks
+- [ ] Balance pass, README/itch page, shipping build
+
+## M6 definition of done (met)
+
+- Five missions check world predicates, show hints, and capture a retry
+  checkpoint.
+- Saves are versioned and validated; they include resources, structures, ground,
+  robots, paths, actions, scripts, memory, top-level state, and PRNG state.
+- Save/load, JSON export/import, and 30-second IndexedDB autosave work.
+- Save/load is deterministic across another 200 ticks in tests.
+- The inspector explains why a robot stopped and what to do next.
+- Settings persist colorblind tints, UI scale, and autosave.
+- Malformed saves are rejected before the world is touched.
 
 ## M5 definition of done (met)
 
@@ -90,6 +102,19 @@ Current milestone: **M5 complete — next is M6**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — M6 saves the full deterministic world rather than replaying an
+  input log. Paths are stored as tile points, the world PRNG state is explicit,
+  and scripts serialize top-level bindings plus `ctx.memory`. Restore recompiles
+  every script through the whitelist before instantiating it.
+- 2026-12-06 — Imported saves are validated before restore. The schema check is
+  structural; script sources still pass the interpreter validator, so a save can
+  never inject an API capability. Autosave is trusted local data.
+- 2026-12-06 — Missions are pure predicates over the last world-state message
+  plus entity/script counts. Completion latches in the UI, so collecting a
+  furnace output cannot un-complete a mission. Retry uses an in-memory checkpoint
+  captured when the mission starts, not the autosave slot.
+- 2026-12-06 — Settings are presentation-only and persist in localStorage. UI
+  scale uses CSS zoom; the simulation and save data are unaffected.
 - 2026-12-06 — M5 sets the robot cost to 8 iron plate, 4 iron gear, 1 circuit,
   and 2 copper wire. Starting inventory can build one robot and still afford an
   assembler; the second robot requires smelting and assembly, making production

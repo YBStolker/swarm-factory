@@ -1,0 +1,313 @@
+import {
+  ITEM_COUNT,
+  RECIPES_BY_ID,
+  STRUCTURE_DEFS_BY_KIND,
+  type BuildKind,
+  type RecipeId,
+  type StructureKind,
+} from "../content";
+import type { ScriptSave } from "../sim/scripting";
+
+/** Increment when the save shape changes in a breaking way. */
+export const SAVE_VERSION = 1;
+
+/** One robot's executor and cargo state. */
+export interface RobotSave {
+  id: number;
+  x: number;
+  y: number;
+  speed: number;
+  state: number;
+  working: number;
+  wander: number;
+  pinned: number;
+  goalX: number;
+  goalY: number;
+  pathLength: number;
+  pathIndex: number;
+  path: Array<{ x: number; y: number }>;
+  waitTicks: number;
+  version: number;
+  cargo: number[];
+  action: number;
+  actionPhase: number;
+  actionProgress: number;
+  actionTargetX: number;
+  actionTargetY: number;
+  actionReason: number;
+  actionItem: number;
+  actionStartTick: number;
+  actionCount: number;
+  actionExtra: {
+    structure: BuildKind | null;
+    rotation: number | null;
+    recipe: RecipeId | null;
+  } | null;
+}
+
+/** One structure and its buffers. */
+export interface StructureSave {
+  id: number;
+  kind: StructureKind;
+  x: number;
+  y: number;
+  rotation: number;
+  input: number[];
+  output: number[];
+  fuel: number;
+  progress: number;
+  recipe: RecipeId | null;
+}
+
+/** One ground stack. */
+export interface GroundSave {
+  x: number;
+  y: number;
+  items: number[];
+}
+
+/** A complete deterministic snapshot of the world. */
+export interface SaveGame {
+  version: number;
+  seed: number;
+  tick: number;
+  time: number;
+  rngState: number;
+  inventory: number[];
+  resources: Array<{ x: number; y: number; amount: number }>;
+  structures: StructureSave[];
+  ground: GroundSave[];
+  robots: RobotSave[];
+  scripts: ScriptSave;
+  nextStructureId: number;
+  scriptAction: number[];
+  notice: string;
+  noticeTick: number;
+}
+
+/** Parses and validates a save file without executing anything. */
+export function parseSave(text: string): { save: SaveGame | null; error: string | null } {
+  let value: unknown;
+  try {
+    value = JSON.parse(text) as unknown;
+  } catch {
+    return { save: null, error: "Save is not valid JSON" };
+  }
+  return validateSave(value)
+    ? { save: value, error: null }
+    : { save: null, error: "Save has an unsupported shape or version" };
+}
+
+/** Validates every field that the restore path dereferences. */
+export function validateSave(value: unknown): value is SaveGame {
+  if (!isRecord(value) || value.version !== SAVE_VERSION) {
+    return false;
+  }
+  if (
+    !isNumber(value.seed) ||
+    !isNumber(value.tick) ||
+    !isNumber(value.time) ||
+    !isNumber(value.rngState) ||
+    !isNumber(value.nextStructureId) ||
+    !isNumber(value.noticeTick) ||
+    typeof value.notice !== "string"
+  ) {
+    return false;
+  }
+  if (!isInventory(value.inventory) || !isIntArray(value.scriptAction)) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.resources) ||
+    value.resources.length > 20_000 ||
+    !value.resources.every(isResourceSave)
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.structures) ||
+    value.structures.length > 5_000 ||
+    !value.structures.every(isStructureSave)
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.ground) ||
+    value.ground.length > 20_000 ||
+    !value.ground.every(isGroundSave)
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.robots) ||
+    value.robots.length > 512 ||
+    !value.robots.every(isRobotSave)
+  ) {
+    return false;
+  }
+  if (!isScriptSave(value.scripts)) {
+    return false;
+  }
+  return true;
+}
+
+/** Serializes any value to stable JSON for local storage or download. */
+export function stringifySave(save: SaveGame): string {
+  return JSON.stringify(save);
+}
+
+/** Reads a non-negative whole number. */
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+/** Reads any finite number. */
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** Reads a plain record. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Reads a fixed-size item count array. */
+function isInventory(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.length === ITEM_COUNT &&
+    value.every(isNonNegativeInt)
+  );
+}
+
+/** Reads an array of non-negative whole numbers. */
+function isIntArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(isNonNegativeInt);
+}
+
+/** Validates one sparse resource entry. */
+function isResourceSave(value: unknown): value is { x: number; y: number; amount: number } {
+  return (
+    isRecord(value) &&
+    isNonNegativeInt(value.x) &&
+    isNonNegativeInt(value.y) &&
+    isNonNegativeInt(value.amount)
+  );
+}
+
+/** Validates one structure entry against current content. */
+function isStructureSave(value: unknown): value is StructureSave {
+  return (
+    isRecord(value) &&
+    isNonNegativeInt(value.id) &&
+    typeof value.kind === "string" &&
+    STRUCTURE_DEFS_BY_KIND[value.kind as StructureKind] !== undefined &&
+    isNonNegativeInt(value.x) &&
+    isNonNegativeInt(value.y) &&
+    isNonNegativeInt(value.rotation) &&
+    isInventory(value.input) &&
+    isInventory(value.output) &&
+    isNonNegativeInt(value.fuel) &&
+    isNumber(value.progress) &&
+    (value.recipe === null ||
+      (typeof value.recipe === "string" && RECIPES_BY_ID[value.recipe as RecipeId] !== undefined))
+  );
+}
+
+/** Validates one ground stack entry. */
+function isGroundSave(value: unknown): value is GroundSave {
+  return (
+    isRecord(value) &&
+    isNonNegativeInt(value.x) &&
+    isNonNegativeInt(value.y) &&
+    isInventory(value.items)
+  );
+}
+
+/** Validates one robot entry, including its compact action extra. */
+function isRobotSave(value: unknown): value is RobotSave {
+  if (
+    !isRecord(value) ||
+    !isNonNegativeInt(value.id) ||
+    !isNumber(value.x) ||
+    !isNumber(value.y) ||
+    !isNumber(value.speed) ||
+    !isNonNegativeInt(value.state) ||
+    !isNonNegativeInt(value.working) ||
+    !isNonNegativeInt(value.wander) ||
+    !isNonNegativeInt(value.pinned) ||
+    !isNumber(value.goalX) ||
+    !isNumber(value.goalY) ||
+    !isNonNegativeInt(value.pathLength) ||
+    value.pathLength > 512 ||
+    !isNonNegativeInt(value.pathIndex) ||
+    !Array.isArray(value.path) ||
+    value.path.length > 512 ||
+    !value.path.every(
+      (point) =>
+        isRecord(point) && isNumber(point.x) && isNumber(point.y)
+    ) ||
+    !isNonNegativeInt(value.waitTicks) ||
+    !isNonNegativeInt(value.version) ||
+    !isInventory(value.cargo) ||
+    !isNonNegativeInt(value.action) ||
+    !isNonNegativeInt(value.actionPhase) ||
+    !isNumber(value.actionProgress) ||
+    !isNumber(value.actionTargetX) ||
+    !isNumber(value.actionTargetY) ||
+    !isNonNegativeInt(value.actionReason) ||
+    !isNonNegativeInt(value.actionItem) ||
+    !isNonNegativeInt(value.actionStartTick) ||
+    !isNonNegativeInt(value.actionCount)
+  ) {
+    return false;
+  }
+  if (value.actionExtra === null) {
+    return true;
+  }
+  return (
+    isRecord(value.actionExtra) &&
+    (value.actionExtra.structure === null ||
+      value.actionExtra.structure === "robot" ||
+      (typeof value.actionExtra.structure === "string" &&
+        STRUCTURE_DEFS_BY_KIND[value.actionExtra.structure as StructureKind] !== undefined)) &&
+    (value.actionExtra.rotation === null || isNonNegativeInt(value.actionExtra.rotation)) &&
+    (value.actionExtra.recipe === null ||
+      (typeof value.actionExtra.recipe === "string" &&
+        RECIPES_BY_ID[value.actionExtra.recipe as RecipeId] !== undefined))
+  );
+}
+
+/** Validates the script payload that the runtime will recompile. */
+function isScriptSave(value: unknown): value is ScriptSave {
+  if (!isRecord(value) || !isNonNegativeInt(value.nextProgramId)) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.programs) ||
+    !value.programs.every(
+      (entry) =>
+        isRecord(entry) &&
+        isNonNegativeInt(entry.id) &&
+        typeof entry.name === "string" &&
+        typeof entry.source === "string"
+    )
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.robots) ||
+    !value.robots.every(
+      (entry) =>
+        isRecord(entry) &&
+        isNonNegativeInt(entry.id) &&
+        isNonNegativeInt(entry.programId) &&
+        typeof entry.name === "string" &&
+        isRecord(entry.globals) &&
+        isNonNegativeInt(entry.randomState)
+    )
+  ) {
+    return false;
+  }
+  return true;
+}

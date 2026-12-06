@@ -6,15 +6,15 @@ placing belts. Browser only, no backend.
 The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
-**Status: M5 — Close the loop.** The worker owns a fixed-step world with a
-finite iron/copper/coal map, 200 robots, player inventory, structures, ground
+**Status: M6 — Onboarding & content.** The worker owns a fixed-step world with
+a finite iron/copper/coal map, 200 robots, player inventory, structures, ground
 stacks, fuel, crafting, and executor actions. A sandboxed TypeScript subset
 interpreter runs one module per robot: helpers, closures, arrays, module state,
 seeded randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
-outline, and deploys to the selected robots. Robots can build more robots from
-carried or player-held parts, so the factory can grow itself. M6 adds missions,
-save/load, diagnostics, and settings.
+outline, and deploys to the selected robots. Robots can build more robots, five
+missions teach the loop, and the whole world saves to IndexedDB or a JSON file.
+M7 is the shipping pass.
 
 ## Run
 
@@ -50,6 +50,9 @@ as-is. Set `E2E_PORT=5181` to run the Playwright suite on another port.
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
 | `program` | Open the script editor; `Mod-Enter` deploys the buffer |
+| save / load | Write or restore the local autosave slot |
+| export / import | Download or load a JSON save file |
+| settings | Colorblind palette, UI scale, autosave, keybind reference |
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It also shows cargo and the current executor action.
@@ -130,6 +133,23 @@ The escape suite in `tests/unit/escape.test.ts` covers ambient capabilities,
 dynamic construction, prototype pollution, live-reference mutation, resource
 limits, determinism, and module semantics.
 
+## Missions, saves, and settings
+
+Five missions teach the hand-play loop in order: fuel a drill, smelt a plate,
+deploy a program, build an assembler, and grow the swarm. Each mission has a
+hint and captures a checkpoint when it starts; retry restores that snapshot.
+
+The simulation can be captured as a versioned JSON document: seed, tick,
+player inventory, sparse resource amounts, structures, ground stacks, every
+robot's position/cargo/path/action, script sources, top-level state, memory,
+and PRNG state. Saves are validated before restore, and scripts are recompiled
+through the same whitelist validator. The main thread stores autosaves in
+IndexedDB every 30 seconds; save/load and JSON export/import are in the HUD.
+Loading a save reconstructs paths and resumes the fixed-step timeline.
+
+Settings persist in localStorage: colorblind-safe robot tints, UI scale, and
+autosave. The keybind reference lives in the same panel.
+
 ## Architecture
 
 ```
@@ -139,7 +159,8 @@ src/
   vm/        TypeScript validator, interpreter, sandbox values, built-ins
   lang/      TypeScript language-service worker + main-thread client
   render/    Pixi chunks, structures, ghost, camera, interpolation, minimap
-  ui/        React HUD, inventory, recipes, inspector, script editor
+  ui/        React HUD, inventory, recipes, inspector, editor, missions
+  save/      versioned save schema and IndexedDB storage
   client.ts  main-thread glue: worker <-> scene <-> React
 docs/        design documents
 tests/       unit (Vitest) and e2e (Playwright)
@@ -184,6 +205,16 @@ lang worker
   `mulberry32`, `+ - * / sqrt` only, and `hashWorld` covers the economy now.
   The replay test drives the same input log twice and compares hashes.
 
+## M6 checklist
+
+- [x] Five missions with world-state predicates, hints, and retry checkpoints
+- [x] Versioned save schema with validation before restore
+- [x] Save/load, JSON export/import, and IndexedDB autosave
+- [x] Deterministic restore: resources, structures, robots, paths, scripts,
+  top-level state, memory, and PRNG state
+- [x] "Why did my robot stop" diagnostics with concrete next steps
+- [x] Settings: colorblind palette, UI scale, autosave, keybind reference
+
 ## M5 checklist
 
 - [x] Robot build cost paid from cargo (`ctx.build("robot", tile)`)
@@ -213,10 +244,10 @@ lang worker
 - [x] A three-helper script matches its inlined form
 - [x] A robot mines and delivers unattended for 10 simulated minutes
 
-M2, M3, and M4 remain green: chunked terrain, columnar robots, A*, separation,
-selection, inspection, minimap, deterministic replay, economy, structures,
-scripting, and 200 robots at 60 fps in a headed window. Not in M5: save/load,
-missions, diagnostics panel, settings.
+M2–M5 remain green: chunked terrain, columnar robots, A*, separation, selection,
+inspection, minimap, deterministic replay, economy, structures, scripting, and
+200 robots at 60 fps in a headed window. Not in M6: browser matrix, final
+balance, itch.io packaging.
 
 ## Notes
 

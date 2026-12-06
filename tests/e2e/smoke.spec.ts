@@ -121,6 +121,37 @@ test("builds a second robot from the starting inventory", async ({ page }) => {
   await expect(page.getByTestId("item-iron_plate")).toHaveText("16");
 });
 
+test("saves and loads the world through the autosave slot", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("200");
+
+  await page.getByTestId("save-game").click();
+  await expect(page.getByTestId("save-status")).toContainText(/saved at tick \d+/);
+  const saveStatus = await page.getByTestId("save-status").innerText();
+  const saved = Number(/saved at tick (\d+)/.exec(saveStatus)?.[1] ?? "0");
+  await page.waitForTimeout(300);
+
+  await page.getByTestId("load-game").click();
+  await expect(page.getByTestId("save-status")).toContainText(/loaded tick \d+/);
+  const loaded = Number(await page.getByTestId("tick").textContent());
+  expect(loaded).toBeGreaterThanOrEqual(saved);
+  expect(loaded).toBeLessThan(saved + 20);
+});
+
+test("shows missions and settings", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("missions")).toContainText("Power the drill");
+  await page.getByTestId("missions").getByRole("button", { name: "hint" }).click();
+  await expect(page.getByTestId("missions")).toContainText("build → drill");
+
+  await page.getByRole("button", { name: "settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "settings" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("colorblind-safe robot palette").check();
+  await dialog.getByRole("button", { name: "close" }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test("builds a drill on ore, fuels it, and collects output", async ({
   page,
 }) => {
