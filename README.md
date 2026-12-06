@@ -224,7 +224,10 @@ lang worker
   order-independent. Neighbours are visited by `(distance, id)`.
 - **A* + cache.** Eight-connected with no corner cutting, octile heuristic and
   `(f, h, node)` tie-breaking. Structures feed a blocking predicate and a path
-  cache version. Eight searches run per tick.
+  cache version. Eight searches run per tick. Movement ignores the waypoint
+  chain whenever the final goal is in a clear straight line: robots steer
+  directly at the target and only follow grid waypoints to get around an
+  obstacle.
 - **Interpolation.** The renderer blends the previous and newest snapshot, which
   lags one tick but never stutters.
 - **Determinism.** No `Math.random`, no `Date`, no trig in the sim. Seeded
@@ -238,8 +241,8 @@ lang worker
   chunks (`vendor-*`) are audited separately because their fallback code is
   inert in this build.
 - **Performance.** The stress test runs 512 scripted robots for 120 ticks in
-  about 2.2 s on this machine (~18 ms/tick, under the 50 ms budget). The headed
-  browser holds 60 fps with 200 robots.
+  about 2–3 s on this machine (~18–24 ms/tick, under the 50 ms budget). The
+  headed browser holds 60 fps with 200 robots.
 
 ## M7 checklist
 
@@ -258,8 +261,7 @@ lang worker
 - [x] Five missions with world-state predicates, hints, and retry checkpoints
 - [x] Versioned save schema with validation before restore
 - [x] Save/load, JSON export/import, and IndexedDB autosave
-- [x] Deterministic restore: resources, structures, robots, paths, scripts,
-  top-level state, memory, and PRNG state
+- [x] Deterministic restore: resources, structures, robots, paths, scripts, top-level state, memory, and PRNG state
 - [x] "Why did my robot stop" diagnostics with concrete next steps
 - [x] Settings: colorblind palette, UI scale, autosave, keybind reference
 
@@ -271,8 +273,7 @@ lang worker
 - [x] Apply a saved program to the selection
 - [x] Local program library (localStorage)
 - [x] Robot renaming and memory viewer
-- [x] Economy tuned so the first robot is an early goal and the second needs a
-  working plate/gear/circuit line
+- [x] Economy tuned so the first robot is an early goal and the second needs a working plate/gear/circuit line
 - [x] Unit and e2e coverage for robot production
 
 ## M4 checklist

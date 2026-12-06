@@ -1033,8 +1033,17 @@ function moveRobots(world: World): void {
     let desiredY = 0;
 
     if (robots.pathIndex[id] < robots.pathLength[id]) {
-      const wx = robots.waypointX(id);
-      const wy = robots.waypointY(id);
+      const goalCenterX = robots.goalX[id] + 0.5;
+      const goalCenterY = robots.goalY[id] + 0.5;
+      const direct = hasLineOfSight(
+        world,
+        robots.x[id],
+        robots.y[id],
+        goalCenterX,
+        goalCenterY
+      );
+      const wx = direct ? goalCenterX : robots.waypointX(id);
+      const wy = direct ? goalCenterY : robots.waypointY(id);
       const dx = wx - robots.x[id];
       const dy = wy - robots.y[id];
       const distance = Math.sqrt(dx * dx + dy * dy);
@@ -1042,7 +1051,9 @@ function moveRobots(world: World): void {
       if (distance <= stepLength) {
         robots.x[id] = wx;
         robots.y[id] = wy;
-        robots.pathIndex[id] += 1;
+        robots.pathIndex[id] = direct
+          ? robots.pathLength[id]
+          : robots.pathIndex[id] + 1;
       } else if (distance > 0) {
         desiredX = (dx / distance) * stepLength;
         desiredY = (dy / distance) * stepLength;
@@ -1075,6 +1086,30 @@ function moveRobots(world: World): void {
       robots.state[id] = STATE_IDLE;
     }
   }
+}
+
+/**
+ * True when a straight segment between two world positions crosses no blocked
+ * tile. Used to steer directly at a goal instead of following every waypoint.
+ */
+function hasLineOfSight(
+  world: World,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number
+): boolean {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const distance = Math.sqrt(dx * dx + dy * dy);
+  const steps = Math.max(1, Math.ceil(distance / 0.2));
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / steps;
+    if (blockedAt(world, fromX + dx * t, fromY + dy * t)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Computes capped repulsion from the tick-start spatial snapshot. */

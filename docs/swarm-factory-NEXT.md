@@ -18,7 +18,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## M7 definition of done (met except trailer)
 
-- 512 scripted robots run for 120 ticks in ~2.2 s (~18 ms/tick).
+- 512 scripted robots run for 120 ticks in ~2–3 s (~18–24 ms/tick).
 - Chromium, Firefox, and WebKit all pass the nine-test Playwright suite.
 - The production build injects a CSP with no `unsafe-eval`; Pixi uses its CSP
   polyfill. `npm run check:dist` verifies no dynamic-execution tokens in
@@ -113,6 +113,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — Robot movement now steers straight at the final target whenever
+  the segment is clear. A* remains only as an obstacle detour; the path's tile
+  waypoints are followed only when a wall blocks the direct line. This removes
+  the visible grid-following without giving up reachability around structures
+  and rock.
 - 2026-12-06 — M7 splits vendor code into named chunks so the deployment audit
   can distinguish first-party code from library fallbacks. The production CSP
   keeps `script-src 'self'` with no `unsafe-eval`; Pixi's
