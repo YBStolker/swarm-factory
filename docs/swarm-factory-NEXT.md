@@ -1,7 +1,7 @@
 # NEXT — read this before every session
 
 Updated: 2026-12-06
-Current milestone: **M6 complete — next is M7**
+Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Session start ritual
 
@@ -12,9 +12,20 @@ Current milestone: **M6 complete — next is M7**
 
 ## Next three tasks
 
-- [ ] Performance pass and stress scene in CI
-- [ ] Browser matrix and CSP/bundle checks
-- [ ] Balance pass, README/itch page, shipping build
+- [ ] Capture the trailer GIF from a scripted factory run
+- [ ] Post-launch: more missions/content
+- [ ] Post-launch: localization and accessibility polish
+
+## M7 definition of done (met except trailer)
+
+- 512 scripted robots run for 120 ticks in ~2.2 s (~18 ms/tick).
+- Chromium, Firefox, and WebKit all pass the nine-test Playwright suite.
+- The production build injects a CSP with no `unsafe-eval`; Pixi uses its CSP
+  polyfill. `npm run check:dist` verifies no dynamic-execution tokens in
+  first-party chunks, a present CSP, and relative asset paths.
+- `npm run package` produces an itch.io-ready zip with `index.html` at the root.
+- Balance costs are documented; store copy lives in `docs/itch.md`.
+- The trailer GIF is the only deferred deliverable.
 
 ## M6 definition of done (met)
 
@@ -102,6 +113,17 @@ Current milestone: **M6 complete — next is M7**
 
 ## Decisions made (append-only)
 
+- 2026-12-06 — M7 splits vendor code into named chunks so the deployment audit
+  can distinguish first-party code from library fallbacks. The production CSP
+  keeps `script-src 'self'` with no `unsafe-eval`; Pixi's
+  `pixi.js/unsafe-eval` subpath installs static shader polyfills without
+  enabling eval.
+- 2026-12-06 — The Playwright matrix runs Chromium, Firefox, and WebKit with one
+  worker. Three parallel browser workers starved the dev server and produced
+  false boot failures on slower engines.
+- 2026-12-06 — Shipping is a static zip with a relative base; the itch page copy
+  lives in `docs/itch.md`. The trailer GIF is deferred because it is a manual
+  capture task, not a code deliverable.
 - 2026-12-06 — M6 saves the full deterministic world rather than replaying an
   input log. Paths are stored as tile points, the world PRNG state is explicit,
   and scripts serialize top-level bindings plus `ctx.memory`. Restore recompiles

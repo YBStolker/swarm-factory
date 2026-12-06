@@ -100,6 +100,7 @@ test("builds a second robot from the starting inventory", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("item-iron_plate")).toHaveText("24");
 
   await page.getByTestId("build-robot").click();
   let built = false;
@@ -158,6 +159,7 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("200");
+  await expect(page.getByTestId("item-iron_plate")).toHaveText("24");
 
   await page.getByTestId("build-drill").click();
   await page.mouse.click(1000, 300);

@@ -2,6 +2,7 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+swarm-factory.zip
 *.local
 .DS_Store
 .obsidian/

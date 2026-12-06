@@ -1,0 +1,68 @@
+# Swarm Factory — itch.io page
+
+## Short description
+
+A top-down factory game where you program robots with TypeScript instead of
+placing belts. Mine, smelt, build, and scale a robot swarm in one browser tab.
+
+## Long description
+
+Swarm Factory starts with 200 robots, a finite ore map, and a hand-crafting
+inventory. Place a drill, feed it coal, smelt plates, build an assembler, and
+keep the line moving. Then open the editor and teach the robots to do it for
+you.
+
+Scripts are real TypeScript, typed against the game's API and checked in the
+browser. Write one module with a `main(ctx)` entry point and any helpers you
+like. Each robot gets its own module instance, so top-level state and
+`ctx.memory` belong to that robot alone.
+
+- **Mine and build by hand** with placement ghosts, rotation, deconstruction,
+  and ground drops.
+- **Program the swarm** with a sandboxed TypeScript subset: helpers, closures,
+  arrays, `Map`/`Set`, logs, and seeded randomness.
+- **Five missions** teach fuel, smelting, programming, assemblers, and robot
+  production.
+- **Grow the factory** by building more robots from plates, gears, circuits,
+  and wire.
+- **Save anywhere**: autosave to IndexedDB, or export/import JSON.
+- **No backend, no accounts, no network calls.** The whole game is a static
+  bundle; scripts run in a sandbox with no host capabilities.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Left click | Select a robot, structure, drop, or ore tile |
+| Shift + left click | Add or remove one robot |
+| Left drag | Box select |
+| Right drag | Pan |
+| Right click | Move selected robots |
+| Wheel | Zoom |
+| Build buttons | Place a structure or robot; right click cancels |
+| `R` | Rotate the build ghost |
+| `Escape` | Cancel the current tool |
+| `program` | Open the script editor; `Mod+Enter` deploys |
+
+## Build
+
+```
+npm install
+npm run verify
+npm run package
+```
+
+Upload `swarm-factory.zip` to itch.io as an HTML game. The build uses a relative
+base and contains no absolute asset paths.
+
+## Technical notes for the page
+
+- 128×128 seeded map, 20 UPS fixed simulation, 60 fps interpolated PixiJS
+  rendering.
+- Worker-authoritative deterministic simulation; the main thread only sends
+  orders and renders snapshots.
+- TypeScript scripts are parsed by the real TypeScript language service in a
+  separate worker for diagnostics, but executed by a whitelist interpreter in
+  the simulation worker.
+- CSP in the production build: `default-src 'self'; script-src 'self'; ...`
+  with no `unsafe-eval`.

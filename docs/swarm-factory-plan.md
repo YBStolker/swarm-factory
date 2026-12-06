@@ -1,6 +1,6 @@
 # Swarm Factory — MVP Plan
 
-Status: M6 complete. Written 2026-11-27.
+Status: v1.0 shipped (trailer GIF deferred). Written 2026-11-27.
 Companion files in this folder:
 
 - `swarm-factory-NEXT.md` — session-start checklist, updated every work session
@@ -232,10 +232,11 @@ a robot mines and delivers unattended for 10 simulated minutes.
 
 ### M7 — Ship (15–25 h)
 
-- [ ] Perf pass, stress scene in CI, GC profiling (5 h)
-- [ ] Chrome / Firefox / Safari pass (5 h)
-- [ ] Balance pass (5 h)
-- [ ] itch.io page, build pipeline, trailer gif (5 h)
+- [x] Perf pass, 512-robot stress test in CI, budget check (5 h)
+- [x] Chrome / Firefox / Safari pass (5 h)
+- [x] Balance pass (5 h)
+- [x] itch.io page and build pipeline (4 h)
+- [ ] Trailer gif capture (1 h, manual)
 
 ---
 

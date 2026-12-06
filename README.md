@@ -6,15 +6,15 @@ placing belts. Browser only, no backend.
 The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
-**Status: M6 — Onboarding & content.** The worker owns a fixed-step world with
-a finite iron/copper/coal map, 200 robots, player inventory, structures, ground
-stacks, fuel, crafting, and executor actions. A sandboxed TypeScript subset
-interpreter runs one module per robot: helpers, closures, arrays, module state,
-seeded randomness, logs, and typed intents. The in-app CodeMirror editor uses a
+**Status: v1.0 — shipped.** The worker owns a fixed-step world with a finite
+iron/copper/coal map, 200 robots, player inventory, structures, ground stacks,
+fuel, crafting, and executor actions. A sandboxed TypeScript subset interpreter
+runs one module per robot: helpers, closures, arrays, module state, seeded
+randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
 outline, and deploys to the selected robots. Robots can build more robots, five
 missions teach the loop, and the whole world saves to IndexedDB or a JSON file.
-M7 is the shipping pass.
+The static build ships with a strict CSP, a relative base, and an itch.io zip.
 
 ## Run
 
@@ -29,11 +29,17 @@ npm run dev        # http://127.0.0.1:5173
 | `npm run build` | Type-check, then build to `dist/` |
 | `npm run preview` | Serve the production build on :4173 |
 | `npm test` | Unit tests (Vitest) |
-| `npm run e2e` | Browser smoke tests (Playwright) |
+| `npm run test:stress` | 512-robot scripted stress test |
+| `npm run e2e` | Browser smoke tests on Chromium, Firefox, and WebKit |
+| `npm run e2e:chromium` | Browser tests on Chromium only |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run verify` | Typecheck, unit tests, build, and dist security checks |
+| `npm run package` | Build and zip `dist/` for itch.io |
 
-`dist/` is a static bundle with a relative base, so it can be dropped on itch.io
-as-is. Set `E2E_PORT=5181` to run the Playwright suite on another port.
+`dist/` is a static bundle with a relative base, so it can be dropped on
+itch.io as-is. `npm run package` writes `swarm-factory.zip` with `index.html` at
+the archive root. Set `E2E_PORT=5181` to run the Playwright suite on another
+port; install the browser matrix once with `npx playwright install`.
 
 ## Controls
 
@@ -84,6 +90,26 @@ the selected robots to mine/take/put.
 - **Starting inventory.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate,
   12 copper plate, 10 iron gear, 4 copper wire, 3 circuit. Enough to build the
   first drill/furnace and start a loop.
+
+## Balance
+
+The starting kit (24 iron plate, 12 copper plate, 10 iron gear, 4 copper wire,
+3 circuit, 40 coal, 30 iron ore, 15 copper ore) is enough for the first drill,
+furnace, and robot, plus an assembler if the player chooses the order
+carefully. The second robot needs a working plate/gear/circuit line, which is
+the intended mid-game goal; the exact wall-clock time depends on how much
+infrastructure the player builds first.
+
+| Item | Cost |
+|---|---|
+| Drill | 3 iron plate |
+| Furnace | 6 iron plate |
+| Assembler | 8 iron plate, 4 iron gear, 2 circuit |
+| Chest | 4 iron plate |
+| Robot | 8 iron plate, 4 iron gear, 1 circuit, 2 copper wire |
+
+Coal is 10 fuel units. Drills and furnaces burn one unit per craft; assemblers
+do not burn fuel. The map is finite: each ore tile holds 200 units.
 
 ## Executor
 
@@ -202,8 +228,30 @@ lang worker
 - **Interpolation.** The renderer blends the previous and newest snapshot, which
   lags one tick but never stutters.
 - **Determinism.** No `Math.random`, no `Date`, no trig in the sim. Seeded
-  `mulberry32`, `+ - * / sqrt` only, and `hashWorld` covers the economy now.
-  The replay test drives the same input log twice and compares hashes.
+  `mulberry32`, `+ - * / sqrt` only, and `hashWorld` covers robots, economy,
+  scripts, and PRNG state. The replay test drives the same input log twice and
+  compares hashes.
+- **Security.** The production build injects a CSP with `script-src 'self'` and
+  no `unsafe-eval`; Pixi's CSP polyfill removes its shader-time `new Function`
+  requirement. `npm run check:dist` fails on dynamic-execution tokens in
+  first-party chunks, a missing CSP, or absolute asset paths. Third-party
+  chunks (`vendor-*`) are audited separately because their fallback code is
+  inert in this build.
+- **Performance.** The stress test runs 512 scripted robots for 120 ticks in
+  about 2.2 s on this machine (~18 ms/tick, under the 50 ms budget). The headed
+  browser holds 60 fps with 200 robots.
+
+## M7 checklist
+
+- [x] 512-robot scripted stress test in the unit suite
+- [x] Performance pass: ~18 ms/tick at 512 robots; 60 fps at 200 in a headed window
+- [x] Chromium, Firefox, and WebKit Playwright matrix (27 tests)
+- [x] CSP with no `unsafe-eval` for first-party code; Pixi CSP polyfill
+- [x] Dist check for dynamic execution, CSP, and relative asset paths
+- [x] Relative-base static build and `swarm-factory.zip`
+- [x] Balance pass and documented costs
+- [x] itch.io store copy in `docs/itch.md`
+- [ ] Trailer GIF capture (storyboard and build are ready; capture is manual)
 
 ## M6 checklist
 
@@ -244,10 +292,11 @@ lang worker
 - [x] A three-helper script matches its inlined form
 - [x] A robot mines and delivers unattended for 10 simulated minutes
 
-M2–M5 remain green: chunked terrain, columnar robots, A*, separation, selection,
-inspection, minimap, deterministic replay, economy, structures, scripting, and
-200 robots at 60 fps in a headed window. Not in M6: browser matrix, final
-balance, itch.io packaging.
+M2–M6 remain green: chunked terrain, columnar robots, A*, separation, selection,
+inspection, minimap, deterministic replay, economy, structures, scripting,
+missions, saves, and 200 robots at 60 fps in a headed window. The browser matrix
+passes in Chromium, Firefox, and WebKit. Remaining after v1.0: the trailer GIF,
+localization, and any post-launch content.
 
 ## Notes
 
