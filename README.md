@@ -119,8 +119,8 @@ capacity instead of processing state.
   inventory. The base chassis has **zero inventory spaces**: inventory space is
   an upgrade module, not a base stat. Picking up a new item automatically stows
   the currently held item first when there is inventory room; otherwise the
-  pickup fails. The held item is drawn beside the robot and shown in the
-  inspector. Saving and loading preserves the holding slot, inventory, and
+  pickup fails. The held item is drawn ahead of the robot in its movement
+  direction and shown in the inspector. Saving and loading preserves the holding slot, inventory, and
   installed spaces.
 - **Starting kit.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate, 12
   copper plate, 10 iron gear, 4 copper wire, and 3 circuit, stored in the

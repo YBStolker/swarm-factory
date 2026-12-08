@@ -118,6 +118,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-08 — The held-item pip follows the robot's most recent movement
+  direction instead of a fixed corner offset. A one-tick position delta drives
+  the direction; when the robot pauses, the last direction is retained so the
+  pip does not snap back.
 - 2026-12-06 — Robot actions are atomic. `mine`, `put`, `take`, `build`,
   `construct`, and `craft` only run when their target is already in interaction
   range; they never move the robot first. `moveTo` is the only movement command.

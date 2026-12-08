@@ -76,7 +76,7 @@ import {
 } from "../sim/hex";
 import { ROBOT_RADIUS as ROBOT_COLLISION_RADIUS } from "../sim/entities";
 import { Camera } from "./camera";
-import { alphaFor, lerp } from "./interpolate";
+import { alphaFor, lerp, unitDirection } from "./interpolate";
 
 export const TILE = 32;
 export const HEX_ORIGIN_X = HEX_RENDER_ORIGIN_X * TILE;
@@ -305,6 +305,7 @@ export async function createScene(
   const robotSprites: Sprite[] = [];
   const ringSprites: Sprite[] = [];
   const heldSprites: Sprite[] = [];
+  const heldDirections: Array<{ x: number; y: number }> = [];
 
   const camera = new Camera(MAP_PX_W, MAP_PX_H);
   let chunkSprites: ChunkSprite[] = [];
@@ -653,11 +654,23 @@ export async function createScene(
       const holdingCode = current[offset + R_HOLDING];
       const holdingItem =
         holdingCode === 0 ? null : ITEM_KINDS[holdingCode - 1] ?? null;
+      const previousX =
+        blend !== null ? blend[offset + R_X] : current[offset + R_X];
+      const previousY =
+        blend !== null ? blend[offset + R_Y] : current[offset + R_Y];
+      const direction = unitDirection(
+        current[offset + R_X] - previousX,
+        current[offset + R_Y] - previousY,
+        heldDirections[i].x,
+        heldDirections[i].y
+      );
+      heldDirections[i] = direction;
       held.visible = holdingItem !== null;
       if (holdingItem !== null) {
+        const heldDistance = ROBOT_RADIUS + 7;
         held.position.set(
-          HEX_ORIGIN_X + x * TILE + ROBOT_RADIUS + 3,
-          HEX_ORIGIN_Y + y * TILE - ROBOT_RADIUS - 3
+          HEX_ORIGIN_X + x * TILE + direction.x * heldDistance,
+          HEX_ORIGIN_Y + y * TILE + direction.y * heldDistance
         );
         held.tint = HELD_ITEM_COLORS[holdingItem];
       }
@@ -759,6 +772,7 @@ export async function createScene(
       held.visible = false;
       heldLayer.addChild(held);
       heldSprites.push(held);
+      heldDirections.push({ x: Math.SQRT1_2, y: -Math.SQRT1_2 });
     }
   }
 
