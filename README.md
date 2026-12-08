@@ -69,7 +69,7 @@ is remembered in localStorage.
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It shows the held item, the separate inventory, and the
-current executor action. The target panel shows structure buffers, storage
+current executor action. Selected robots display their scan radius on the map. The target panel shows structure buffers, storage
 contents, fuel, progress, and recipe. It can collect output into selected robots,
 withdraw a chosen item from storage, deposit from carried items, or send the
 selected robots to mine/take/put. Hubs and chests show their shared storage

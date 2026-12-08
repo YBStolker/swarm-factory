@@ -12,6 +12,7 @@ import {
   ITEM_KINDS,
   ITEM_COUNT,
   RECIPES_BY_ID,
+  SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
   buildCost,
   type BuildKind,
@@ -284,6 +285,7 @@ export async function createScene(
 
   const worldLayer = new Container();
   const terrainLayer = new Container();
+  const scanRangeLayer = new Container();
   const structureLayer = new Container();
   const buildLayer = new Graphics();
   const robotLayer = new Container();
@@ -292,6 +294,7 @@ export async function createScene(
   const overlayLayer = new Graphics();
   worldLayer.addChild(
     terrainLayer,
+    scanRangeLayer,
     structureLayer,
     buildLayer,
     robotLayer,
@@ -302,8 +305,10 @@ export async function createScene(
 
   const robotTexture = makeCircleTexture();
   const ringTexture = makeRingTexture();
+  const scanRangeTexture = makeScanRangeTexture();
   const robotSprites: Sprite[] = [];
   const ringSprites: Sprite[] = [];
+  const scanRangeSprites: Sprite[] = [];
   const heldSprites: Sprite[] = [];
   const heldDirections: Array<{ x: number; y: number }> = [];
 
@@ -603,11 +608,13 @@ export async function createScene(
 
     for (let i = 0; i < currentCount; i += 1) {
       const offset = i * ROBOT_STRIDE;
+      const scanRange = scanRangeSprites[i];
       const sprite = robotSprites[i];
       const ring = ringSprites[i];
       const held = heldSprites[i];
 
       if (current[offset + R_KIND] !== KIND_ROBOT) {
+        scanRange.visible = false;
         sprite.visible = false;
         ring.visible = false;
         held.visible = false;
@@ -640,6 +647,18 @@ export async function createScene(
       const id = current[offset + R_ID];
       const isSelected = selected.has(id);
       const isHovered = hovered === id;
+      scanRange.visible = isSelected;
+      if (isSelected) {
+        scanRange.position.set(
+          HEX_ORIGIN_X + x * TILE,
+          HEX_ORIGIN_Y + y * TILE
+        );
+        scanRange.tint = (colorblind
+          ? COLORBLIND_ROBOT_COLORS
+          : ROBOT_COLORS
+        ).selected;
+        scanRange.alpha = 0.6;
+      }
       ring.visible = isSelected || isHovered;
       if (ring.visible) {
         ring.position.set(
@@ -677,6 +696,7 @@ export async function createScene(
     }
 
     for (let i = currentCount; i < robotSprites.length; i += 1) {
+      scanRangeSprites[i].visible = false;
       robotSprites[i].visible = false;
       ringSprites[i].visible = false;
       heldSprites[i].visible = false;
@@ -750,6 +770,14 @@ export async function createScene(
   /** Grows the batched robot sprite pool. */
   function ensureRobotSprites(count: number): void {
     while (robotSprites.length < count) {
+      const scanRange = new Sprite(scanRangeTexture);
+      scanRange.anchor.set(0.5);
+      scanRange.width = SCAN_RADIUS * TILE * 2;
+      scanRange.height = SCAN_RADIUS * TILE * 2;
+      scanRange.visible = false;
+      scanRangeLayer.addChild(scanRange);
+      scanRangeSprites.push(scanRange);
+
       const sprite = new Sprite(robotTexture);
       sprite.anchor.set(0.5);
       sprite.width = ROBOT_RADIUS * 2;
@@ -1332,6 +1360,30 @@ function makeCircleTexture(): Texture {
   context.arc(16, 16, 15, 0, Math.PI * 2);
   context.fillStyle = "#ffffff";
   context.fill();
+  return canvasTexture(canvas);
+}
+
+/**
+ * Creates the large translucent disc used to show scan coverage. The texture is
+ * drawn once and scaled to the scan radius per robot, avoiding per-frame vector
+ * circles for every selected robot.
+ */
+function makeScanRangeTexture(): Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const context = canvas.getContext("2d");
+  if (context === null) {
+    throw new Error("2d canvas context unavailable");
+  }
+  context.beginPath();
+  context.arc(256, 256, 254, 0, Math.PI * 2);
+  context.fillStyle = "rgba(255, 255, 255, 0.09)";
+  context.fill();
+  context.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  context.lineWidth = 3;
+  context.setLineDash([14, 12]);
+  context.stroke();
   return canvasTexture(canvas);
 }
 

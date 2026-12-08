@@ -118,6 +118,9 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-08 — Selecting robots now draws their 16-tile scan radius as a
+  translucent dashed disc on the map. The discs are shared-texture sprites so
+  large selections do not rebuild vector geometry every frame.
 - 2026-12-08 — The held-item pip follows the robot's most recent movement
   direction instead of a fixed corner offset. A one-tick position delta drives
   the direction; when the robot pauses, the last direction is retained so the
