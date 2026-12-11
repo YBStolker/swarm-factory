@@ -647,7 +647,7 @@ export async function createScene(
       const id = current[offset + R_ID];
       const isSelected = selected.has(id);
       const isHovered = hovered === id;
-      scanRange.visible = isSelected;
+      scanRange.visible = isSelected && selected.size === 1;
       if (isSelected) {
         scanRange.position.set(
           HEX_ORIGIN_X + x * TILE,

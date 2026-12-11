@@ -118,6 +118,9 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-11 — The scan-range disc is only shown when exactly one robot is
+  selected. Multi-robot selections keep the map clear; individual ranges remain
+  available by selecting one robot at a time.
 - 2026-12-08 — Selecting robots now draws their 16-tile scan radius as a
   translucent dashed disc on the map. The discs are shared-texture sprites so
   large selections do not rebuild vector geometry every frame.
