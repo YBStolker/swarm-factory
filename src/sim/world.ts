@@ -286,6 +286,7 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     robots.wander[id] = 0;
     robots.waitTicks[id] = (id * 7) % 60;
   }
+  world.script.initRobots(robots.count);
 
   return world;
 }
@@ -333,6 +334,7 @@ export function step(world: World): void {
   world.spatial.rebuild(world.robots);
   moveRobots(world);
   updateIdleRobots(world);
+  updateControlledRobots(world);
   updateStructures(world);
 }
 
@@ -363,6 +365,11 @@ export function applyOrders(world: World): void {
         continue;
       }
       world.scriptAction.delete(id);
+      if (order.kind === "cancel") {
+        world.script.stop(id);
+      } else {
+        world.script.controlled(id);
+      }
 
       if (order.kind === "move") {
         robots.version[id] += 1;
@@ -807,23 +814,10 @@ export function restoreRobotPaths(world: World): void {
   }
 }
 
-/**
- * True while a robot is carrying out a manual move or action. A manual order
- * clears the robot's script claim, so the script resumes once the robot is
- * idle again instead of overwriting the order on the next tick.
- */
-function hasManualOrder(world: World, id: number): boolean {
-  return (
-    !world.scriptAction.has(id) && world.robots.state[id] !== STATE_IDLE
-  );
-}
-
-/** Evaluates player scripts and applies their intents in robot-id order. */
+/** Evaluates running player scripts and applies their intents in id order. */
 function runScripts(world: World): void {
-  const intents = world.script.evaluate(
-    world,
-    (id, intent) => checkIntent(world, id, intent),
-    (id) => !hasManualOrder(world, id)
+  const intents = world.script.evaluate(world, (id, intent) =>
+    checkIntent(world, id, intent)
   );
   const acted = new Set<number>();
   for (const entry of intents) {
@@ -839,11 +833,38 @@ function runScripts(world: World): void {
     if (acted.has(id) || !world.scriptAction.has(id)) {
       continue;
     }
-    if (!world.script.hasProgram(id)) {
-      world.scriptAction.delete(id);
+    clearScriptAction(world, id);
+  }
+}
+
+/**
+ * A manually controlled robot becomes Stopped once its move, action, or mode
+ * finishes. It never resumes the script on its own.
+ */
+function updateControlledRobots(world: World): void {
+  const robots = world.robots;
+  for (let id = 0; id < robots.count; id += 1) {
+    if (world.script.statusOf(id) !== "controlled") {
       continue;
     }
-    clearScriptAction(world, id);
+    if (
+      robots.state[id] !== STATE_IDLE ||
+      robots.pending[id] !== 0 ||
+      robots.pathIndex[id] < robots.pathLength[id] ||
+      robots.pinned[id] === 1 ||
+      robots.wander[id] === 1
+    ) {
+      continue;
+    }
+    const phase = robots.actionPhase[id];
+    if (
+      robots.action[id] !== ACTION_NONE &&
+      phase !== PHASE_DONE &&
+      phase !== PHASE_FAILED
+    ) {
+      continue;
+    }
+    world.script.stop(id);
   }
 }
 
@@ -1863,6 +1884,7 @@ function spawnRobot(world: World, x: number, y: number): void {
   world.robots.wander[id] = 0;
   world.robots.waitTicks[id] = 0;
   world.robots.state[id] = STATE_IDLE;
+  world.script.initRobot(id);
 }
 
 /**

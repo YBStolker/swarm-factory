@@ -35,6 +35,7 @@ import {
   STATE_WORKING,
   actionLabel,
   reasonLabel,
+  scriptStatusLabel,
   type Speed,
 } from "../sim/protocol";
 import type { RobotView, SceneTool } from "../render/scene";
@@ -65,7 +66,6 @@ const EMPTY_STATS: Stats = {
   world: null,
   target: null,
   scripts: {},
-  deploy: null,
 };
 
 /** Composes the world view, its HUD and inspector, and the info view. */
@@ -726,7 +726,6 @@ export function App() {
               lang={lang}
               selectedIds={selectedIds}
               scripts={stats.scripts}
-              deploy={stats.deploy}
               orientation={split.orientation}
               onOrientationChange={setSplitOrientation}
             />
@@ -824,10 +823,12 @@ function RobotDetails({
         </dd>
         {script !== undefined && (
           <>
-            <dt>program</dt>
-            <dd data-testid="robot-program">{script.program ?? "—"}</dd>
+            <dt>file</dt>
+            <dd data-testid="robot-program">{script.file}</dd>
             <dt>script</dt>
-            <dd>{script.status}</dd>
+            <dd data-testid="robot-script-status">
+              {scriptStatusLabel(script.status)}
+            </dd>
           </>
         )}
       </dl>
@@ -977,8 +978,10 @@ function MultiSelection({
                 <dd>{actionName(robot)}</dd>
                 <dt>holding</dt>
                 <dd>{robot.holding ?? "empty"}</dd>
-                <dt>program</dt>
-                <dd>{script?.program ?? "—"}</dd>
+                <dt>script</dt>
+                <dd>{script?.file ?? "—"}</dd>
+                <dt>status</dt>
+                <dd>{scriptStatusLabel(script?.status ?? "stopped")}</dd>
               </dl>
             </li>
           );

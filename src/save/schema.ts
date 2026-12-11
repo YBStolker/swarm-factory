@@ -11,7 +11,7 @@ import {
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -313,36 +313,21 @@ function isRobotSave(value: unknown): value is RobotSave {
   );
 }
 
-/** Validates the script payload that the runtime will recompile. */
+/** Validates the per-robot script payload that the runtime will recompile. */
 function isScriptSave(value: unknown): value is ScriptSave {
-  if (!isRecord(value) || !isNonNegativeInt(value.nextProgramId)) {
+  if (!isRecord(value) || !Array.isArray(value.robots)) {
     return false;
   }
-  if (
-    !Array.isArray(value.programs) ||
-    !value.programs.every(
-      (entry) =>
-        isRecord(entry) &&
-        isNonNegativeInt(entry.id) &&
-        typeof entry.name === "string" &&
-        typeof entry.source === "string"
-    )
-  ) {
-    return false;
-  }
-  if (
-    !Array.isArray(value.robots) ||
-    !value.robots.every(
-      (entry) =>
-        isRecord(entry) &&
-        isNonNegativeInt(entry.id) &&
-        isNonNegativeInt(entry.programId) &&
-        typeof entry.name === "string" &&
-        isRecord(entry.globals) &&
-        isNonNegativeInt(entry.randomState)
-    )
-  ) {
-    return false;
-  }
-  return true;
+  return value.robots.every(
+    (entry) =>
+      isRecord(entry) &&
+      isNonNegativeInt(entry.id) &&
+      typeof entry.name === "string" &&
+      typeof entry.source === "string" &&
+      (entry.status === "running" ||
+        entry.status === "stopped" ||
+        entry.status === "controlled") &&
+      isRecord(entry.globals) &&
+      isNonNegativeInt(entry.randomState)
+  );
 }

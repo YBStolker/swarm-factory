@@ -7,10 +7,14 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { oneDark } from "@codemirror/theme-one-dark";
 import type { Client } from "../client";
-import type { DeployMessage, ScriptRobotState } from "../sim/protocol";
+import { EMPTY_SCRIPT } from "../sim/scripting";
+import {
+  scriptStatusLabel,
+  type ScriptRobotState,
+} from "../sim/protocol";
 import type { LangClient } from "../lang/client";
 import type { LangDiagnostic, LangOutlineEntry } from "../lang/protocol";
-import { DEFAULT_SCRIPT, EXAMPLES } from "./examples";
+import { EXAMPLES } from "./examples";
 import "./script-panel.css";
 
 const LIBRARY_KEY = "swarm-factory-programs";
@@ -28,29 +32,29 @@ interface ScriptPanelProps {
   lang: LangClient | null;
   selectedIds: readonly number[];
   scripts: Readonly<Record<number, ScriptRobotState>>;
-  deploy: DeployMessage | null;
   orientation: SplitOrientation;
   onOrientationChange(orientation: SplitOrientation): void;
 }
 
 /**
- * Code editor inside the info view. CodeMirror owns the text buffer, the
- * language worker supplies diagnostics/completions, and Deploy sends the
- * source to selected robots through the simulation worker.
+ * Code editor inside the info view. Each robot owns one file named after the
+ * robot, and Run starts polling its source through the simulation worker.
  */
 export function ScriptPanel({
   client,
   lang,
   selectedIds,
   scripts,
-  deploy,
   orientation,
   onOrientationChange,
 }: ScriptPanelProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const [source, setSource] = useState(DEFAULT_SCRIPT);
-  const [name, setName] = useState("miner");
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+  const script = selectedId === null ? undefined : scripts[selectedId];
+  const file = script?.file ?? "script.ts";
+  const status = script?.status ?? "stopped";
+  const [source, setSource] = useState(script?.source ?? EMPTY_SCRIPT);
   const [diagnostics, setDiagnostics] = useState<LangDiagnostic[]>([]);
   const [outline, setOutline] = useState<LangOutlineEntry[]>([]);
   const [library, setLibrary] = useState<SavedProgram[]>(() => readLibrary());
@@ -58,17 +62,23 @@ export function ScriptPanel({
   const checkVersion = useRef(0);
   const langRef = useRef<LangClient | null>(lang);
   langRef.current = lang;
-  const deployRef = useRef<() => void>(() => {});
+  const clientRef = useRef<Client | null>(client);
+  clientRef.current = client;
+  const selectedIdRef = useRef<number | null>(selectedId);
+  selectedIdRef.current = selectedId;
+  const loadedIdRef = useRef<number | null>(null);
+  const loadingRef = useRef(false);
+  const checkRef = useRef<(view: EditorView) => void>(() => {});
+  const toggleRef = useRef<() => void>(() => {});
 
   const selected = useMemo(
     () => selectedIds.map((id) => scripts[id]).filter((entry): entry is ScriptRobotState => entry !== undefined),
     [selectedIds, scripts]
   );
 
-  /** Opens a library program in the editor and updates the buffer. */
+  /** Replaces the editor buffer with a saved program. */
   const loadProgramIntoEditor = (program: SavedProgram): void => {
     setSource(program.source);
-    setName(program.name);
     const view = viewRef.current;
     if (view !== null) {
       view.dispatch({
@@ -77,16 +87,22 @@ export function ScriptPanel({
     }
   };
 
-  /** Deploys a saved program directly to the current selection. */
-  const deploySavedProgram = (program: SavedProgram): void => {
-    client?.deploy(selectedIds, program.source, program.name);
+  /** Loads a library program and starts it on the selected robot. */
+  const runSavedProgram = (program: SavedProgram): void => {
+    const id = selectedIdRef.current;
+    if (id === null) {
+      return;
+    }
+    loadProgramIntoEditor(program);
+    clientRef.current?.runScript(id, program.source);
   };
 
-  /** Persists the current buffer under its name in localStorage. */
+  /** Persists the current buffer under the robot's file name. */
   const saveProgramToLibrary = (): void => {
+    const programName = file.endsWith(".ts") ? file.slice(0, -3) : file;
     const next = [
-      ...library.filter((entry) => entry.name !== name),
-      { name, source },
+      ...library.filter((entry) => entry.name !== programName),
+      { name: programName, source },
     ].slice(-12);
     setLibrary(next);
     localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
@@ -99,12 +115,20 @@ export function ScriptPanel({
     localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
   };
 
-  /** Sends the current buffer to every selected robot. */
-  const deployProgram = (): void => {
+  /** Starts or stops polling the selected robot's script. */
+  const toggleScript = (): void => {
+    const id = selectedIdRef.current;
+    if (id === null) {
+      return;
+    }
+    if (status === "running") {
+      clientRef.current?.stopScript(id);
+      return;
+    }
     const text = viewRef.current?.state.doc.toString() ?? source;
-    client?.deploy(selectedIds, text, name.trim() === "" ? "program" : name.trim());
+    clientRef.current?.runScript(id, text);
   };
-  deployRef.current = deployProgram;
+  toggleRef.current = toggleScript;
 
   /** Moves the editor cursor to an outline entry's line. */
   const jumpToOutlineLine = (line: number): void => {
@@ -146,6 +170,7 @@ export function ScriptPanel({
         setChecking(false);
       }, 350);
     };
+    checkRef.current = scheduleLintCheck;
 
     const view = new EditorView({
       parent: host,
@@ -198,14 +223,22 @@ export function ScriptPanel({
             {
               key: "Mod-Enter",
               run: () => {
-                deployRef.current();
+                toggleRef.current();
                 return true;
               },
             },
           ]),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
-              setSource(update.state.doc.toString());
+            if (!update.docChanged) {
+              return;
+            }
+            const text = update.state.doc.toString();
+            setSource(text);
+            if (!loadingRef.current) {
+              const id = selectedIdRef.current;
+              if (id !== null) {
+                clientRef.current?.writeScript(id, text);
+              }
               scheduleLintCheck(update.view);
             }
           }),
@@ -229,6 +262,34 @@ export function ScriptPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Load one robot's own file whenever the single selection changes.
+  useEffect(() => {
+    if (selectedId === null) {
+      loadedIdRef.current = null;
+      return;
+    }
+    if (script === undefined || loadedIdRef.current === selectedId) {
+      return;
+    }
+    const view = viewRef.current;
+    if (view === null) {
+      return;
+    }
+    loadedIdRef.current = selectedId;
+    loadingRef.current = true;
+    view.dispatch({
+      changes: {
+        from: 0,
+        to: view.state.doc.length,
+        insert: script.source,
+      },
+      selection: { anchor: 0 },
+    });
+    loadingRef.current = false;
+    setSource(script.source);
+    checkRef.current(view);
+  }, [selectedId, script]);
+
   return (
     <section
       className="script-panel"
@@ -237,25 +298,28 @@ export function ScriptPanel({
     >
       <header className="script-head">
         <h2>
-          info view <span>robot program</span>
+          info view <span data-testid="script-file">{file}</span>
         </h2>
-        <label>
-          name{" "}
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            aria-label="program name"
-          />
-        </label>
+        <span
+          className={`script-state ${status}`}
+          data-testid="script-state"
+          data-status={status}
+        >
+          <i aria-hidden="true" /> {scriptStatusLabel(status)}
+        </span>
         <button
           type="button"
-          data-testid="script-deploy"
-          disabled={client === null || selectedIds.length === 0 || diagnostics.some((entry) => entry.severity === "error")}
-          onClick={deployProgram}
+          data-testid="script-run"
+          disabled={client === null || selectedId === null}
+          onClick={toggleScript}
         >
-          deploy to {selectedIds.length}
+          {status === "running" ? "Stop" : "Run"}
         </button>
-        <button type="button" onClick={saveProgramToLibrary}>
+        <button
+          type="button"
+          disabled={selectedId === null}
+          onClick={saveProgramToLibrary}
+        >
           save
         </button>
         <div className="script-split" role="group" aria-label="editor split">
@@ -321,13 +385,6 @@ export function ScriptPanel({
                 ))}
               </ul>
             )}
-            {deploy !== null && (
-              <p className={deploy.ok ? "muted" : "error"} data-testid="deploy-result">
-                {deploy.ok
-                  ? `deployed ${deploy.name} to ${deploy.applied.length} robot(s)`
-                  : deploy.errors.map((entry) => `${entry.line}:${entry.column} ${entry.message}`).join(" · ")}
-              </p>
-            )}
           </section>
 
           <section>
@@ -340,10 +397,10 @@ export function ScriptPanel({
                   </button>
                   <button
                     type="button"
-                    aria-label={`apply ${entry.name}`}
-                    onClick={() => deploySavedProgram(entry)}
+                    aria-label={`run ${entry.name}`}
+                    onClick={() => runSavedProgram(entry)}
                   >
-                    apply
+                    run
                   </button>
                 </li>
               ))}
@@ -354,10 +411,10 @@ export function ScriptPanel({
                   </button>
                   <button
                     type="button"
-                    aria-label={`apply ${entry.name}`}
-                    onClick={() => deploySavedProgram(entry)}
+                    aria-label={`run ${entry.name}`}
+                    onClick={() => runSavedProgram(entry)}
                   >
-                    apply
+                    run
                   </button>
                   <button
                     type="button"
@@ -377,19 +434,25 @@ export function ScriptPanel({
         <h3>selected robot</h3>
         {selectedIds.length === 0 ? (
           <p className="muted">
-            Select a single robot in the world view, then deploy.
+            Select a single robot in the world view to edit its script.
           </p>
         ) : selected.length === 0 ? (
-          <p className="muted">This robot has no program yet. Deploy one to start.</p>
+          <p className="muted">Waiting for this robot's script state.</p>
         ) : (
           selected.map((robot) => (
             <article key={robot.id}>
               <header>
                 <b>{robot.name}</b> #{robot.id}
-                <span>{robot.program ?? "no program"}</span>
+                <span>{robot.file}</span>
+                <span
+                  className={`script-state ${robot.status}`}
+                  data-status={robot.status}
+                >
+                  <i aria-hidden="true" /> {scriptStatusLabel(robot.status)}
+                </span>
                 <span className={robot.error === null ? "muted" : "error"}>
                   {robot.error === null
-                    ? `${robot.status} · ${robot.steps} nodes`
+                    ? `${robot.steps} nodes`
                     : `${robot.error.line}:${robot.error.column} ${robot.error.message}`}
                 </span>
               </header>

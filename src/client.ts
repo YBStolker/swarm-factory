@@ -1,5 +1,4 @@
 import type {
-  DeployMessage,
   FromWorker,
   ResourceState,
   ScriptRobotState,
@@ -36,7 +35,6 @@ export interface Stats {
   world: WorldStateMessage | null;
   target: TargetView | null;
   scripts: Readonly<Record<number, ScriptRobotState>>;
-  deploy: DeployMessage | null;
 }
 
 export interface Client {
@@ -52,7 +50,9 @@ export interface Client {
   construct(x: number, y: number): void;
   deposit(x: number, y: number, item: ItemKind, count: number): void;
   cancelOrders(ids: readonly number[]): void;
-  deploy(ids: readonly number[], source: string, name: string): void;
+  runScript(id: number, source: string): void;
+  stopScript(id: number): void;
+  writeScript(id: number, source: string): void;
   watch(ids: readonly number[]): void;
   rename(id: number, name: string): void;
   saveGame(): Promise<SaveGame>;
@@ -76,7 +76,6 @@ export async function createClient(
   let latestSnapshot: WorldStateMessage | null = null;
   let targetTile: WorldTarget | null = null;
   let scripts: Record<number, ScriptRobotState> = {};
-  let deployResult: DeployMessage | null = null;
   let nextRequestId = 1;
   const saveWaiters = new Map<number, (data: SaveGame) => void>();
   const loadWaiters = new Map<
@@ -167,13 +166,6 @@ export async function createClient(
       scene.setWorldState(message);
       return;
     }
-    if (message.type === "deployResult") {
-      deployResult = message;
-      if (message.ok) {
-        worker.postMessage({ type: "watch", ids: message.applied });
-      }
-      return;
-    }
     if (message.type === "scripts") {
       // Merge instead of replacing so unwatched robots keep their last state.
       const nextScripts: Record<number, ScriptRobotState> = { ...scripts };
@@ -242,7 +234,6 @@ export async function createClient(
         world: latestSnapshot,
         target: resolveTarget(latestSnapshot, targetTile),
         scripts,
-        deploy: deployResult,
       });
     }
 
@@ -327,11 +318,17 @@ export async function createClient(
         worker.postMessage({ type: "cancel", ids });
       }
     },
-    /** Compiles a program and assigns it to selected robots. */
-    deploy(ids: readonly number[], source: string, name: string): void {
-      if (ids.length > 0) {
-        worker.postMessage({ type: "deploy", ids, source, name });
-      }
+    /** Compiles and starts one robot's script. */
+    runScript(id: number, source: string): void {
+      worker.postMessage({ type: "run", id, source });
+    },
+    /** Stops polling one robot's script. */
+    stopScript(id: number): void {
+      worker.postMessage({ type: "stop", id });
+    },
+    /** Stores an edited script draft without running it. */
+    writeScript(id: number, source: string): void {
+      worker.postMessage({ type: "write", id, source });
     },
     /** Subscribes the inspector to script updates for robot ids. */
     watch(ids: readonly number[]): void {

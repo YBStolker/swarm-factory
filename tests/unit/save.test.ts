@@ -116,18 +116,19 @@ describe("save and load", () => {
     expect(hashWorld(restored)).toBe(hashWorld(world));
   });
 
-  it("restores script programs but can leave them undeployed for imports", () => {
+  it("restores scripts but stops imported runs", () => {
     const world = createWorld(402, 2);
     world.script.deploy([0], COUNTER, "counter", world.seed);
     run(world, 20);
     const save = saveWorld(world);
 
     const restored = restoreWorld(save);
-    expect(restored.script.states([0])).toHaveLength(1);
+    expect(restored.script.states([0])[0].status).toBe("running");
 
     const imported = restoreWorld(save, false);
-    expect(imported.script.states([0])).toHaveLength(0);
-    expect(imported.script.save().programs.length).toBe(1);
+    const importedState = imported.script.states([0])[0];
+    expect(importedState.status).toBe("stopped");
+    expect(importedState.source).toBe(COUNTER);
   });
 
   it("rejects malformed saves before restoring anything", () => {

@@ -108,9 +108,10 @@ test("robots craft from storage in range and hold the product", async ({
   await selectSingleStartingRobot(page);
 
   await page.getByRole("button", { name: "example: crafter" }).click();
-  await page.getByTestId("script-deploy").click();
-  await expect(page.getByTestId("deploy-result")).toContainText(
-    /deployed crafter to 1 robot/
+  await page.getByTestId("script-run").click();
+  await expect(page.getByTestId("script-state")).toHaveAttribute(
+    "data-status",
+    "running"
   );
 
   await page.mouse.click(665, 129);
@@ -120,7 +121,7 @@ test("robots craft from storage in range and hold the product", async ({
   await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
 
-test("keeps the info view docked, type-checks, and deploys a program", async ({
+test("keeps the info view docked and runs or stops a script", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -140,12 +141,67 @@ test("keeps the info view docked, type-checks, and deploys a program", async ({
   await expect(panel.getByText("outline")).toBeVisible();
   await expect(panel.getByText("clean")).toBeVisible({ timeout: 15_000 });
 
-  await page.getByTestId("script-deploy").click();
-  await expect(page.getByTestId("deploy-result")).toContainText(
-    /deployed miner to 1 robot/
-  );
-  await expect(page.getByTestId("script-status")).toContainText("miner");
-  await expect(page.getByTestId("script-status")).toContainText("running");
+  const state = page.getByTestId("script-state");
+  const run = page.getByTestId("script-run");
+  await expect(page.getByTestId("script-file")).toHaveText(/\.ts$/);
+  await expect(state).toHaveAttribute("data-status", "stopped");
+  await expect(state).toContainText("Stopped");
+  await expect(run).toHaveText("Run");
+
+  await run.click();
+  await expect(state).toHaveAttribute("data-status", "running");
+  await expect(state).toContainText("Running");
+  await expect(run).toHaveText("Stop");
+  await expect(page.getByTestId("script-status")).toContainText("Running");
+
+  await run.click();
+  await expect(state).toHaveAttribute("data-status", "stopped");
+  await expect(state).toContainText("Stopped");
+  await expect(run).toHaveText("Run");
+});
+
+test("gives each robot its own editable script file", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await expect(page.getByTestId("script-file")).toHaveText("robot 0.ts");
+  await page.getByRole("button", { name: "example: crafter" }).click();
+  await expect(editor).toContainText("ctx.craft");
+
+  await page.mouse.click(745, 227);
+  await expect(page.getByTestId("selection-count")).toHaveText("1");
+  await expect(page.getByTestId("script-file")).toHaveText("robot 1.ts");
+  await expect(editor).toContainText("return null");
+  await expect(editor).not.toContainText("ctx.craft");
+
+  await page.mouse.click(665, 129);
+  await expect(page.getByTestId("script-file")).toHaveText("robot 0.ts");
+  await expect(editor).toContainText("ctx.craft");
+});
+
+test("marks a manual order as controlled until it finishes", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const state = page.getByTestId("script-state");
+  const run = page.getByTestId("script-run");
+  await run.click();
+  await expect(state).toHaveAttribute("data-status", "running");
+
+  await page.getByRole("button", { name: "pause" }).click();
+  await page.mouse.click(750, 250, { button: "right" });
+  await expect(state).toHaveAttribute("data-status", "controlled");
+  await expect(state).toContainText("Controlled");
+  await expect(run).toHaveText("Run");
+
+  await page.getByRole("button", { name: "1×" }).click();
+  await expect(state).toHaveAttribute("data-status", "stopped", {
+    timeout: 15_000,
+  });
+  await expect(state).toContainText("Stopped");
 });
 
 test("switches the split orientation and resizes the info view", async ({

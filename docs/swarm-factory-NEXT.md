@@ -118,6 +118,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-11 — Each robot now owns a separate script file named
+  `<robot name>.ts`. Run starts polling that robot's script and Stop halts it;
+  only Running scripts are evaluated. Status is Running (green), Stopped (red),
+  or Controlled (yellow). A manual move or tool order stops the script and marks
+  the robot Controlled until that order finishes, after which it becomes
+  Stopped. It never resumes automatically. The deploy command is replaced by
+  Run, and save schema is version 7 with per-robot sources and run states.
 - 2026-12-11 — The info view is the selection panel. With nothing selected it
   shows the world information moved out of the world view: missions and, when a
   tile is targeted, target details. Multiple robots show aggregate counts plus a

@@ -32,6 +32,33 @@
   text-transform: none;
 }
 
+.script-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.script-state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.script-state.running {
+  color: #6ee7b7;
+}
+
+.script-state.stopped {
+  color: #f87171;
+}
+
+.script-state.controlled {
+  color: #fbbf24;
+}
+
 .script-head label {
   color: #61748a;
   font-size: 11px;

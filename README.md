@@ -13,8 +13,9 @@ a robot's holding slot, its module-backed inventory, or structure buffers. A san
 runs one module per robot: helpers, closures, arrays, module state, seeded
 randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
-outline, and deploys to the selected robot. Robots can build more robots, five
-missions teach the loop, and the whole world saves to IndexedDB or a JSON file.
+outline, and runs the selected robot's own script. Robots can build more
+robots, five missions teach the loop, and the whole world saves to IndexedDB or a
+JSON file.
 The static build ships with a strict CSP, a relative base, and an itch.io zip.
 
 ## Run
@@ -56,7 +57,7 @@ port; install the browser matrix once with `npx playwright install`.
 | `R` | Rotate the placement ghost |
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
-| `Mod-Enter` | Deploy the editor buffer to the selected robot |
+| `Mod-Enter` | Run or stop the selected robot's script |
 | horizontal / vertical | Switch the world view/info view split; drag the bar to resize |
 | save / load | Write or restore the local autosave slot |
 | export / import | Download or load a JSON save file |
@@ -118,7 +119,7 @@ capacity instead of processing state.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
   2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
   "robot", tile)` pays from the building robot's cargo. New robots start idle
-  and scriptless, ready to be selected and programmed.
+  with their own blank script, ready to be selected and programmed.
 - **Holding and inventory.** Every robot has one holding slot and a separate
   inventory. The base chassis has **zero inventory spaces**: inventory space is
   an upgrade module, not a base stat. Picking up a new item automatically stows
@@ -164,7 +165,7 @@ Actions are visible in the inspector.
 
 ## Scripting
 
-A program is one TypeScript module with exactly one exported
+Each robot owns one file named `<robot name>.ts` with exactly one exported
 `main(ctx: RobotContext): Intent | null` and any number of helpers. Helpers are
 hoisted, may recurse, and close over per-robot top-level state. Each robot gets
 its own module instance; two robots running the same source never share state.
@@ -174,20 +175,24 @@ The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 `check`, `wait`, `log`,
 `random`, `time`, and `memory`. `build` accepts structures and `"robot"`. The
 script chooses targets and timing; the executor runs one intent per robot and
-preserves progress when the same intent is returned again. A manual move or
-tool order preempts a deployed program for that robot, and the program resumes
-once the robot is idle again.
+preserves progress when the same intent is returned again.
+
+Only a Running script is polled for intents. Run starts polling the selected
+robot's file, and Stop halts it. A manual move or tool order sets that robot to
+Controlled and stops the script; when the order finishes the robot becomes
+Stopped. It does not resume automatically. The status dot is green while
+Running, red while Stopped, and yellow while Controlled.
 
 `ctx.check(intent)` returns `{ possible, reason }` using the same range,
 material, hand, capacity, and plan rules as the executor, without issuing the
 intent. Scripts use it to decide whether to move first or choose another task.
 
 The editor shows TypeScript diagnostics (syntax, types, and missing API names),
-completions from the API contract, and a function outline. Deploy installs the
-buffer on the selected robot, resets its top-level state, preserves memory, and
-starts it on the next tick. Saved programs live in a local library and can be
-loaded or applied directly to the selected robot. The inspector shows program
-status, error line, recent logs, a memory snapshot, and a rename field.
+completions from the API contract, and a function outline. Run compiles the
+buffer, resets top-level state, preserves memory, and starts it. Saved programs
+live in a local library and can be loaded into the editor or run directly on the
+selected robot. The info view shows the file name, run status, error line, recent
+logs, a memory snapshot, and a rename field.
 
 Safety is structural rather than a name blocklist:
 
@@ -211,7 +216,7 @@ limits, determinism, and module semantics.
 ## Missions, saves, and settings
 
 Five missions teach the hand-play loop in order: fuel a drill, smelt a plate,
-deploy a program, build an assembler, and grow the swarm. Each mission has a
+run a robot script, build an assembler, and grow the swarm. Each mission has a
 hint and captures a checkpoint when it starts; retry restores that snapshot.
 
 The simulation can be captured as a versioned JSON document: seed, tick, sparse
@@ -253,7 +258,7 @@ sim worker                               main thread
                                           React HUD, info view, minimap
         ◀───────────────────────────────  orders: move/work/wander/mine/take/
                                           put/build/construct/place/deconstruct/
-                                          collect/deposit/deploy/watch/rename
+                                          collect/deposit/run/stop/write/watch/rename
 
 lang worker
   real TypeScript parser + checker over virtual lib/api/script files
@@ -323,8 +328,8 @@ lang worker
 
 - [x] Robot build cost paid from cargo (`ctx.build("robot", tile)`)
 - [x] Player build tool can place a robot from selected robot cargo
-- [x] New robots spawn idle and scriptless, ready to program
-- [x] Apply a saved program to the selection
+- [x] New robots spawn idle with their own blank script
+- [x] Run a saved program on the selected robot
 - [x] Local program library (localStorage)
 - [x] Robot renaming and memory viewer
 - [x] Economy tuned so the first robot is an early goal and the second needs a working plate/gear/circuit line
@@ -340,7 +345,7 @@ lang worker
 - [x] Subset validator with specific unsupported-syntax messages
 - [x] Frozen context/scan snapshots, memory cap, step budget, log limit, seeded RNG
 - [x] Line/column errors and inspector integration
-- [x] CodeMirror editor with lint, completion, outline, deploy, library
+- [x] CodeMirror editor with lint, completion, outline, Run/Stop, library
 - [x] Per-robot logs and memory viewer
 - [x] Escape suite green
 - [x] 100 scripted robots under budget
@@ -365,8 +370,8 @@ localization, and any post-launch content.
   and fuel-free processing for a fixed installation.
 - The interpreter executes the TypeScript AST directly; type annotations are
   erased by the validator. The language worker uses the real TypeScript
-  language service, but its output is advisory: deployment re-validates the
-  whitelist in the simulation worker.
+  language service, but its output is advisory: Run re-validates the whitelist
+  in the simulation worker.
 - PixiJS is retained after an ExcaliburJS 1.0 evaluation. The benchmark and
   decision are in [`docs/swarm-factory-plan.md`](./docs/swarm-factory-plan.md)
   §12.

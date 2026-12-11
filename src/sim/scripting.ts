@@ -28,7 +28,7 @@ import {
   type TilePoint,
 } from "../vm/context";
 import { ModuleInstance, type RunOutcome } from "../vm/interpreter";
-import { compileProgram, type CompiledProgram, type ScriptDiagnostic } from "../vm/validate";
+import { compileProgram, type ScriptDiagnostic } from "../vm/validate";
 import {
   ScriptIntent,
   ScriptObject,
@@ -43,40 +43,38 @@ import {
 export const RESOURCE_ID_BASE = 1_000_000;
 
 /** The compile outcome of one deploy request. */
-export interface DeployResult {
+export type ScriptStatus = "running" | "stopped" | "controlled";
+
+/** The outcome of compiling and starting one or more robot scripts. */
+export interface ScriptResult {
   ok: boolean;
   errors: ScriptDiagnostic[];
   applied: number[];
-  programId: number | null;
-  name: string;
 }
 
-/** One compiled program shared by every robot that was deployed with it. */
-interface ProgramEntry {
-  id: number;
-  name: string;
-  source: string;
-  program: CompiledProgram;
-}
+/** The default program every robot starts with, before the player edits it. */
+export const EMPTY_SCRIPT = `export function main(ctx: RobotContext): Intent | null {
+  return null;
+}`;
 
 /** Per-robot script state, including its private module instance. */
 interface RobotScript {
-  programId: number;
-  instance: ModuleInstance;
+  source: string;
+  instance: ModuleInstance | null;
+  status: ScriptStatus;
   error: ScriptDiagnostic | null;
   line: number;
   steps: number;
   outcome: RunOutcome | null;
 }
 
-/** Serialized script state for save files and program libraries. */
+/** Serialized script state for save files. */
 export interface ScriptSave {
-  nextProgramId: number;
-  programs: Array<{ id: number; name: string; source: string }>;
   robots: Array<{
     id: number;
-    programId: number;
     name: string;
+    source: string;
+    status: ScriptStatus;
     memory: unknown;
     globals: Record<string, unknown>;
     randomState: number;
@@ -84,100 +82,173 @@ export interface ScriptSave {
 }
 
 /**
- * Owns player scripts in the simulation worker. Programs are compiled once and
- * instantiated per robot; each evaluation reads a frozen snapshot and returns
- * an intent that the world applies in id order.
+ * Owns one script per robot in the simulation worker. A script only runs while
+ * its robot is Running; manual orders switch the robot to Controlled and then
+ * Stopped. Each evaluation reads a frozen snapshot and returns an intent.
  */
 export class ScriptRuntime {
-  private readonly programs = new Map<number, ProgramEntry>();
   private readonly robots = new Map<number, RobotScript>();
   private readonly names = new Map<number, string>();
-  private nextProgramId = 1;
 
-  /** Compiles and deploys one program to the requested robots. */
+  /** Creates a stopped default script for every starting robot. */
+  initRobots(count: number): void {
+    for (let id = 0; id < count; id += 1) {
+      this.ensure(id);
+    }
+  }
+
+  /** Creates a stopped default script for a newly built robot. */
+  initRobot(id: number): void {
+    this.ensure(id);
+  }
+
+  /** Compiles and starts one program on the requested robots. */
   deploy(
     ids: readonly number[],
     source: string,
     name: string,
     seed: number
-  ): DeployResult {
+  ): ScriptResult {
     const result = compileProgram(source, name);
+    const applied: number[] = [];
     if (result.program === null) {
-      return {
-        ok: false,
-        errors: result.diagnostics,
-        applied: [],
-        programId: null,
-        name,
-      };
+      for (const id of ids) {
+        if (!Number.isInteger(id) || id < 0) {
+          continue;
+        }
+        const script = this.ensure(id);
+        script.source = source;
+        script.status = "stopped";
+        script.error = result.diagnostics[0] ?? null;
+        script.line = script.error?.line ?? 0;
+        script.steps = 0;
+        script.outcome = null;
+      }
+      return { ok: false, errors: result.diagnostics, applied };
     }
 
-    const programId = this.nextProgramId;
-    this.nextProgramId += 1;
-    this.programs.set(programId, {
-      id: programId,
-      name,
-      source,
-      program: result.program,
-    });
-
-    const applied: number[] = [];
     for (const id of ids) {
       if (!Number.isInteger(id) || id < 0) {
         continue;
       }
-      const previous = this.robots.get(id);
-      const memory = previous?.instance.serializeMemory();
+      const script = this.ensure(id);
+      const memory = script.instance?.serializeMemory();
       const instance = new ModuleInstance(
         result.program,
         seed ^ (id * 0x9e3779b1),
         memory
       );
-      this.robots.set(id, {
-        programId,
-        instance,
-        error: instance.error,
-        line: 0,
-        steps: 0,
-        outcome: null,
-      });
+      script.source = source;
+      script.instance = instance;
+      script.status = instance.error === null ? "running" : "stopped";
+      script.error = instance.error;
+      script.line = 0;
+      script.steps = 0;
+      script.outcome = null;
       applied.push(id);
     }
 
-    return { ok: true, errors: [], applied, programId, name };
+    return { ok: true, errors: [], applied };
   }
 
-  /** Removes scripts from robots, halting their module instances. */
-  detach(ids: readonly number[]): void {
-    for (const id of ids) {
-      this.robots.delete(id);
+  /** Compiles and starts one robot's current script. */
+  run(id: number, source: string, seed: number): ScriptResult {
+    const script = this.ensure(id);
+    script.source = source;
+    const result = compileProgram(source, this.fileOf(id));
+    if (result.program === null) {
+      script.status = "stopped";
+      script.error = result.diagnostics[0] ?? null;
+      script.line = script.error?.line ?? 0;
+      script.steps = 0;
+      script.outcome = null;
+      return { ok: false, errors: result.diagnostics, applied: [] };
+    }
+
+    const memory = script.instance?.serializeMemory();
+    const instance = new ModuleInstance(
+      result.program,
+      seed ^ (id * 0x9e3779b1),
+      memory
+    );
+    script.instance = instance;
+    script.status = instance.error === null ? "running" : "stopped";
+    script.error = instance.error;
+    script.line = 0;
+    script.steps = 0;
+    script.outcome = null;
+    return { ok: true, errors: [], applied: [id] };
+  }
+
+  /** Stops polling a robot's script without discarding its source or memory. */
+  stop(id: number): void {
+    this.ensure(id).status = "stopped";
+  }
+
+  /** Marks a robot as manually controlled until its order finishes. */
+  controlled(id: number): void {
+    this.ensure(id).status = "controlled";
+  }
+
+  /** Stores an edited draft without recompiling or changing run state. */
+  write(id: number, source: string): void {
+    const script = this.ensure(id);
+    if (script.source === source) {
+      return;
+    }
+    script.source = source;
+    if (script.status !== "running") {
+      script.error = null;
+      script.line = 0;
     }
   }
 
-  /** True when a robot has a deployed program. */
-  hasProgram(id: number): boolean {
-    return this.robots.has(id);
+  /** True when a robot is actively polling its script. */
+  isRunning(id: number): boolean {
+    return this.robots.get(id)?.status === "running";
   }
 
-  /** Number of robots with a deployed program. */
-  programmedCount(): number {
-    return this.robots.size;
+  /** Current run state for one robot. */
+  statusOf(id: number): ScriptStatus {
+    return this.robots.get(id)?.status ?? "stopped";
   }
 
-  /** Program id assigned to a robot, or 0 when it has no program. */
-  programIdOf(id: number): number {
-    return this.robots.get(id)?.programId ?? 0;
+  /** Current source for one robot, including unsaved editor drafts. */
+  sourceOf(id: number): string {
+    return this.robots.get(id)?.source ?? EMPTY_SCRIPT;
+  }
+
+  /** File name shown for one robot's script. */
+  fileOf(id: number): string {
+    return `${this.nameOf(id)}.ts`;
+  }
+
+  /** Stable numeric state for the deterministic world hash. */
+  statusCodeOf(id: number): number {
+    const status = this.statusOf(id);
+    return status === "running" ? 1 : status === "controlled" ? 2 : 0;
+  }
+
+  /** Number of robots currently polling their scripts. */
+  runningCount(): number {
+    let count = 0;
+    for (const script of this.robots.values()) {
+      if (script.status === "running") {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   /** Per-robot PRNG state, used by the deterministic world hash. */
   randomStateOf(id: number): number {
-    return this.robots.get(id)?.instance.randomState ?? 0;
+    return this.robots.get(id)?.instance?.randomState ?? 0;
   }
 
   /** Serialized memory length, a cheap fingerprint for the world hash. */
   memorySizeOf(id: number): number {
     const script = this.robots.get(id);
-    if (script === undefined) {
+    if (script === undefined || script.instance === null) {
       return 0;
     }
     try {
@@ -185,15 +256,6 @@ export class ScriptRuntime {
     } catch {
       return -1;
     }
-  }
-
-  /** Returns the program name assigned to a robot, or null. */
-  programName(id: number): string | null {
-    const script = this.robots.get(id);
-    if (script === undefined) {
-      return null;
-    }
-    return this.programs.get(script.programId)?.name ?? null;
   }
 
   /** Sets a display name for one robot, clamped to a friendly length. */
@@ -206,23 +268,41 @@ export class ScriptRuntime {
     return this.names.get(id) ?? `robot ${id}`;
   }
 
+  /** Creates a stopped default script entry for one robot when missing. */
+  private ensure(id: number): RobotScript {
+    let script = this.robots.get(id);
+    if (script === undefined) {
+      script = {
+        source: EMPTY_SCRIPT,
+        instance: null,
+        status: "stopped",
+        error: null,
+        line: 0,
+        steps: 0,
+        outcome: null,
+      };
+      this.robots.set(id, script);
+    }
+    return script;
+  }
+
   /**
-   * Evaluates every robot with a program in ascending id order. Robots for
-   * which `shouldRun` returns false are skipped, so manual orders can pause
-   * automation without resetting script memory or state.
+   * Evaluates every running script in ascending id order. Stopped and manually
+   * controlled robots are never polled.
    */
   evaluate(
     world: World,
-    checkIntent: (id: number, intent: IntentOp) => CheckResult,
-    shouldRun?: (id: number) => boolean
+    checkIntent: (id: number, intent: IntentOp) => CheckResult
   ): Array<{ id: number; intent: ScriptIntent }> {
     const intents: Array<{ id: number; intent: ScriptIntent }> = [];
     for (let id = 0; id < world.robots.count; id += 1) {
       const script = this.robots.get(id);
-      if (script === undefined || script.instance.error !== null) {
-        continue;
-      }
-      if (shouldRun !== undefined && !shouldRun(id)) {
+      if (
+        script === undefined ||
+        script.status !== "running" ||
+        script.instance === null ||
+        script.instance.error !== null
+      ) {
         continue;
       }
       const host = this.makeHost(world, id, script.instance, checkIntent);
@@ -232,6 +312,9 @@ export class ScriptRuntime {
       script.error = outcome.error;
       script.line = outcome.line;
       script.steps = outcome.steps;
+      if (outcome.error !== null || outcome.halted) {
+        script.status = "stopped";
+      }
       if (outcome.intent !== null) {
         intents.push({ id, intent: outcome.intent });
       }
@@ -247,95 +330,76 @@ export class ScriptRuntime {
       if (script === undefined) {
         continue;
       }
-      const entry = this.programs.get(script.programId);
       result.push({
         id,
-        program: entry?.name ?? null,
-        status:
-          script.error !== null
-            ? "error"
-            : script.outcome?.halted === true
-              ? "halted"
-              : "running",
+        name: this.nameOf(id),
+        file: this.fileOf(id),
+        source: script.source,
+        status: script.status,
         error: script.error,
         line: script.line,
-        logs: script.instance.logs.slice(-10),
-        memory: script.instance.serializeMemory(),
+        logs: script.instance?.logs.slice(-10) ?? [],
+        memory: script.instance?.serializeMemory() ?? {},
         steps: script.steps,
-        name: this.nameOf(id),
       });
     }
     return result;
   }
 
-  /** Serializes every program and per-robot state for a save file. */
+  /** Serializes every robot's script, draft source, and run state. */
   save(): ScriptSave {
     const robots: ScriptSave["robots"] = [];
     for (const [id, script] of this.robots) {
       robots.push({
         id,
-        programId: script.programId,
         name: this.nameOf(id),
-        memory: script.instance.serializeMemory(),
-        globals: script.instance.serializeGlobals(),
-        randomState: script.instance.randomState,
+        source: script.source,
+        status: script.status,
+        memory: script.instance?.serializeMemory() ?? {},
+        globals: script.instance?.serializeGlobals() ?? {},
+        randomState: script.instance?.randomState ?? 0,
       });
     }
-    return {
-      nextProgramId: this.nextProgramId,
-      programs: [...this.programs.values()].map((entry) => ({
-        id: entry.id,
-        name: entry.name,
-        source: entry.source,
-      })),
-      robots,
-    };
+    return { robots };
   }
 
-  /** Restores programs and, when trusted, per-robot instances from a save. */
+  /** Restores per-robot sources and, when trusted, running instances. */
   restore(save: ScriptSave, seed: number, activeScripts = true): void {
-    this.programs.clear();
     this.robots.clear();
     this.names.clear();
-    this.nextProgramId = Math.max(1, save.nextProgramId);
-    for (const entry of save.programs) {
-      const result = compileProgram(entry.source, entry.name);
-      if (result.program === null) {
+    for (const entry of save.robots) {
+      if (entry.name !== `robot ${entry.id}`) {
+        this.names.set(entry.id, entry.name);
+      }
+      const script = this.ensure(entry.id);
+      script.source = entry.source;
+      script.status = activeScripts ? entry.status : "stopped";
+      script.instance = null;
+      script.error = null;
+      script.line = 0;
+      script.steps = 0;
+      script.outcome = null;
+
+      if (!activeScripts || entry.status !== "running") {
         continue;
       }
-      this.programs.set(entry.id, {
-        id: entry.id,
-        name: entry.name,
-        source: entry.source,
-        program: result.program,
-      });
-    }
-    if (!activeScripts) {
-      return;
-    }
-    for (const entry of save.robots) {
-      const program = this.programs.get(entry.programId);
-      if (program === undefined) {
+      const result = compileProgram(entry.source, this.fileOf(entry.id));
+      if (result.program === null) {
+        script.status = "stopped";
+        script.error = result.diagnostics[0] ?? null;
+        script.line = script.error?.line ?? 0;
         continue;
       }
       const instance = new ModuleInstance(
-        program.program,
+        result.program,
         seed ^ (entry.id * 0x9e3779b1),
         entry.memory,
         entry.globals
       );
       instance.randomState = entry.randomState >>> 0;
-      this.robots.set(entry.id, {
-        programId: entry.programId,
-        instance,
-        error: instance.error,
-        line: 0,
-        steps: 0,
-        outcome: null,
-      });
-      if (entry.name !== `robot ${entry.id}`) {
-        this.names.set(entry.id, entry.name);
-      }
+      script.instance = instance;
+      script.error = instance.error;
+      script.status = instance.error === null ? "running" : "stopped";
     }
   }
 

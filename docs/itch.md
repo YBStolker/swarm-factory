@@ -45,7 +45,7 @@ like. Each robot gets its own module instance, so top-level state and
 | Build buttons | Place a structure or robot; right click cancels |
 | `R` | Rotate the build ghost |
 | `Escape` | Cancel the current tool |
-| `program` | Focus the info view's editor; `Mod+Enter` deploys |
+| `program` | Focus the info view's editor; `Mod+Enter` runs or stops |
 
 ## Build
 

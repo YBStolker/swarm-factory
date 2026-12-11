@@ -135,7 +135,9 @@ export type ToWorker =
       item: ItemKind;
       count: number;
     }
-  | { type: "deploy"; ids: readonly number[]; source: string; name: string }
+  | { type: "run"; id: number; source: string }
+  | { type: "stop"; id: number }
+  | { type: "write"; id: number; source: string }
   | { type: "watch"; ids: readonly number[] }
   | { type: "rename"; id: number; name: string }
   | { type: "save"; id: number }
@@ -197,16 +199,17 @@ export interface WorldStateMessage {
   resources: ResourceState[];
   notice: string;
   noticeTick: number;
-  /** Number of robots with a deployed program. */
+  /** Number of robots currently polling their scripts. */
   scripted: number;
 }
 
-/** One robot's script status for the inspector and editor. */
+/** One robot's script source, file, and run state for the editor. */
 export interface ScriptRobotState {
   id: number;
   name: string;
-  program: string | null;
-  status: "running" | "halted" | "error";
+  file: string;
+  source: string;
+  status: "running" | "stopped" | "controlled";
   error: { message: string; line: number; column: number } | null;
   line: number;
   logs: string[];
@@ -214,20 +217,24 @@ export interface ScriptRobotState {
   steps: number;
 }
 
-/** The result of one compile-and-deploy request. */
-export interface DeployMessage {
-  type: "deployResult";
-  ok: boolean;
-  errors: Array<{ message: string; line: number; column: number }>;
-  applied: number[];
-  programId: number | null;
-  name: string;
-}
-
 /** Script status for the robots the UI is currently watching. */
 export interface ScriptsMessage {
   type: "scripts";
   robots: ScriptRobotState[];
+}
+
+/** Human-readable label for one robot script run state. */
+export function scriptStatusLabel(
+  status: ScriptRobotState["status"]
+): string {
+  switch (status) {
+    case "running":
+      return "Running";
+    case "controlled":
+      return "Controlled";
+    default:
+      return "Stopped";
+  }
 }
 
 /** Human-readable name for an internal action id. */
@@ -297,7 +304,6 @@ export type FromWorker =
   | TerrainMessage
   | SnapshotMessage
   | WorldStateMessage
-  | DeployMessage
   | ScriptsMessage
   | SavedMessage
   | LoadedMessage;

@@ -1,6 +1,5 @@
 import { ITEM_COUNT } from "../content";
 import type {
-  DeployMessage,
   FromWorker,
   LoadedMessage,
   ResourceState,
@@ -92,8 +91,18 @@ function handleMessage(event: MessageEvent<ToWorker>): void {
     return;
   }
 
-  if (message.type === "deploy") {
-    deployProgram(message);
+  if (message.type === "run") {
+    runScript(message.id, message.source);
+    return;
+  }
+
+  if (message.type === "stop") {
+    stopScript(message.id);
+    return;
+  }
+
+  if (message.type === "write") {
+    world.script.write(message.id, message.source);
     return;
   }
 
@@ -220,7 +229,9 @@ function toOrder(message: ToWorker): Order | null {
       };
     case "hello":
     case "speed":
-    case "deploy":
+    case "run":
+    case "stop":
+    case "write":
     case "watch":
     case "rename":
     case "save":
@@ -256,42 +267,40 @@ function loadWorld(data: unknown, activeScripts: boolean, requestId: number): vo
   scope.postMessage(reply);
 }
 
-/** Compiles a program, assigns it to robots, and reports the outcome. */
-function deployProgram(message: ToWorker & { type: "deploy" }): void {
-  const ids = message.ids.filter(
-    (id) => Number.isInteger(id) && id >= 0 && id < world.robots.count
-  );
-  const result = world.script.deploy(
-    ids,
-    message.source,
-    message.name,
-    world.seed
-  );
+/** Clears movement and actions so a script state change starts clean. */
+function clearRobotControl(id: number): void {
+  world.robots.clearPath(id);
+  world.robots.clearAction(id);
+  world.robots.pinned[id] = 0;
+  world.robots.working[id] = 0;
+  world.robots.wander[id] = 0;
+  world.robots.waitTicks[id] = 0;
+  world.robots.state[id] = STATE_IDLE;
+  world.scriptAction.delete(id);
+}
 
-  if (result.ok) {
-    for (const id of result.applied) {
-      world.robots.clearPath(id);
-      world.robots.clearAction(id);
-      world.robots.pinned[id] = 0;
-      world.robots.working[id] = 0;
-      world.robots.wander[id] = 0;
-      world.robots.state[id] = STATE_IDLE;
-      world.scriptAction.delete(id);
-    }
-    if (speed === 0) {
-      evaluateScriptsNow(world);
-    }
+/** Compiles a robot's script and starts polling it. */
+function runScript(id: number, source: string): void {
+  if (!Number.isInteger(id) || id < 0 || id >= world.robots.count) {
+    return;
   }
+  world.script.run(id, source, world.seed);
+  clearRobotControl(id);
+  if (speed === 0) {
+    evaluateScriptsNow(world);
+  }
+  postSnapshot();
+  postState();
+  postScripts();
+}
 
-  const reply: DeployMessage = {
-    type: "deployResult",
-    ok: result.ok,
-    errors: result.errors,
-    applied: result.applied,
-    programId: result.programId,
-    name: result.name,
-  };
-  scope.postMessage(reply);
+/** Stops a robot's script and releases its current action. */
+function stopScript(id: number): void {
+  if (!Number.isInteger(id) || id < 0 || id >= world.robots.count) {
+    return;
+  }
+  world.script.stop(id);
+  clearRobotControl(id);
   postSnapshot();
   postState();
   postScripts();
@@ -318,6 +327,7 @@ function applyWhilePaused(): void {
     applyOrders(world);
     postSnapshot();
     postState();
+    postScripts();
   }
 }
 
@@ -453,7 +463,7 @@ function postState(): void {
     resources,
     notice: world.notice,
     noticeTick: world.noticeTick,
-    scripted: world.script.programmedCount(),
+    scripted: world.script.runningCount(),
   };
   scope.postMessage(message);
 }

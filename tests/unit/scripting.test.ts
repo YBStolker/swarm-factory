@@ -293,8 +293,11 @@ describe("scripting runtime", () => {
     expect(states[1].memory).toMatchObject({ n: 2 });
 
     const save = world.script.save();
-    expect(save.programs).toHaveLength(1);
     expect(save.robots).toHaveLength(2);
+    expect(save.robots.every((entry) => entry.status === "running")).toBe(true);
+    expect(save.robots.every((entry) => entry.source.includes("n += 1"))).toBe(
+      true
+    );
 
     const restored = createWorld(106, 2);
     restored.script.restore(save, restored.seed);
@@ -379,7 +382,7 @@ describe("scripting runtime", () => {
     expect(state.error).toBeNull();
   });
 
-  it("pauses a script for a manual move and resumes when the robot arrives", () => {
+  it("marks a manual move as controlled and stopped on arrival", () => {
     const world = createWorld(113, 1);
     world.script.deploy(
       [0],
@@ -390,10 +393,9 @@ describe("scripting runtime", () => {
       world.seed
     );
     step(world);
-    const scriptGoalX = world.robots.goalX[0];
-    const scriptGoalY = world.robots.goalY[0];
-    expect(scriptGoalX).toBe(20);
-    expect(scriptGoalY).toBe(20);
+    expect(world.script.statusOf(0)).toBe("running");
+    expect(world.robots.goalX[0]).toBe(20);
+    expect(world.robots.goalY[0]).toBe(20);
 
     const start = hexTileAt(world.robots.x[0], world.robots.y[0]);
     const target = world.terrain.nearestFree(
@@ -408,6 +410,7 @@ describe("scripting runtime", () => {
     step(world);
     expect(world.robots.goalX[0]).toBe(target.x);
     expect(world.robots.goalY[0]).toBe(target.y);
+    expect(world.script.statusOf(0)).toBe("controlled");
 
     let ticks = 0;
     while (world.robots.state[0] !== STATE_IDLE && ticks < 500) {
@@ -417,10 +420,61 @@ describe("scripting runtime", () => {
       ticks += 1;
     }
     expect(world.robots.state[0]).toBe(STATE_IDLE);
+    expect(world.script.statusOf(0)).toBe("stopped");
 
     step(world);
-    expect(world.robots.goalX[0]).toBe(scriptGoalX);
-    expect(world.robots.goalY[0]).toBe(scriptGoalY);
+    expect(world.script.statusOf(0)).toBe("stopped");
+    expect(world.robots.goalX[0]).toBe(target.x);
+    expect(world.robots.goalY[0]).toBe(target.y);
+  });
+
+  it("only polls a script while it is running", () => {
+    const world = createWorld(114, 1);
+    const source = `export function main(ctx: RobotContext): Intent | null {
+        const n = ctx.memory.n;
+        ctx.memory.n = typeof n === "number" ? n + 1 : 1;
+        return null;
+      }`;
+    expect(world.script.run(0, source, world.seed).ok).toBe(true);
+    expect(world.script.statusOf(0)).toBe("running");
+    step(world);
+    expect(world.script.states([0])[0].memory).toMatchObject({ n: 1 });
+
+    world.script.stop(0);
+    expect(world.script.statusOf(0)).toBe("stopped");
+    step(world);
+    expect(world.script.states([0])[0].memory).toMatchObject({ n: 1 });
+
+    expect(world.script.run(0, source, world.seed).ok).toBe(true);
+    step(world);
+    expect(world.script.states([0])[0].memory).toMatchObject({ n: 2 });
+  });
+
+  it("keeps a separate source and run state per robot", () => {
+    const world = createWorld(115, 2);
+    const first = `export function main(ctx: RobotContext): Intent | null {
+      const n = ctx.memory.n;
+      ctx.memory.n = typeof n === "number" ? n + 1 : 1;
+      return null;
+    }`;
+    const second = `export function main(ctx: RobotContext): Intent | null {
+      ctx.memory.second = true;
+      return null;
+    }`;
+    world.script.run(0, first, world.seed);
+    world.script.write(1, second);
+    expect(world.script.sourceOf(0)).toBe(first);
+    expect(world.script.sourceOf(1)).toBe(second);
+    expect(world.script.statusOf(0)).toBe("running");
+    expect(world.script.statusOf(1)).toBe("stopped");
+
+    step(world);
+    expect(world.script.states([0])[0].memory).toMatchObject({ n: 1 });
+    expect(world.script.states([1])[0].memory).toMatchObject({});
+
+    world.script.run(1, second, world.seed);
+    step(world);
+    expect(world.script.states([1])[0].memory).toMatchObject({ second: true });
   });
 
   it("check reports atomic action feasibility without moving", () => {

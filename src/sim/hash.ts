@@ -51,7 +51,7 @@ export function hashWorld(world: World): number {
     mixHashValue(Math.round(robots.softY[id] * 100000));
     mixHashValue(robots.holding[id]);
     mixHashValue(robots.inventoryBonus[id]);
-    mixHashValue(world.script.programIdOf(id));
+    mixHashValue(world.script.statusCodeOf(id));
     mixHashValue(world.script.randomStateOf(id));
     mixHashValue(world.script.memorySizeOf(id));
     for (let item = 0; item < ITEM_COUNT; item += 1) {
