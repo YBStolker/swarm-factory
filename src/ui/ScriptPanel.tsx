@@ -375,10 +375,12 @@ export function ScriptPanel({
 
       <section className="script-status" data-testid="script-status">
         <h3>selected robot</h3>
-        {selected.length === 0 ? (
+        {selectedIds.length === 0 ? (
           <p className="muted">
             Select a single robot in the world view, then deploy.
           </p>
+        ) : selected.length === 0 ? (
+          <p className="muted">This robot has no program yet. Deploy one to start.</p>
         ) : (
           selected.map((robot) => (
             <article key={robot.id}>

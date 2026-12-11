@@ -54,6 +54,7 @@ body {
 
 .info-view {
   position: relative;
+  display: flex;
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
@@ -63,33 +64,97 @@ body {
   container-type: inline-size;
 }
 
-.info-editor {
-  height: 100%;
+.info-view.horizontal {
+  flex-direction: row;
 }
 
-.info-empty {
-  display: flex;
+.info-view.vertical {
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 100%;
-  padding: 24px;
-  color: #61748a;
-  text-align: center;
 }
 
-.info-empty h2 {
-  margin: 0;
-  color: #d6e4f2;
-  font-size: 12px;
-  letter-spacing: 0.06em;
+.info-selection {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+}
+
+.info-view.single.horizontal .info-selection {
+  flex: 0 0 300px;
+  border-right: 1px solid #1e2630;
+}
+
+.info-view.single.vertical .info-selection {
+  flex: 0 0 42%;
+  border-bottom: 1px solid #1e2630;
+}
+
+.info-editor {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.info-heading {
+  margin: 0 0 10px;
+  color: #61748a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-.info-empty p {
-  margin: 0;
+.info-default {
+  max-width: 560px;
+}
+
+.info-target {
+  max-width: 560px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #1e2630;
+  border-radius: 6px;
+  background: rgba(9, 12, 17, 0.9);
+}
+
+.info-target .target {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.robot-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.robot-card {
+  padding: 8px 10px;
+  border: 1px solid #1e2630;
+  border-radius: 6px;
+  background: rgba(9, 12, 17, 0.6);
+}
+
+.robot-card header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: #d6e4f2;
   font-size: 12px;
+}
+
+.robot-card header span {
+  color: #61748a;
+}
+
+.robot-card .details {
+  font-size: 11px;
 }
 
 .split-bar {
@@ -275,32 +340,6 @@ body {
   margin: 0;
   color: #52657a;
   font-size: 11px;
-}
-
-.inspector {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  width: 236px;
-  padding: 12px 14px;
-  border: 1px solid #1e2630;
-  border-radius: 6px;
-  background: rgba(9, 12, 17, 0.86);
-  backdrop-filter: blur(6px);
-  user-select: none;
-}
-
-.inspector h2 {
-  margin: 0 0 8px;
-  color: #61748a;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.inspector p {
-  margin: 0;
 }
 
 .details {
@@ -612,11 +651,6 @@ body {
 
 .recipe-row button {
   flex: 0 0 auto;
-}
-
-.inspector {
-  max-height: calc(100% - 210px);
-  overflow-y: auto;
 }
 
 .diagnostics-panel {

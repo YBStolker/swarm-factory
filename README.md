@@ -63,14 +63,14 @@ port; install the browser matrix once with `npx playwright install`.
 | settings | Colorblind palette, UI scale, autosave, keybind reference |
 
 The world view shows the map, buildings, and robots. The info view shows
-information about the world; it contains the code editor, which is visible only
-when exactly one robot is selected. With no selection or multiple robots, the
-info view shows a hint instead. Both views share one workspace: the info view is
-always docked, a single draggable bar sets the split, and the editor header
-switches between a horizontal (stacked) and vertical (side-by-side) orientation.
-The chosen layout is remembered in localStorage.
+information about the current selection: world information and missions when
+nothing is selected, a data list when multiple robots are selected, and robot
+details plus the code editor when exactly one robot is selected. Both views share
+one workspace: the info view is always docked, a single draggable bar sets the
+split, and the editor header switches between a horizontal (stacked) and vertical
+(side-by-side) orientation. The chosen layout is remembered in localStorage.
 
-The inspector pins a selection as working robots (they ignore separation) or
+The selection panel pins robots as working (they ignore separation) or
 resumes/stops wandering. It shows the held item, the separate inventory, and the
 current executor action. A single selected robot displays its scan radius on
 the map. The target panel shows structure buffers, storage
@@ -233,7 +233,7 @@ src/
   vm/        TypeScript validator, interpreter, sandbox values, built-ins
   lang/      TypeScript language-service worker + main-thread client
   render/    Pixi chunks, structures, ghost, camera, interpolation, minimap
-  ui/        React world view + info view, inspector, recipes, missions
+  ui/        React world view, selection-driven info view, recipes, missions
   save/      versioned save schema and IndexedDB storage
   client.ts  main-thread glue: worker <-> scene <-> React
 docs/        design documents
@@ -250,7 +250,7 @@ sim worker                               main thread
   structures -> resources -> crafting
   postMessage(snapshot + state + scripts, [transferables])
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
-                                          React HUD, info view, target, minimap
+                                          React HUD, info view, minimap
         ◀───────────────────────────────  orders: move/work/wander/mine/take/
                                           put/build/construct/place/deconstruct/
                                           collect/deposit/deploy/watch/rename

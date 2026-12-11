@@ -28,11 +28,15 @@ async function selectStartingRobots(page: Page): Promise<void> {
 /** Selects exactly one starting robot by narrowing a box selection. */
 async function selectSingleStartingRobot(page: Page): Promise<void> {
   await selectStartingRobots(page);
-  await expect(page.getByTestId("info-empty")).toBeVisible();
+  await expect(page.getByTestId("info-view")).toContainText("3 robots selected");
+  await expect(page.getByTestId("robot-list")).toContainText("robot 0");
+  await expect(page.getByTestId("robot-list")).toContainText("idle");
   await expect(page.getByTestId("script-panel")).toBeHidden();
 
   await page.mouse.click(665, 129);
   await expect(page.getByTestId("selection-count")).toHaveText("1");
+  await expect(page.getByTestId("robot-list")).toBeHidden();
+  await expect(page.getByTestId("script-panel")).toBeVisible();
 }
 
 /** Middle-drags the map sideways from a point clear of the HUD and inspector. */
@@ -125,11 +129,13 @@ test("keeps the info view docked, type-checks, and deploys a program", async ({
 
   const panel = page.getByTestId("script-panel");
   await expect(page.getByTestId("info-view")).toBeVisible();
-  await expect(page.getByTestId("info-empty")).toBeVisible();
+  await expect(
+    page.getByTestId("info-view").getByTestId("missions")
+  ).toBeVisible();
   await expect(panel).toBeHidden();
 
   await selectSingleStartingRobot(page);
-  await expect(page.getByTestId("info-empty")).toBeHidden();
+  await expect(page.getByTestId("missions")).toBeHidden();
   await expect(panel).toBeVisible();
   await expect(panel.getByText("outline")).toBeVisible();
   await expect(panel.getByText("clean")).toBeVisible({ timeout: 15_000 });
@@ -275,7 +281,9 @@ test("saves and loads the world through the autosave slot", async ({ page }) => 
 
 test("shows missions and settings", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("missions")).toContainText("Power the drill");
+  await expect(
+    page.getByTestId("info-view").getByTestId("missions")
+  ).toContainText("Power the drill");
   await page.getByTestId("missions").getByRole("button", { name: "hint" }).click();
   await expect(page.getByTestId("missions")).toContainText("build → drill");
 

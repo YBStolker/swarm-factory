@@ -118,6 +118,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-11 — The info view is the selection panel. With nothing selected it
+  shows the world information moved out of the world view: missions and, when a
+  tile is targeted, target details. Multiple robots show aggregate counts plus a
+  per-robot data list. One robot shows its details, diagnostics, actions, target,
+  and the code editor. The inspector no longer overlays the world view. The
+  editor stays mounted but hidden unless exactly one robot is selected.
 - 2026-12-11 — The code editor is only visible when exactly one robot is
   selected. Zero or multiple selections keep the info view docked with a hint
   instead, preserving the editor buffer and the split layout. Deploy therefore

@@ -404,6 +404,12 @@ export function App() {
       : null;
   const worldViewRatio =
     split.orientation === "vertical" ? split.vertical : split.horizontal;
+  const infoMode =
+    selection.length === 0
+      ? "empty"
+      : selection.length === 1
+        ? "single"
+        : "multi";
 
   return (
     <div className="app">
@@ -579,105 +585,7 @@ export function App() {
                 robots to fund building · script robots to craft · R rotate ghost
               </p>
             </header>
-
-            <MissionPanel
-              client={client}
-              world={world}
-              entities={stats.entities}
-              scripted={world?.scripted ?? 0}
-            />
           </div>
-
-          <aside className="inspector" data-testid="inspector">
-            <h2>inspector</h2>
-            {selection.length === 0 ? (
-              <p className="muted">Nothing selected.</p>
-            ) : selection.length === 1 ? (
-              <RobotDetails
-                robot={selection[0]}
-                script={stats.scripts[selection[0].id]}
-                onRename={(name) => clientRef.current?.rename(selection[0].id, name)}
-              />
-            ) : (
-              <MultiSelection selection={selection} />
-            )}
-
-            {selection.length === 1 && (
-              <Diagnostics
-                robot={selection[0]}
-                script={stats.scripts[selection[0].id]}
-              />
-            )}
-
-            {selection.length > 0 && (
-              <div className="actions">
-                <button
-                  type="button"
-                  onClick={() =>
-                    clientRef.current?.setWork(selectedIds, !allWorking)
-                  }
-                >
-                  {allWorking ? "Resume work" : "Pin as working"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    clientRef.current?.setWander(selectedIds, !allWandering)
-                  }
-                >
-                  {allWandering ? "Stop wandering" : "Resume wandering"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => clientRef.current?.cancelOrders(selectedIds)}
-                >
-                  Cancel order
-                </button>
-              </div>
-            )}
-
-            {stats.target !== null && (
-              <TargetDetails
-                target={stats.target}
-                inventory={selectedInventory}
-                hasSelection={selection.length > 0}
-                onCollect={(item) =>
-                  clientRef.current?.collect(
-                    stats.target?.x ?? 0,
-                    stats.target?.y ?? 0,
-                    item
-                  )
-                }
-                onDeconstruct={() =>
-                  clientRef.current?.deconstruct(
-                    stats.target?.x ?? 0,
-                    stats.target?.y ?? 0
-                  )
-                }
-                onConstruct={() =>
-                  clientRef.current?.construct(
-                    stats.target?.x ?? 0,
-                    stats.target?.y ?? 0
-                  )
-                }
-                onOrder={(order) =>
-                  clientRef.current?.order(
-                    order,
-                    stats.target?.x ?? 0,
-                    stats.target?.y ?? 0
-                  )
-                }
-                onDeposit={(item) =>
-                  clientRef.current?.deposit(
-                    stats.target?.x ?? 0,
-                    stats.target?.y ?? 0,
-                    item,
-                    10
-                  )
-                }
-              />
-            )}
-          </aside>
 
           <div className="minimap">
             <canvas ref={minimapRef} aria-label="minimap" />
@@ -712,11 +620,107 @@ export function App() {
         </div>
 
         <section
-          className="info-view"
+          className={`info-view ${split.orientation} ${infoMode}`}
           data-testid="info-view"
           aria-label="info view"
         >
-          <div className="info-editor" hidden={selectedIds.length !== 1}>
+          <div className="info-selection" data-testid="inspector">
+            {infoMode === "empty" && (
+              <div className="info-default">
+                <h2 className="info-heading">world information</h2>
+                <MissionPanel
+                  client={client}
+                  world={world}
+                  entities={stats.entities}
+                  scripted={world?.scripted ?? 0}
+                />
+              </div>
+            )}
+
+            {infoMode === "single" && (
+              <div className="info-single">
+                <h2 className="info-heading">selection</h2>
+                <RobotDetails
+                  robot={selection[0]}
+                  script={stats.scripts[selection[0].id]}
+                  onRename={(name) =>
+                    clientRef.current?.rename(selection[0].id, name)
+                  }
+                />
+                <Diagnostics
+                  robot={selection[0]}
+                  script={stats.scripts[selection[0].id]}
+                />
+                <SelectionActions
+                  client={client}
+                  ids={selectedIds}
+                  allWorking={allWorking}
+                  allWandering={allWandering}
+                />
+              </div>
+            )}
+
+            {infoMode === "multi" && (
+              <div className="info-multi">
+                <MultiSelection
+                  selection={selection}
+                  scripts={stats.scripts}
+                />
+                <SelectionActions
+                  client={client}
+                  ids={selectedIds}
+                  allWorking={allWorking}
+                  allWandering={allWandering}
+                />
+              </div>
+            )}
+
+            {stats.target !== null && (
+              <div className="info-target">
+                <TargetDetails
+                  target={stats.target}
+                  inventory={selectedInventory}
+                  hasSelection={selection.length > 0}
+                  onCollect={(item) =>
+                    clientRef.current?.collect(
+                      stats.target?.x ?? 0,
+                      stats.target?.y ?? 0,
+                      item
+                    )
+                  }
+                  onDeconstruct={() =>
+                    clientRef.current?.deconstruct(
+                      stats.target?.x ?? 0,
+                      stats.target?.y ?? 0
+                    )
+                  }
+                  onConstruct={() =>
+                    clientRef.current?.construct(
+                      stats.target?.x ?? 0,
+                      stats.target?.y ?? 0
+                    )
+                  }
+                  onOrder={(order) =>
+                    clientRef.current?.order(
+                      order,
+                      stats.target?.x ?? 0,
+                      stats.target?.y ?? 0
+                    )
+                  }
+                  onDeposit={(item) =>
+                    clientRef.current?.deposit(
+                      stats.target?.x ?? 0,
+                      stats.target?.y ?? 0,
+                      item,
+                      10
+                    )
+                  }
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="info-editor" hidden={infoMode !== "single"}>
             <ScriptPanel
               client={client}
               lang={lang}
@@ -727,12 +731,6 @@ export function App() {
               onOrientationChange={setSplitOrientation}
             />
           </div>
-          {selectedIds.length !== 1 && (
-            <div className="info-empty" data-testid="info-empty">
-              <h2>info view</h2>
-              <p>Select a single robot to open its code editor.</p>
-            </div>
-          )}
         </section>
       </div>
 
@@ -857,7 +855,6 @@ function RobotDetails({
   );
 }
 
-/** Renders aggregate state for a multi-robot selection. */
 /** Explains why one robot is idle, failed, or halted. */
 function Diagnostics({
   robot,
@@ -926,8 +923,14 @@ function actionFailureHelp(reason: number): string {
   }
 }
 
-/** Renders aggregate state for a multi-robot selection. */
-function MultiSelection({ selection }: { selection: RobotView[] }) {
+/** Renders aggregate state and a data card for each selected robot. */
+function MultiSelection({
+  selection,
+  scripts,
+}: {
+  selection: RobotView[];
+  scripts: Readonly<Record<number, ScriptRobotState>>;
+}) {
   let moving = 0;
   let working = 0;
   for (const robot of selection) {
@@ -945,7 +948,7 @@ function MultiSelection({ selection }: { selection: RobotView[] }) {
 
   return (
     <div className="multi">
-      <p>{selection.length} robots selected</p>
+      <h2 className="info-heading">{selection.length} robots selected</h2>
       <dl className="details">
         <dt>moving</dt>
         <dd>{moving}</dd>
@@ -958,6 +961,56 @@ function MultiSelection({ selection }: { selection: RobotView[] }) {
         <dt>cargo</dt>
         <dd data-testid="selection-cargo">{formatItems(cargo)}</dd>
       </dl>
+      <ul className="robot-list" data-testid="robot-list">
+        {selection.map((robot) => {
+          const script = scripts[robot.id];
+          return (
+            <li className="robot-card" key={robot.id}>
+              <header>
+                <b>{script?.name ?? `robot ${robot.id}`}</b>
+                <span>#{robot.id}</span>
+              </header>
+              <dl className="details">
+                <dt>state</dt>
+                <dd>{stateName(robot)}</dd>
+                <dt>action</dt>
+                <dd>{actionName(robot)}</dd>
+                <dt>holding</dt>
+                <dd>{robot.holding ?? "empty"}</dd>
+                <dt>program</dt>
+                <dd>{script?.program ?? "—"}</dd>
+              </dl>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Renders the working, wandering, and cancel controls for a selection. */
+function SelectionActions({
+  client,
+  ids,
+  allWorking,
+  allWandering,
+}: {
+  client: Client | null;
+  ids: readonly number[];
+  allWorking: boolean;
+  allWandering: boolean;
+}) {
+  return (
+    <div className="actions">
+      <button type="button" onClick={() => client?.setWork(ids, !allWorking)}>
+        {allWorking ? "Resume work" : "Pin as working"}
+      </button>
+      <button type="button" onClick={() => client?.setWander(ids, !allWandering)}>
+        {allWandering ? "Stop wandering" : "Resume wandering"}
+      </button>
+      <button type="button" onClick={() => client?.cancelOrders(ids)}>
+        Cancel order
+      </button>
     </div>
   );
 }
