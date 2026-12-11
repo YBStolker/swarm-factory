@@ -118,6 +118,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-11 — The code editor is only visible when exactly one robot is
+  selected. Zero or multiple selections keep the info view docked with a hint
+  instead, preserving the editor buffer and the split layout. Deploy therefore
+  applies to that single robot.
 - 2026-12-11 — The two docked work areas are named the **world view** and the
   **info view**. The world view shows the game world, buildings, and robots. The
   info view shows information about the world and currently contains only the

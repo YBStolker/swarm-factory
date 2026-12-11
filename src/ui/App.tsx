@@ -716,15 +716,23 @@ export function App() {
           data-testid="info-view"
           aria-label="info view"
         >
-          <ScriptPanel
-            client={client}
-            lang={lang}
-            selectedIds={selectedIds}
-            scripts={stats.scripts}
-            deploy={stats.deploy}
-            orientation={split.orientation}
-            onOrientationChange={setSplitOrientation}
-          />
+          <div className="info-editor" hidden={selectedIds.length !== 1}>
+            <ScriptPanel
+              client={client}
+              lang={lang}
+              selectedIds={selectedIds}
+              scripts={stats.scripts}
+              deploy={stats.deploy}
+              orientation={split.orientation}
+              onOrientationChange={setSplitOrientation}
+            />
+          </div>
+          {selectedIds.length !== 1 && (
+            <div className="info-empty" data-testid="info-empty">
+              <h2>info view</h2>
+              <p>Select a single robot to open its code editor.</p>
+            </div>
+          )}
         </section>
       </div>
 

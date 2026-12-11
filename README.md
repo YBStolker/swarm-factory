@@ -13,7 +13,7 @@ a robot's holding slot, its module-backed inventory, or structure buffers. A san
 runs one module per robot: helpers, closures, arrays, module state, seeded
 randomness, logs, and typed intents. The in-app CodeMirror editor uses a
 TypeScript language-service worker for diagnostics, completions, and an
-outline, and deploys to the selected robots. Robots can build more robots, five
+outline, and deploys to the selected robot. Robots can build more robots, five
 missions teach the loop, and the whole world saves to IndexedDB or a JSON file.
 The static build ships with a strict CSP, a relative base, and an itch.io zip.
 
@@ -56,18 +56,19 @@ port; install the browser matrix once with `npx playwright install`.
 | `R` | Rotate the placement ghost |
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
-| `Mod-Enter` | Deploy the editor buffer to the selected robots |
+| `Mod-Enter` | Deploy the editor buffer to the selected robot |
 | horizontal / vertical | Switch the world view/info view split; drag the bar to resize |
 | save / load | Write or restore the local autosave slot |
 | export / import | Download or load a JSON save file |
 | settings | Colorblind palette, UI scale, autosave, keybind reference |
 
 The world view shows the map, buildings, and robots. The info view shows
-information about the world and currently contains only the code editor. Both
-views share one workspace: the info view is always docked, a single draggable bar
-sets the split, and the editor header switches between a horizontal (stacked)
-and vertical (side-by-side) orientation. The chosen layout is remembered in
-localStorage.
+information about the world; it contains the code editor, which is visible only
+when exactly one robot is selected. With no selection or multiple robots, the
+info view shows a hint instead. Both views share one workspace: the info view is
+always docked, a single draggable bar sets the split, and the editor header
+switches between a horizontal (stacked) and vertical (side-by-side) orientation.
+The chosen layout is remembered in localStorage.
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It shows the held item, the separate inventory, and the
@@ -183,9 +184,9 @@ intent. Scripts use it to decide whether to move first or choose another task.
 
 The editor shows TypeScript diagnostics (syntax, types, and missing API names),
 completions from the API contract, and a function outline. Deploy installs the
-buffer on the selected robots, resets their top-level state, preserves memory,
-and starts them on the next tick. Saved programs live in a local library and
-can be loaded or applied directly to the selection. The inspector shows program
+buffer on the selected robot, resets its top-level state, preserves memory, and
+starts it on the next tick. Saved programs live in a local library and can be
+loaded or applied directly to the selected robot. The inspector shows program
 status, error line, recent logs, a memory snapshot, and a rename field.
 
 Safety is structural rather than a name blocklist:

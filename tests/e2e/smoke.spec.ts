@@ -2,6 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 /** Box-selects the idle starting robots in the middle of the canvas. */
 async function selectStartingRobots(page: Page): Promise<void> {
+  await expect
+    .poll(async () => Number(await page.getByTestId("tick").textContent()), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(5);
+
   const canvas = page.locator("canvas").first();
   const box = await canvas.boundingBox();
   if (box === null) {
@@ -17,6 +23,16 @@ async function selectStartingRobots(page: Page): Promise<void> {
   await expect
     .poll(async () => Number(await page.getByTestId("selection-count").textContent()))
     .toBeGreaterThan(0);
+}
+
+/** Selects exactly one starting robot by narrowing a box selection. */
+async function selectSingleStartingRobot(page: Page): Promise<void> {
+  await selectStartingRobots(page);
+  await expect(page.getByTestId("info-empty")).toBeVisible();
+  await expect(page.getByTestId("script-panel")).toBeHidden();
+
+  await page.mouse.click(665, 129);
+  await expect(page.getByTestId("selection-count")).toHaveText("1");
 }
 
 /** Middle-drags the map sideways from a point clear of the HUD and inspector. */
@@ -85,12 +101,12 @@ test("robots craft from storage in range and hold the product", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
-  await selectStartingRobots(page);
+  await selectSingleStartingRobot(page);
 
   await page.getByRole("button", { name: "example: crafter" }).click();
   await page.getByTestId("script-deploy").click();
   await expect(page.getByTestId("deploy-result")).toContainText(
-    /deployed crafter to \d+ robot/
+    /deployed crafter to 1 robot/
   );
 
   await page.mouse.click(665, 129);
@@ -108,14 +124,19 @@ test("keeps the info view docked, type-checks, and deploys a program", async ({
   await expect(page.getByTestId("entities")).toHaveText("3");
 
   const panel = page.getByTestId("script-panel");
+  await expect(page.getByTestId("info-view")).toBeVisible();
+  await expect(page.getByTestId("info-empty")).toBeVisible();
+  await expect(panel).toBeHidden();
+
+  await selectSingleStartingRobot(page);
+  await expect(page.getByTestId("info-empty")).toBeHidden();
   await expect(panel).toBeVisible();
   await expect(panel.getByText("outline")).toBeVisible();
   await expect(panel.getByText("clean")).toBeVisible({ timeout: 15_000 });
 
-  await selectStartingRobots(page);
   await page.getByTestId("script-deploy").click();
   await expect(page.getByTestId("deploy-result")).toContainText(
-    /deployed miner to \d+ robot/
+    /deployed miner to 1 robot/
   );
   await expect(page.getByTestId("script-status")).toContainText("miner");
   await expect(page.getByTestId("script-status")).toContainText("running");
@@ -126,6 +147,7 @@ test("switches the split orientation and resizes the info view", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await selectSingleStartingRobot(page);
 
   const workspace = page.getByTestId("workspace");
   const worldView = page.getByTestId("world-view");

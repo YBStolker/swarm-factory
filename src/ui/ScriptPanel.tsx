@@ -214,7 +214,14 @@ export function ScriptPanel({
     });
     viewRef.current = view;
     scheduleLintCheck(view);
+
+    // The info view hides the editor when no single robot is selected. Ask
+    // CodeMirror to measure after the host becomes visible again.
+    const hostResize = new ResizeObserver(() => view.requestMeasure());
+    hostResize.observe(host);
+
     return () => {
+      hostResize.disconnect();
       view.destroy();
       viewRef.current = null;
     };
@@ -367,9 +374,11 @@ export function ScriptPanel({
       </div>
 
       <section className="script-status" data-testid="script-status">
-        <h3>selected robots</h3>
+        <h3>selected robot</h3>
         {selected.length === 0 ? (
-          <p className="muted">Select robots in the world view, then deploy.</p>
+          <p className="muted">
+            Select a single robot in the world view, then deploy.
+          </p>
         ) : (
           selected.map((robot) => (
             <article key={robot.id}>
