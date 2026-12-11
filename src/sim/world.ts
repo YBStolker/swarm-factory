@@ -94,6 +94,7 @@ const RESOURCE_AMOUNT = 200;
 
 export type Order =
   | { kind: "move"; ids: readonly number[]; x: number; y: number }
+  | { kind: "context"; ids: readonly number[]; x: number; y: number }
   | { kind: "work"; ids: readonly number[]; working: boolean }
   | { kind: "wander"; ids: readonly number[]; enabled: boolean }
   | { kind: "mine"; ids: readonly number[]; x: number; y: number }
@@ -372,25 +373,9 @@ export function applyOrders(world: World): void {
       }
 
       if (order.kind === "move") {
-        robots.version[id] += 1;
-        robots.clearPath(id);
-        robots.clearAction(id);
-        robots.pinned[id] = 0;
-        robots.working[id] = 0;
-        robots.wander[id] = 0;
-        robots.waitTicks[id] = 0;
-        const goal = nearestFreeTile(
-          world,
-          Math.floor(order.x),
-          Math.floor(order.y),
-          12,
-          claimed
-        );
-        claimed.add(tileKey(world, goal.x, goal.y));
-        robots.goalX[id] = goal.x;
-        robots.goalY[id] = goal.y;
-        robots.state[id] = STATE_MOVING;
-        requestPath(world, id, goal.x, goal.y);
+        moveRobotTo(world, id, order.x, order.y, claimed);
+      } else if (order.kind === "context") {
+        applyContextOrder(world, id, order.x, order.y, claimed);
       } else if (order.kind === "work") {
         robots.clearAction(id);
         robots.pinned[id] = order.working ? 1 : 0;
@@ -460,6 +445,83 @@ export function applyOrders(world: World): void {
       }
     }
   }
+}
+
+/** Moves one robot to the nearest free tile around a target. */
+function moveRobotTo(
+  world: World,
+  id: number,
+  x: number,
+  y: number,
+  claimed: Set<number>
+): void {
+  const robots = world.robots;
+  robots.version[id] += 1;
+  robots.clearPath(id);
+  robots.clearAction(id);
+  robots.pinned[id] = 0;
+  robots.working[id] = 0;
+  robots.wander[id] = 0;
+  robots.waitTicks[id] = 0;
+  const goal = nearestFreeTile(
+    world,
+    Math.floor(x),
+    Math.floor(y),
+    12,
+    claimed
+  );
+  claimed.add(tileKey(world, goal.x, goal.y));
+  robots.goalX[id] = goal.x;
+  robots.goalY[id] = goal.y;
+  robots.state[id] = STATE_MOVING;
+  requestPath(world, id, goal.x, goal.y);
+}
+
+/**
+ * Resolves one right-click for one robot: mine ore, load or unload a storage
+ * structure, or move to empty ground. Storage actions approach first and then
+ * transfer as many items as possible.
+ */
+function applyContextOrder(
+  world: World,
+  id: number,
+  x: number,
+  y: number,
+  claimed: Set<number>
+): void {
+  if (resourceAmount(world, x, y) > 0) {
+    setAction(
+      world,
+      id,
+      ACTION_MINE,
+      x,
+      y,
+      255,
+      { structure: undefined },
+      0,
+      true,
+      claimed
+    );
+    return;
+  }
+  const structure = structureAt(world, x, y);
+  if (structure !== null && isStorageKind(structure.kind)) {
+    const carrying = world.robots.cargoCount(id) > 0;
+    setAction(
+      world,
+      id,
+      carrying ? ACTION_PUT : ACTION_TAKE,
+      structure.x,
+      structure.y,
+      255,
+      { structure: undefined },
+      0,
+      true,
+      claimed
+    );
+    return;
+  }
+  moveRobotTo(world, id, x, y, claimed);
 }
 
 /** Applies one non-robot player command. */
@@ -654,7 +716,9 @@ function setAction(
   targetY: number,
   itemIndex: number,
   extra: ActionExtra,
-  count = 0
+  count = 0,
+  approach = false,
+  claimed?: Set<number>
 ): void {
   const robots = world.robots;
   const currentExtra = world.actionExtra.get(id);
@@ -745,7 +809,16 @@ function setAction(
   }
 
   if (!inRange(world, id, targetX, targetY)) {
-    failAction(world, id, REASON_OUT_OF_RANGE);
+    if (!approach) {
+      failAction(world, id, REASON_OUT_OF_RANGE);
+      return;
+    }
+    const goal = nearestFreeTile(world, targetX, targetY, 12, claimed);
+    claimed?.add(tileKey(world, goal.x, goal.y));
+    robots.goalX[id] = goal.x;
+    robots.goalY[id] = goal.y;
+    robots.state[id] = STATE_MOVING;
+    requestPath(world, id, goal.x, goal.y);
     return;
   }
   startWork(world, id);

@@ -40,11 +40,11 @@ like. Each robot gets its own module instance, so top-level state and
 | Shift + left click | Add or remove one robot |
 | Left drag | Box select |
 | Middle drag | Pan |
-| Right click | Move selected robots |
+| Right click | Mine ore, load/unload storage, or move selected robots |
 | Wheel | Zoom |
 | Build buttons | Place a structure or robot; right click cancels |
 | `R` | Rotate the build ghost |
-| `Escape` | Cancel the current tool |
+| `Escape` | Cancel build mode |
 | `program` | Focus the info view's editor; `Mod+Enter` runs or stops |
 
 ## Build

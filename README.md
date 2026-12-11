@@ -51,12 +51,11 @@ port; install the browser matrix once with `npx playwright install`.
 | Shift + left click | Add or remove one robot |
 | Left drag | Box select |
 | Middle drag | Pan the camera |
-| Right click | Move selected robots to that hex |
+| Right click | Ore: move and mine. Storage carrying items: move and unload. Storage empty-handed: move and take as much as fits. Other ground or structure: move. |
 | Wheel | Zoom |
 | Build buttons | Choose a structure or robot; left click places a plan or robot, right click cancels |
 | `R` | Rotate the placement ghost |
-| `Escape` | Cancel the current build/tool mode |
-| Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
+| `Escape` | Cancel build mode |
 | `Mod-Enter` | Run or stop the selected robot's script |
 | horizontal / vertical | Switch the world view/info view split; drag the bar to resize |
 | save / load | Write or restore the local autosave slot |
@@ -158,10 +157,14 @@ do not burn fuel. The map is finite: each ore tile holds 200 units.
 
 Robot orders carry a target identity, progress, and done/failed reason. A
 different target preempts the current action; re-issuing the same target
-preserves progress. Every action is atomic: it never walks toward its target.
-If the target is outside interaction range, the order fails immediately with
-"out of range". Move first, then issue the action. Working robots are immovable.
-Actions are visible in the inspector.
+preserves progress. Script intents are atomic: they never walk toward their
+target. If the target is outside interaction range, the intent fails
+immediately with "out of range"; the script must move first.
+
+Manual right-click orders are contextual: ore is mined, storage is loaded or
+unloaded, and empty ground is a move. Context actions walk into range first and
+then finish the task. Working robots are immovable, and actions are visible in
+the info view.
 
 ## Scripting
 

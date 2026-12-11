@@ -118,6 +118,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-11 — The select, mine, take, put, and deconstruct tool buttons were
+  removed. Right-click is now contextual: ore walks into range and mines; a
+  storage structure walks into range and unloads all carried items when the
+  robot is carrying anything, otherwise it takes as many items as fit; other
+  ground or structures are a move order. Context actions approach first, mark
+  the robot Controlled, and finish Stopped. The target panel keeps direct
+  collect/deposit and deconstruct actions.
 - 2026-12-11 — Each robot now owns a separate script file named
   `<robot name>.ts`. Run starts polling that robot's script and Stop halts it;
   only Running scripts are evaluated. Status is Running (green), Stopped (red),

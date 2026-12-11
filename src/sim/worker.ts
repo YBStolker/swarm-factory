@@ -147,6 +147,13 @@ function toOrder(message: ToWorker): Order | null {
   switch (message.type) {
     case "move":
       return { kind: "move", ids: message.ids, x: message.x, y: message.y };
+    case "context":
+      return {
+        kind: "context",
+        ids: message.ids,
+        x: message.x,
+        y: message.y,
+      };
     case "work":
       return {
         kind: "work",

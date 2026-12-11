@@ -44,7 +44,6 @@ export interface Client {
   setTool(tool: SceneTool, build?: BuildSpec | null): void;
   rotateBuild(): number;
   setColorblind(enabled: boolean): void;
-  order(tool: "mine" | "take" | "put", x: number, y: number): void;
   collect(x: number, y: number, item?: ItemKind): void;
   deconstruct(x: number, y: number): void;
   construct(x: number, y: number): void;
@@ -89,32 +88,16 @@ export async function createClient(
       selected = new Set(ids);
       worker.postMessage({ type: "watch", ids });
     },
-    /** Sends a move order for the current selection. */
-    onMoveOrder(x, y): void {
+    /** Resolves a right-click as mine, transfer, or move for the selection. */
+    onContextOrder(x, y): void {
       const ids = scene.selection.slice();
       if (ids.length > 0) {
-        worker.postMessage({ type: "move", ids, x, y });
+        worker.postMessage({ type: "context", ids, x, y });
       }
     },
     /** Stores the world tile selected in the scene. */
     onTarget(target): void {
       targetTile = target;
-    },
-    /** Sends a harvest, take, or put order for the selection. */
-    onOrder(tool, x, y): void {
-      const ids = scene.selection.slice();
-      if (ids.length === 0) {
-        return;
-      }
-      worker.postMessage(
-        tool === "mine"
-          ? { type: "harvest", ids, x, y }
-          : { type: tool, ids, x, y }
-      );
-    },
-    /** Sends a deconstruct command funded by the current selection. */
-    onDeconstruct(x, y): void {
-      worker.postMessage({ type: "deconstruct", ids: scene.selection.slice(), x, y });
     },
     /** Sends a player placement funded by the current selection. */
     onPlace(kind, x, y, rotation, recipe): void {
@@ -271,17 +254,6 @@ export async function createClient(
     /** Switches the renderer to the colorblind-safe robot palette. */
     setColorblind(enabled: boolean): void {
       scene.setColorblind(enabled);
-    },
-    /** Sends a mine, take, or put order from the target panel. */
-    order(tool: "mine" | "take" | "put", x: number, y: number): void {
-      const ids = scene.selection.slice();
-      if (ids.length > 0) {
-        worker.postMessage(
-          tool === "mine"
-            ? { type: "harvest", ids, x, y }
-            : { type: tool, ids, x, y }
-        );
-      }
     },
     /** Collects structure output or one storage item into the current selection. */
     collect(x: number, y: number, item?: ItemKind): void {

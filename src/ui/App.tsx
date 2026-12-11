@@ -500,44 +500,6 @@ export function App() {
                 </dd>
               </dl>
 
-              <div className="tools" role="group" aria-label="tools">
-                <button
-                  type="button"
-                  className={tool === "select" ? "on" : ""}
-                  onClick={() => selectSceneTool("select")}
-                >
-                  select
-                </button>
-                <button
-                  type="button"
-                  className={tool === "mine" ? "on" : ""}
-                  onClick={() => selectSceneTool("mine")}
-                >
-                  mine
-                </button>
-                <button
-                  type="button"
-                  className={tool === "take" ? "on" : ""}
-                  onClick={() => selectSceneTool("take")}
-                >
-                  take
-                </button>
-                <button
-                  type="button"
-                  className={tool === "put" ? "on" : ""}
-                  onClick={() => selectSceneTool("put")}
-                >
-                  put
-                </button>
-                <button
-                  type="button"
-                  className={tool === "deconstruct" ? "on" : ""}
-                  onClick={() => selectSceneTool("deconstruct")}
-                >
-                  deconstruct
-                </button>
-              </div>
-
               <div className="builds" role="group" aria-label="build">
                 {BUILD_KINDS.map((kind) => (
                   <button
@@ -581,8 +543,8 @@ export function App() {
               )}
 
               <p className="hint">
-                select with left click · middle-drag pan · right-click move · select
-                robots to fund building · script robots to craft · R rotate ghost
+                left-click select · middle-drag pan · right-click ore to mine,
+                storage to load or unload, or ground to move · R rotate ghost
               </p>
             </header>
           </div>
@@ -696,13 +658,6 @@ export function App() {
                   }
                   onConstruct={() =>
                     clientRef.current?.construct(
-                      stats.target?.x ?? 0,
-                      stats.target?.y ?? 0
-                    )
-                  }
-                  onOrder={(order) =>
-                    clientRef.current?.order(
-                      order,
                       stats.target?.x ?? 0,
                       stats.target?.y ?? 0
                     )
@@ -1025,7 +980,6 @@ interface TargetDetailsProps {
   onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
   onConstruct(): void;
-  onOrder(order: "mine" | "take" | "put"): void;
   onDeposit(item: ItemKind): void;
 }
 
@@ -1037,7 +991,6 @@ function TargetDetails({
   onCollect,
   onDeconstruct,
   onConstruct,
-  onOrder,
   onDeposit,
 }: TargetDetailsProps) {
   const { structure, resource } = target;
@@ -1057,15 +1010,6 @@ function TargetDetails({
             <dt>amount</dt>
             <dd>{resource.amount}</dd>
           </dl>
-          <div className="actions">
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={() => onOrder("mine")}
-            >
-              Mine with selected
-            </button>
-          </div>
         </>
       )}
 
@@ -1077,7 +1021,6 @@ function TargetDetails({
           onCollect={onCollect}
           onDeconstruct={onDeconstruct}
           onConstruct={onConstruct}
-          onOrder={onOrder}
           onDeposit={onDeposit}
         />
       )}
@@ -1092,7 +1035,6 @@ interface StructureDetailsProps {
   onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
   onConstruct(): void;
-  onOrder(order: "take" | "put"): void;
   onDeposit(item: ItemKind): void;
 }
 
@@ -1104,7 +1046,6 @@ function StructureDetails({
   onCollect,
   onDeconstruct,
   onConstruct,
-  onOrder,
   onDeposit,
 }: StructureDetailsProps) {
   const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
@@ -1189,16 +1130,6 @@ function StructureDetails({
             onClick={() => onCollect()}
           >
             {storage ? "Collect storage" : "Collect output"}
-          </button>
-        )}
-        {hasSelection && !plan && (
-          <button type="button" onClick={() => onOrder("take")}>
-            Take with selected
-          </button>
-        )}
-        {hasSelection && (
-          <button type="button" onClick={() => onOrder("put")}>
-            Put with selected
           </button>
         )}
         {plan && (

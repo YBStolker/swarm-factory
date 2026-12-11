@@ -168,13 +168,7 @@ const HELD_ITEM_COLORS: Readonly<Record<ItemKind, number>> = {
   circuit: 0x4ade80,
 };
 
-export type SceneTool =
-  | "select"
-  | "mine"
-  | "take"
-  | "put"
-  | "deconstruct"
-  | "build";
+export type SceneTool = "select" | "build";
 
 export interface BuildSpec {
   kind: BuildKind;
@@ -221,10 +215,8 @@ export interface Viewport {
 
 export interface SceneEvents {
   onSelection(ids: readonly number[]): void;
-  onMoveOrder(x: number, y: number): void;
+  onContextOrder(x: number, y: number): void;
   onTarget(target: WorldTarget | null): void;
-  onOrder(tool: "mine" | "take" | "put", x: number, y: number): void;
-  onDeconstruct(x: number, y: number): void;
   onPlace(
     kind: BuildKind,
     x: number,
@@ -872,8 +864,7 @@ export async function createScene(
       selectedTile = null;
       events.onTarget(null);
     }
-    canvas.style.cursor =
-      next === "build" ? "copy" : next === "select" ? "" : "crosshair";
+    canvas.style.cursor = next === "build" ? "copy" : "";
   }
 
   /** Switches robot and selection tints to a colorblind-safe palette. */
@@ -1031,7 +1022,7 @@ export async function createScene(
       if (tool === "build") {
         events.onCancelBuild();
       } else if (selectedOrder.length > 0) {
-        events.onMoveOrder(tile.x, tile.y);
+        events.onContextOrder(tile.x, tile.y);
       }
     } else if (dragMode === "pan") {
       // Middle-button pan ends here; it never issues a world command.
@@ -1109,23 +1100,17 @@ export async function createScene(
           }
         }
       }
-    } else if (dragMode === "none" && dragButton === 0 && tool !== "select") {
+    } else if (dragMode === "none" && dragButton === 0 && tool === "build") {
       selectedTile = tile;
       events.onTarget(tile);
-      if (tool === "build") {
-        if (buildSpec !== null && canPlaceHere(tile.x, tile.y, buildSpec)) {
-          events.onPlace(
-            buildSpec.kind,
-            tile.x,
-            tile.y,
-            buildSpec.rotation,
-            buildSpec.recipe
-          );
-        }
-      } else if (tool === "deconstruct") {
-        events.onDeconstruct(tile.x, tile.y);
-      } else {
-        events.onOrder(tool, tile.x, tile.y);
+      if (buildSpec !== null && canPlaceHere(tile.x, tile.y, buildSpec)) {
+        events.onPlace(
+          buildSpec.kind,
+          tile.x,
+          tile.y,
+          buildSpec.rotation,
+          buildSpec.recipe
+        );
       }
     }
 

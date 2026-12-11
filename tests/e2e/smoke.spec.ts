@@ -61,6 +61,7 @@ test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
   await expect(page.getByTestId("entities")).toHaveText("3");
   await expect(page.getByTestId("hash")).toHaveText(/^[0-9a-f]{8}$/);
   await expect(page.getByLabel("minimap")).toBeVisible();
+  await expect(page.getByRole("group", { name: "tools" })).toHaveCount(0);
 
   const tick = page.getByTestId("tick");
   await expect
@@ -202,6 +203,45 @@ test("marks a manual order as controlled until it finishes", async ({ page }) =>
     timeout: 15_000,
   });
   await expect(state).toContainText("Stopped");
+});
+
+test("right-click ore walks there and mines", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const holding = page.getByTestId("robot-holding");
+  await expect(holding).toHaveText("empty");
+  await panMap(page);
+  await page.mouse.click(990, 160, { button: "right" });
+  await expect(holding).not.toHaveText("empty", { timeout: 15_000 });
+  await expect(page.getByTestId("script-state")).toHaveAttribute(
+    "data-status",
+    "stopped",
+    { timeout: 15_000 }
+  );
+});
+
+test("right-click storage takes all it can and then puts it back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const holding = page.getByTestId("robot-holding");
+  await expect(holding).toHaveText("empty");
+
+  await page.mouse.click(640, 220, { button: "right" });
+  await expect(holding).not.toHaveText("empty", { timeout: 10_000 });
+  await expect(page.getByTestId("script-state")).toHaveAttribute(
+    "data-status",
+    "stopped",
+    { timeout: 10_000 }
+  );
+
+  await page.mouse.click(640, 220, { button: "right" });
+  await expect(holding).toHaveText("empty", { timeout: 10_000 });
 });
 
 test("switches the split orientation and resizes the info view", async ({
@@ -373,7 +413,7 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.getByTestId("build-drill").click();
   await page.mouse.click(990, 160);
   await page.waitForTimeout(300);
-  await page.getByRole("button", { name: "select", exact: true }).click();
+  await page.getByRole("button", { name: "cancel", exact: true }).click();
   await page.mouse.click(990, 160);
   await expect(page.getByTestId("target")).toContainText("drill plan");
   await page.getByTestId("deposit-iron_plate").click();

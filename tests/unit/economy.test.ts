@@ -555,6 +555,82 @@ describe("economy", () => {
     expect(world.robots.carried(0, "coal")).toBe(coalBefore + 5);
   });
 
+  it("context order walks to ore before mining", () => {
+    const world = createWorld(25, 4);
+    clearCargo(world);
+    const ore = nearestResourceTile(world, "iron");
+    queueOrder(world, { kind: "context", ids: [0], x: ore.x, y: ore.y });
+    applyOrders(world);
+    expect(world.script.statusOf(0)).toBe("controlled");
+
+    let ticks = 0;
+    while (world.robots.cargoCount(0) === 0 && ticks < 3000) {
+      step(world);
+      ticks += 1;
+    }
+    expect(world.robots.cargoCount(0)).toBe(1);
+    step(world);
+    expect(world.script.statusOf(0)).toBe("stopped");
+  });
+
+  it("context order loads and unloads storage", () => {
+    const world = createWorld(26, 4);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("no hub");
+    }
+    clearCargo(world);
+    world.robots.addInventoryCapacity(0, 20);
+    world.robots.addCargo(0, "coal", 5);
+    const start = world.terrain.nearestFree(hub.x + 6, hub.y, 16, (x, y) => {
+      if (
+        world.terrain.isBlocked(x, y) ||
+        world.structureAt.has(y * world.terrain.width + x)
+      ) {
+        return true;
+      }
+      for (let id = 0; id < world.robots.count; id += 1) {
+        const tile = hexTileAt(world.robots.x[id], world.robots.y[id]);
+        if (tile.x === x && tile.y === y) {
+          return true;
+        }
+      }
+      return false;
+    });
+    const center = hexCenter(start.x, start.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+
+    const coalBefore = hub.input[ITEM_INDEX.coal];
+    queueOrder(world, { kind: "context", ids: [0], x: hub.x, y: hub.y });
+    applyOrders(world);
+    expect(world.script.statusOf(0)).toBe("controlled");
+
+    let ticks = 0;
+    while (world.robots.cargoCount(0) > 0 && ticks < 3000) {
+      step(world);
+      ticks += 1;
+    }
+    expect(hub.input[ITEM_INDEX.coal]).toBe(coalBefore + 5);
+    expect(world.robots.cargoCount(0)).toBe(0);
+    step(world);
+    expect(world.script.statusOf(0)).toBe("stopped");
+
+    queueOrder(world, { kind: "context", ids: [0], x: hub.x, y: hub.y });
+    applyOrders(world);
+    expect(world.script.statusOf(0)).toBe("controlled");
+    ticks = 0;
+    while (world.robots.cargoCount(0) === 0 && ticks < 3000) {
+      step(world);
+      ticks += 1;
+    }
+    expect(world.robots.cargoCount(0)).toBeGreaterThan(0);
+    step(world);
+    expect(world.script.statusOf(0)).toBe("stopped");
+  });
+
   it("plans reserve the tile and accept only the exact build cost", () => {
     const world = createWorld(29, 4);
     const tile = freeTile(world);

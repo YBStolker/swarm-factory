@@ -81,6 +81,7 @@ export type ToWorker =
   | { type: "hello" }
   | { type: "speed"; speed: Speed }
   | { type: "move"; ids: readonly number[]; x: number; y: number }
+  | { type: "context"; ids: readonly number[]; x: number; y: number }
   | { type: "work"; ids: readonly number[]; working: boolean }
   | { type: "wander"; ids: readonly number[]; enabled: boolean }
   | { type: "mine"; ids: readonly number[]; x: number; y: number }
