@@ -49,9 +49,9 @@ const ASSEMBLER_RECIPES = RECIPES.filter(
 
 interface SplitLayout {
   orientation: SplitOrientation;
-  /** Map height percentage when the panes are stacked. */
+  /** World view height percentage when the views are stacked. */
   horizontal: number;
-  /** Map width percentage when the panes sit side by side. */
+  /** World view width percentage when the views sit side by side. */
   vertical: number;
 }
 const EMPTY_STATS: Stats = {
@@ -68,7 +68,7 @@ const EMPTY_STATS: Stats = {
   deploy: null,
 };
 
-/** Composes the HUD, canvas host, inspector, target panel, and editor. */
+/** Composes the world view, its HUD and inspector, and the info view. */
 export function App() {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -180,9 +180,9 @@ export function App() {
   }, [split]);
 
   /**
-   * Converts a pointer position into the active map-pane percentage. Keeping one
-   * ratio per orientation means switching layouts does not throw away a width or
-   * height the player already tuned.
+   * Converts a pointer position into the active world-view percentage. Keeping
+   * one ratio per orientation means switching layouts does not throw away a
+   * width or height the player already tuned.
    */
   const resizeSplitToPointer = (clientX: number, clientY: number): void => {
     const workspaceRect = workspaceRef.current?.getBoundingClientRect();
@@ -402,7 +402,7 @@ export function App() {
     stats.tick - world.noticeTick < 80
       ? world.notice
       : null;
-  const mapRatio =
+  const worldViewRatio =
     split.orientation === "vertical" ? split.vertical : split.horizontal;
 
   return (
@@ -413,8 +413,10 @@ export function App() {
         ref={workspaceRef}
       >
         <section
-          className="map-pane"
-          style={{ flexBasis: `${mapRatio}%` }}
+          className="world-view"
+          data-testid="world-view"
+          aria-label="world view"
+          style={{ flexBasis: `${worldViewRatio}%` }}
         >
           <div className="stage" ref={hostRef}>
             <canvas ref={canvasRef} />
@@ -423,7 +425,7 @@ export function App() {
           <div className="left-stack">
             <header className="hud">
               <h1>
-                swarm factory <span>v1.0 hex colony</span>
+                swarm factory <span>world view · v1.0 hex colony</span>
               </h1>
 
               <div className="speeds" role="group" aria-label="simulation speed">
@@ -692,13 +694,13 @@ export function App() {
           className={`split-bar ${split.orientation}`}
           data-testid="split-bar"
           role="separator"
-          aria-label="resize editor"
+          aria-label="resize views"
           aria-orientation={
             split.orientation === "vertical" ? "vertical" : "horizontal"
           }
           aria-valuemin={SPLIT_MIN}
           aria-valuemax={SPLIT_MAX}
-          aria-valuenow={Math.round(mapRatio)}
+          aria-valuenow={Math.round(worldViewRatio)}
           tabIndex={0}
           onPointerDown={beginSplitDrag}
           onPointerMove={updateSplitDrag}
@@ -709,7 +711,11 @@ export function App() {
           <span className="split-grip" aria-hidden="true" />
         </div>
 
-        <section className="editor-pane">
+        <section
+          className="info-view"
+          data-testid="info-view"
+          aria-label="info view"
+        >
           <ScriptPanel
             client={client}
             lang={lang}
@@ -861,7 +867,7 @@ function Diagnostics({
     message = actionFailureHelp(robot.actionReason);
     tone = "error";
   } else if (script === undefined) {
-    message = "This robot has no program. Open the editor and deploy one.";
+    message = "This robot has no program. Deploy one from the info view.";
   } else if (robot.working || robot.state === STATE_WORKING) {
     message = "Working as instructed.";
   } else if (robot.state === STATE_IDLE) {
@@ -1281,7 +1287,7 @@ function actionName(robot: RobotView): string {
   return actionLabel(robot.action);
 }
 
-/** Keeps the map from collapsing or hiding the editor. */
+/** Keeps the world view from collapsing or hiding the info view. */
 function clampSplitRatio(ratio: number): number {
   return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Math.round(ratio * 10) / 10));
 }

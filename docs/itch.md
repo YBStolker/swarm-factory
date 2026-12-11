@@ -10,7 +10,7 @@ placing belts. Mine, smelt, build, and scale a robot swarm in one browser tab.
 Swarm Factory starts on a finite flat-top hex map with a seven-hex hub stocked
 with a shared kit and three robots on the ring around it. Collect the kit, place
 a drill, feed it coal, smelt plates, build an assembler, and keep the line
-moving. Then open the editor and teach the robots to do it for you.
+moving. Then open the info view and teach the robots to do it for you.
 
 Scripts are real TypeScript, typed against the game's API and checked in the
 browser. Write one module with a `main(ctx)` entry point and any helpers you
@@ -45,7 +45,7 @@ like. Each robot gets its own module instance, so top-level state and
 | Build buttons | Place a structure or robot; right click cancels |
 | `R` | Rotate the build ghost |
 | `Escape` | Cancel the current tool |
-| `program` | Open the script editor; `Mod+Enter` deploys |
+| `program` | Focus the info view's editor; `Mod+Enter` deploys |
 
 ## Build
 

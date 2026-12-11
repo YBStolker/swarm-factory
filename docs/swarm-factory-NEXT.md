@@ -118,6 +118,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-11 — The two docked work areas are named the **world view** and the
+  **info view**. The world view shows the game world, buildings, and robots. The
+  info view shows information about the world and currently contains only the
+  code editor. Pane classes, split labels, hints, and docs use these names;
+  "map" still refers to the terrain itself, and "editor" to the CodeMirror
+  control inside the info view.
 - 2026-12-11 — Manual move and tool orders pause a robot's deployed script until
   the robot is idle again. Previously a script that returned `moveTo` every tick
   re-issued its intent on the same tick as the order, so right-click movement was

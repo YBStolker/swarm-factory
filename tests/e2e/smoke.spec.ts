@@ -100,7 +100,7 @@ test("robots craft from storage in range and hold the product", async ({
   await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
 
-test("keeps the editor docked, type-checks, and deploys a program", async ({
+test("keeps the info view docked, type-checks, and deploys a program", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -121,18 +121,25 @@ test("keeps the editor docked, type-checks, and deploys a program", async ({
   await expect(page.getByTestId("script-status")).toContainText("running");
 });
 
-test("switches the split orientation and resizes the editor", async ({ page }) => {
+test("switches the split orientation and resizes the info view", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
 
   const workspace = page.getByTestId("workspace");
+  const worldView = page.getByTestId("world-view");
+  const infoView = page.getByTestId("info-view");
   const panel = page.getByTestId("script-panel");
   const bar = page.getByTestId("split-bar");
+  await expect(worldView).toBeVisible();
+  await expect(infoView).toBeVisible();
   await expect(panel).toBeVisible();
   await expect(workspace).toHaveClass(/horizontal/);
   await expect(bar).toHaveAttribute("aria-orientation", "horizontal");
+  await expect(bar).toHaveAttribute("aria-label", "resize views");
 
-  const stacked = await panel.boundingBox();
+  const stacked = await infoView.boundingBox();
   expect(stacked).not.toBeNull();
   expect(stacked!.width).toBeGreaterThan(1200);
   expect(stacked!.height).toBeLessThan(400);
@@ -145,7 +152,7 @@ test("switches the split orientation and resizes the editor", async ({ page }) =
     "true"
   );
 
-  const beside = await panel.boundingBox();
+  const beside = await infoView.boundingBox();
   expect(beside).not.toBeNull();
   expect(beside!.width).toBeLessThan(700);
   expect(beside!.height).toBeGreaterThan(700);
@@ -159,13 +166,13 @@ test("switches the split orientation and resizes the editor", async ({ page }) =
   await page.mouse.move(barBox.x - 70, barBox.y + 300, { steps: 8 });
   await page.mouse.up();
 
-  const wider = await panel.boundingBox();
+  const wider = await infoView.boundingBox();
   expect(wider).not.toBeNull();
   expect(wider!.width).toBeGreaterThan(beside!.width + 30);
 
   await page.getByTestId("split-horizontal").click();
   await expect(bar).toHaveAttribute("aria-orientation", "horizontal");
-  const restacked = await panel.boundingBox();
+  const restacked = await infoView.boundingBox();
   expect(restacked).not.toBeNull();
   expect(restacked!.width).toBeGreaterThan(1200);
   expect(restacked!.height).toBeLessThan(400);

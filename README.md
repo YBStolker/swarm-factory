@@ -57,15 +57,17 @@ port; install the browser matrix once with `npx playwright install`.
 | `Escape` | Cancel the current build/tool mode |
 | Tools | `mine`/`harvest`, `take`, `put`, `deconstruct` |
 | `Mod-Enter` | Deploy the editor buffer to the selected robots |
-| horizontal / vertical | Switch the map/editor split; drag the bar to resize |
+| horizontal / vertical | Switch the world view/info view split; drag the bar to resize |
 | save / load | Write or restore the local autosave slot |
 | export / import | Download or load a JSON save file |
 | settings | Colorblind palette, UI scale, autosave, keybind reference |
 
-The map and script editor share one workspace: the editor is always docked,
-a single draggable bar sets the split, and the editor header switches between a
-horizontal (stacked) and vertical (side-by-side) orientation. The chosen layout
-is remembered in localStorage.
+The world view shows the map, buildings, and robots. The info view shows
+information about the world and currently contains only the code editor. Both
+views share one workspace: the info view is always docked, a single draggable bar
+sets the split, and the editor header switches between a horizontal (stacked)
+and vertical (side-by-side) orientation. The chosen layout is remembered in
+localStorage.
 
 The inspector pins a selection as working robots (they ignore separation) or
 resumes/stops wandering. It shows the held item, the separate inventory, and the
@@ -230,7 +232,7 @@ src/
   vm/        TypeScript validator, interpreter, sandbox values, built-ins
   lang/      TypeScript language-service worker + main-thread client
   render/    Pixi chunks, structures, ghost, camera, interpolation, minimap
-  ui/        React HUD, recipes, inspector, editor, missions
+  ui/        React world view + info view, inspector, recipes, missions
   save/      versioned save schema and IndexedDB storage
   client.ts  main-thread glue: worker <-> scene <-> React
 docs/        design documents
@@ -247,7 +249,7 @@ sim worker                               main thread
   structures -> resources -> crafting
   postMessage(snapshot + state + scripts, [transferables])
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
-                                          React HUD, editor, target, minimap
+                                          React HUD, info view, target, minimap
         ◀───────────────────────────────  orders: move/work/wander/mine/take/
                                           put/build/construct/place/deconstruct/
                                           collect/deposit/deploy/watch/rename

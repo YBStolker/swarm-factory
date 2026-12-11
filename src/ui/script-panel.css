@@ -25,6 +25,13 @@
   text-transform: uppercase;
 }
 
+.script-head h2 span {
+  color: #61748a;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
 .script-head label {
   color: #61748a;
   font-size: 11px;

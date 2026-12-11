@@ -15,7 +15,7 @@ import "./script-panel.css";
 
 const LIBRARY_KEY = "swarm-factory-programs";
 
-/** Which way the map and editor panes are arranged. */
+/** Which way the world view and info view are arranged. */
 export type SplitOrientation = "horizontal" | "vertical";
 
 interface SavedProgram {
@@ -34,9 +34,9 @@ interface ScriptPanelProps {
 }
 
 /**
- * Docked script editor. CodeMirror owns the text buffer, the language worker
- * supplies diagnostics/completions, and Deploy sends the source to selected
- * robots through the simulation worker.
+ * Code editor inside the info view. CodeMirror owns the text buffer, the
+ * language worker supplies diagnostics/completions, and Deploy sends the
+ * source to selected robots through the simulation worker.
  */
 export function ScriptPanel({
   client,
@@ -229,7 +229,9 @@ export function ScriptPanel({
       data-testid="script-panel"
     >
       <header className="script-head">
-        <h2>robot program</h2>
+        <h2>
+          info view <span>robot program</span>
+        </h2>
         <label>
           name{" "}
           <input
@@ -254,7 +256,7 @@ export function ScriptPanel({
             type="button"
             data-testid="split-horizontal"
             aria-pressed={orientation === "horizontal"}
-            title="Horizontal split: editor below the map"
+            title="Horizontal split: info view below the world view"
             onClick={() => onOrientationChange("horizontal")}
           >
             horizontal
@@ -263,7 +265,7 @@ export function ScriptPanel({
             type="button"
             data-testid="split-vertical"
             aria-pressed={orientation === "vertical"}
-            title="Vertical split: editor beside the map"
+            title="Vertical split: info view beside the world view"
             onClick={() => onOrientationChange("vertical")}
           >
             vertical
@@ -367,7 +369,7 @@ export function ScriptPanel({
       <section className="script-status" data-testid="script-status">
         <h3>selected robots</h3>
         {selected.length === 0 ? (
-          <p className="muted">Select robots on the map, then deploy.</p>
+          <p className="muted">Select robots in the world view, then deploy.</p>
         ) : (
           selected.map((robot) => (
             <article key={robot.id}>

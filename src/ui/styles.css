@@ -42,7 +42,7 @@ body {
   flex-direction: column;
 }
 
-.map-pane {
+.world-view {
   position: relative;
   flex-grow: 0;
   flex-shrink: 1;
@@ -52,7 +52,7 @@ body {
   background: #0b0e13;
 }
 
-.editor-pane {
+.info-view {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
