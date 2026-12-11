@@ -171,7 +171,9 @@ The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 `check`, `wait`, `log`,
 `random`, `time`, and `memory`. `build` accepts structures and `"robot"`. The
 script chooses targets and timing; the executor runs one intent per robot and
-preserves progress when the same intent is returned again.
+preserves progress when the same intent is returned again. A manual move or
+tool order preempts a deployed program for that robot, and the program resumes
+once the robot is idle again.
 
 `ctx.check(intent)` returns `{ possible, reason }` using the same range,
 material, hand, capacity, and plan rules as the executor, without issuing the

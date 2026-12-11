@@ -807,10 +807,23 @@ export function restoreRobotPaths(world: World): void {
   }
 }
 
+/**
+ * True while a robot is carrying out a manual move or action. A manual order
+ * clears the robot's script claim, so the script resumes once the robot is
+ * idle again instead of overwriting the order on the next tick.
+ */
+function hasManualOrder(world: World, id: number): boolean {
+  return (
+    !world.scriptAction.has(id) && world.robots.state[id] !== STATE_IDLE
+  );
+}
+
 /** Evaluates player scripts and applies their intents in robot-id order. */
 function runScripts(world: World): void {
-  const intents = world.script.evaluate(world, (id, intent) =>
-    checkIntent(world, id, intent)
+  const intents = world.script.evaluate(
+    world,
+    (id, intent) => checkIntent(world, id, intent),
+    (id) => !hasManualOrder(world, id)
   );
   const acted = new Set<number>();
   for (const entry of intents) {

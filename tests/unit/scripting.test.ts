@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ITEM_INDEX } from "../../src/content";
 import { hashWorld } from "../../src/sim/hash";
 import { ROCK } from "../../src/sim/terrain";
-import { hexCenter, hexNeighbors } from "../../src/sim/hex";
+import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
+import { STATE_IDLE } from "../../src/sim/protocol";
 import {
   applyOrders,
   createWorld,
@@ -376,6 +377,50 @@ describe("scripting runtime", () => {
     expect(world.robots.cargoCount(0)).toBe(0);
     const state = world.script.states([0])[0];
     expect(state.error).toBeNull();
+  });
+
+  it("pauses a script for a manual move and resumes when the robot arrives", () => {
+    const world = createWorld(113, 1);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.moveTo({ x: 20, y: 20 });
+      }`,
+      "wanderer",
+      world.seed
+    );
+    step(world);
+    const scriptGoalX = world.robots.goalX[0];
+    const scriptGoalY = world.robots.goalY[0];
+    expect(scriptGoalX).toBe(20);
+    expect(scriptGoalY).toBe(20);
+
+    const start = hexTileAt(world.robots.x[0], world.robots.y[0]);
+    const target = world.terrain.nearestFree(
+      start.x + 5,
+      start.y,
+      6,
+      (x, y) =>
+        world.terrain.isBlocked(x, y) ||
+        world.structureAt.has(y * world.terrain.width + x)
+    );
+    queueOrder(world, { kind: "move", ids: [0], x: target.x, y: target.y });
+    step(world);
+    expect(world.robots.goalX[0]).toBe(target.x);
+    expect(world.robots.goalY[0]).toBe(target.y);
+
+    let ticks = 0;
+    while (world.robots.state[0] !== STATE_IDLE && ticks < 500) {
+      step(world);
+      expect(world.robots.goalX[0]).toBe(target.x);
+      expect(world.robots.goalY[0]).toBe(target.y);
+      ticks += 1;
+    }
+    expect(world.robots.state[0]).toBe(STATE_IDLE);
+
+    step(world);
+    expect(world.robots.goalX[0]).toBe(scriptGoalX);
+    expect(world.robots.goalY[0]).toBe(scriptGoalY);
   });
 
   it("check reports atomic action feasibility without moving", () => {

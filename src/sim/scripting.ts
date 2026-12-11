@@ -206,15 +206,23 @@ export class ScriptRuntime {
     return this.names.get(id) ?? `robot ${id}`;
   }
 
-  /** Evaluates every robot with a program in ascending id order. */
+  /**
+   * Evaluates every robot with a program in ascending id order. Robots for
+   * which `shouldRun` returns false are skipped, so manual orders can pause
+   * automation without resetting script memory or state.
+   */
   evaluate(
     world: World,
-    checkIntent: (id: number, intent: IntentOp) => CheckResult
+    checkIntent: (id: number, intent: IntentOp) => CheckResult,
+    shouldRun?: (id: number) => boolean
   ): Array<{ id: number; intent: ScriptIntent }> {
     const intents: Array<{ id: number; intent: ScriptIntent }> = [];
     for (let id = 0; id < world.robots.count; id += 1) {
       const script = this.robots.get(id);
       if (script === undefined || script.instance.error !== null) {
+        continue;
+      }
+      if (shouldRun !== undefined && !shouldRun(id)) {
         continue;
       }
       const host = this.makeHost(world, id, script.instance, checkIntent);

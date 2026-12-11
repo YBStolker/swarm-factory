@@ -118,6 +118,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-11 — Manual move and tool orders pause a robot's deployed script until
+  the robot is idle again. Previously a script that returned `moveTo` every tick
+  re-issued its intent on the same tick as the order, so right-click movement was
+  immediately overwritten. Script memory and top-level state are preserved across
+  the pause, and the script resumes by itself when the manual task finishes.
 - 2026-12-11 — The scan-range disc is only shown when exactly one robot is
   selected. Multi-robot selections keep the map clear; individual ranges remain
   available by selecting one robot at a time.
