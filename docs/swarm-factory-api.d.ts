@@ -72,6 +72,9 @@
  *   ObjectKind   what it is      the string you scan for      "furnace"
  *   ObjectId     which one it is the number you act on        17
  *
+ * Every object has an informative toString: its properties render as compact
+ * JSON, with cycle markers for circular references.
+ *
  * Kinds are for finding. Ids are for acting. scan takes a kind; every command
  * that acts on one specific thing takes an id.
  *

@@ -180,7 +180,9 @@ The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 script chooses targets and timing; the executor runs one intent per robot and
 preserves progress when the same intent is returned again. `ctx.log(value)`
 accepts any value: strings print as-is, other values print as indented JSON,
-and every line is prefixed with the simulation time.
+and every line is prefixed with the simulation time. Every script-visible object
+also has an informative `toString()` that renders its properties as compact
+JSON, with cycle markers for circular references.
 
 Only a Running script is polled for intents. Run starts polling the selected
 robot's file, and Stop halts it. A manual move or tool order sets that robot to

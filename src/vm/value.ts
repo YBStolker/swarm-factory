@@ -129,6 +129,11 @@ export class ScriptObject {
   has(key: string): boolean {
     return this.props.has(key);
   }
+
+  /** Informative JSON-like rendering of this object's properties. */
+  toString(): string {
+    return describeValue(this, new Set());
+  }
 }
 
 /** A player-created array. Indices are 0-based and length is derived from items. */
@@ -145,6 +150,11 @@ export class ScriptArray {
   get length(): number {
     return this.items.length;
   }
+
+  /** Informative JSON-like rendering of this array. */
+  toString(): string {
+    return describeValue(this, new Set());
+  }
 }
 
 /** A compiled player function with its captured lexical scope. */
@@ -157,6 +167,11 @@ export class ScriptFunction {
     readonly closure: Scope,
     readonly node: ts.FunctionLikeDeclaration
   ) {}
+
+  /** Names the player function without exposing its captured scope. */
+  toString(): string {
+    return `[function ${this.name}]`;
+  }
 }
 
 /** A host or built-in function that the interpreter calls directly. */
@@ -166,6 +181,11 @@ export class ScriptNative {
     readonly name: string,
     readonly impl: NativeImplementation
   ) {}
+
+  /** Names the host function without exposing its implementation. */
+  toString(): string {
+    return `[native ${this.name}]`;
+  }
 }
 
 /** The signature of a native function the interpreter can invoke. */
@@ -195,6 +215,26 @@ export interface NativeCaller {
 export class ScriptIntent {
   /** Wraps one validated intent operation. */
   constructor(readonly op: IntentOp) {}
+
+  /** Renders the requested command with its target details. */
+  toString(): string {
+    const op = this.op;
+    switch (op.kind) {
+      case "wait":
+        return `Intent(wait ${op.ms}ms)`;
+      case "craft":
+        return `Intent(craft ${op.recipe})`;
+      case "build":
+        return `Intent(build ${op.structure} x=${op.x} y=${op.y})`;
+      case "put":
+      case "take":
+        return `Intent(${op.kind} x=${op.x} y=${op.y}${
+          op.item === null ? "" : ` ${op.item}`
+        }${op.count === null ? "" : ` x${op.count}`})`;
+      default:
+        return `Intent(${op.kind} x=${op.x} y=${op.y})`;
+    }
+  }
 }
 
 /** The operations a script may request. Coordinates are whole tiles. */
@@ -229,11 +269,21 @@ export type IntentOp =
 /** A player-created Map with deterministic insertion order. */
 export class ScriptMap {
   readonly entries: Array<[ScriptValue, ScriptValue]> = [];
+
+  /** Informative rendering that keeps key/value pairs visible. */
+  toString(): string {
+    return describeValue(this, new Set());
+  }
 }
 
 /** A player-created Set with deterministic insertion order. */
 export class ScriptSet {
   readonly values: ScriptValue[] = [];
+
+  /** Informative JSON-like rendering of the set values. */
+  toString(): string {
+    return describeValue(this, new Set());
+  }
 }
 
 /** Returns a human-readable type name for diagnostics. */
@@ -300,6 +350,76 @@ export function toNumber(value: ScriptValue): number {
   return Number.NaN;
 }
 
+/**
+ * Renders any sandbox value for coercion and logging. Objects and arrays use a
+ * JSON-like shape with cycle markers; functions and intents name their kind.
+ */
+function describeValue(value: ScriptValue, seen: Set<object>): string {
+  if (typeof value === "string") {
+    return JSON.stringify(value);
+  }
+  if (value === null) {
+    return "null";
+  }
+  if (value === undefined) {
+    return "undefined";
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (value instanceof ScriptFunction || value instanceof ScriptNative) {
+    return value.toString();
+  }
+  if (value instanceof ScriptIntent) {
+    return value.toString();
+  }
+  if (value instanceof ScriptObject) {
+    if (seen.has(value)) {
+      return "[Circular]";
+    }
+    seen.add(value);
+    const parts: string[] = [];
+    for (const [key, entry] of value.props) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
+      parts.push(`${JSON.stringify(key)}:${describeValue(entry, seen)}`);
+    }
+    seen.delete(value);
+    return `{${parts.join(",")}}`;
+  }
+  if (value instanceof ScriptArray) {
+    if (seen.has(value)) {
+      return "[Circular]";
+    }
+    seen.add(value);
+    const items = value.items.map((item) => describeValue(item, seen));
+    seen.delete(value);
+    return `[${items.join(",")}]`;
+  }
+  if (value instanceof ScriptMap) {
+    if (seen.has(value)) {
+      return "[Circular]";
+    }
+    seen.add(value);
+    const entries = value.entries.map(
+      ([key, entry]) => `${describeValue(key, seen)}: ${describeValue(entry, seen)}`
+    );
+    seen.delete(value);
+    return `Map(${value.entries.length}) {${entries.join(", ")}}`;
+  }
+  if (value instanceof ScriptSet) {
+    if (seen.has(value)) {
+      return "[Circular]";
+    }
+    seen.add(value);
+    const items = value.values.map((entry) => describeValue(entry, seen));
+    seen.delete(value);
+    return `Set(${value.values.length}) {${items.join(", ")}}`;
+  }
+  return String(value);
+}
+
 /** Converts a value to a string using JavaScript rules the subset supports. */
 export function toStringValue(value: ScriptValue): string {
   if (typeof value === "string") {
@@ -314,22 +434,7 @@ export function toStringValue(value: ScriptValue): string {
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
-  if (value instanceof ScriptArray) {
-    return value.items.map((item) => (item === null || item === undefined ? "" : toStringValue(item))).join(",");
-  }
-  if (value instanceof ScriptObject) {
-    return "[object Object]";
-  }
-  if (value instanceof ScriptFunction || value instanceof ScriptNative) {
-    return "[function]";
-  }
-  if (value instanceof ScriptMap) {
-    return "[object Map]";
-  }
-  if (value instanceof ScriptSet) {
-    return "[object Set]";
-  }
-  return "[object Intent]";
+  return value.toString();
 }
 
 /** Strict equality with reference identity for composites. */

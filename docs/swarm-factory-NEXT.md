@@ -118,6 +118,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Every script-visible game object now has an informative
+  `toString()`: object properties and arrays render as compact JSON, maps and
+  sets include their sizes, intents name their command and target, functions
+  name their kind, and circular references use `[Circular]`.
 - 2026-12-12 — Every `ctx.log` line is prefixed with `[<seconds>s]` using the
   deterministic simulation clock, so logs stay replay-stable.
 - 2026-12-12 — `ctx.log` accepts any value. Strings print verbatim, primitives

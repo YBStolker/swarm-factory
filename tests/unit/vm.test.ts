@@ -461,6 +461,38 @@ describe("sandbox boundaries", () => {
     expect(topLevel.outcome.error?.message).toMatch(/Top-level state/);
   });
 
+  it("renders game objects with informative toString output", () => {
+    const logs: string[] = [];
+    const { outcome } = run(
+      `
+      export function main(ctx: RobotContext): Intent | null {
+        const hit = { id: 3, kind: "furnace", pos: { x: 4, y: 5 } };
+        ctx.log(String(hit));
+        ctx.log(String([1, { a: true }]));
+        const circular: any = {};
+        circular.self = circular;
+        ctx.log(String(circular));
+        ctx.log(String(ctx.moveTo({ x: 4, y: 5 })));
+        ctx.log(String(ctx.log));
+        return null;
+      }
+    `,
+      {
+        host: {
+          log: (message) => logs.push(message),
+        },
+      }
+    );
+    expect(outcome.error).toBeNull();
+    expect(logs).toEqual([
+      '{"id":3,"kind":"furnace","pos":{"x":4,"y":5}}',
+      '[1,{"a":true}]',
+      '{"self":[Circular]}',
+      "Intent(move x=4 y=5)",
+      "[native log]",
+    ]);
+  });
+
   it("formats any logged value", () => {
     const logs: string[] = [];
     const { outcome } = run(
