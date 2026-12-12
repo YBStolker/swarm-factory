@@ -37,7 +37,7 @@ function makeHost(options: RunOptions = {}): ScriptHost {
     action: () => null,
     distanceTo: () => 0,
     intent: (op: IntentOp) => new ScriptIntent(op),
-    check: () => ({ possible: true, reason: "ok" }),
+    check: () => ({ ok: true, possible: true, reason: "Ok" }),
     ...options.host,
   };
 }
@@ -346,7 +346,7 @@ describe("interpreter", () => {
         host: {
           check: (op) => {
             seen = op;
-            return { possible: false, reason: "blocked" };
+            return { ok: false, possible: false, reason: "blocked" };
           },
         },
       }
@@ -354,8 +354,8 @@ describe("interpreter", () => {
     expect(outcome.error).toBeNull();
     expect(seen).toEqual({ kind: "move", x: 4, y: 5 });
     expect(instance.serializeMemory()).toEqual({
-      idle: { possible: true, reason: "No action" },
-      moving: { possible: false, reason: "blocked" },
+      idle: { ok: true, possible: true, reason: "Ok" },
+      moving: { ok: false, possible: false, reason: "blocked" },
     });
   });
 });

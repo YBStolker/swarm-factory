@@ -31,7 +31,7 @@ function makeHost(): ScriptHost {
     resourceTile: () => null,
     robotTile: () => null,
     isInRange: () => false,
-    check: () => ({ possible: true, reason: "ok" }),
+    check: () => ({ ok: true, possible: true, reason: "Ok" }),
     action: () =>
       frozenObject([
         ["kind", "mine"],

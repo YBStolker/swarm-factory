@@ -47,7 +47,6 @@ import {
   PHASE_DONE,
   PHASE_FAILED,
   PHASE_WORK,
-  REASON_BUSY,
   REASON_EMPTY,
   REASON_FULL,
   REASON_HANDS_BUSY,
@@ -62,7 +61,6 @@ import {
   STATE_MOVING,
   STATE_WORKING,
   TICK_MS,
-  reasonLabel,
 } from "./protocol";
 import type { CheckResult } from "../vm/context";
 import type { IntentOp } from "../vm/value";
@@ -689,11 +687,16 @@ export function checkIntent(
   id: number,
   intent: IntentOp
 ): CheckResult {
-  const possibleResult: CheckResult = { possible: true, reason: "ok" };
-  /** Converts an executor failure code into the public check result. */
-  const failedCheck = (reason: number): CheckResult => ({
+  const possibleResult: CheckResult = {
+    ok: true,
+    possible: true,
+    reason: "Ok",
+  };
+  /** Builds a failed check with a script-facing reason. */
+  const failedCheck = (reason: string): CheckResult => ({
+    ok: false,
     possible: false,
-    reason: reasonLabel(reason).toLowerCase(),
+    reason,
   });
 
   if (intent.kind === "wait") {
@@ -702,44 +705,55 @@ export function checkIntent(
   if (intent.kind === "move") {
     return Number.isFinite(intent.x) && Number.isFinite(intent.y)
       ? possibleResult
-      : failedCheck(REASON_INVALID_TILE);
+      : failedCheck("invalid point");
   }
   if (intent.kind === "mine") {
     if (
       resourceKindAt(world.terrain, intent.x, intent.y) === null ||
       resourceAmount(world, intent.x, intent.y) <= 0
     ) {
-      return failedCheck(REASON_NO_TARGET);
+      return failedCheck("no target");
     }
     if (!inRangeAt(world, id, intent.x, intent.y)) {
-      return failedCheck(REASON_OUT_OF_RANGE);
+      return failedCheck("out of range");
     }
     if (
       interactionTile(world, id, ACTION_MINE, intent.x, intent.y) === null
     ) {
-      return failedCheck(REASON_BUSY);
+      return failedCheck("target busy");
     }
     return world.robots.cargoSpace(id) > 0
       ? possibleResult
-      : failedCheck(REASON_FULL);
+      : failedCheck("robot full");
   }
   if (intent.kind === "craft") {
     const recipe = RECIPES_BY_ID[intent.recipe as RecipeId];
     if (recipe === undefined) {
-      return failedCheck(REASON_INVALID_TILE);
+      return failedCheck("invalid recipe");
     }
     const problem = robotCraftProblem(world, id, recipe);
-    return problem === REASON_NONE ? possibleResult : failedCheck(problem);
+    if (problem === REASON_HANDS_BUSY) {
+      return failedCheck("hands busy");
+    }
+    if (problem === REASON_MISSING_ITEMS) {
+      return failedCheck("missing items");
+    }
+    if (problem === REASON_FULL) {
+      return failedCheck("robot full");
+    }
+    return problem === REASON_NONE
+      ? possibleResult
+      : failedCheck("cannot craft");
   }
   if (intent.kind === "build") {
     if (!inRangeAt(world, id, intent.x, intent.y)) {
-      return failedCheck(REASON_OUT_OF_RANGE);
+      return failedCheck("out of range");
     }
     if (
       intent.structure !== "robot" &&
       STRUCTURE_DEFS_BY_KIND[intent.structure as StructureKind] === undefined
     ) {
-      return failedCheck(REASON_INVALID_TILE);
+      return failedCheck("invalid structure");
     }
     const problem = buildPlacementProblem(
       world,
@@ -749,26 +763,26 @@ export function checkIntent(
       intent.recipe === null ? undefined : (intent.recipe as RecipeId)
     );
     if (problem !== null) {
-      return failedCheck(problem);
+      return failedCheck("invalid tile");
     }
     if (
       intent.structure === "robot" &&
       !canAffordRobotCargo(world.robots, id, buildCost("robot"))
     ) {
-      return failedCheck(REASON_MISSING_ITEMS);
+      return failedCheck("missing items");
     }
     return possibleResult;
   }
   if (intent.kind === "construct") {
     const plan = structureAt(world, intent.x, intent.y);
     if (plan === null || !plan.plan) {
-      return failedCheck(REASON_NO_TARGET);
+      return failedCheck("no target");
     }
     if (!planComplete(plan)) {
-      return failedCheck(REASON_PLAN_INCOMPLETE);
+      return failedCheck("plan incomplete");
     }
     if (!inRangeAt(world, id, intent.x, intent.y)) {
-      return failedCheck(REASON_OUT_OF_RANGE);
+      return failedCheck("out of range");
     }
     if (
       interactionTile(
@@ -779,17 +793,17 @@ export function checkIntent(
         intent.y
       ) === null
     ) {
-      return failedCheck(REASON_BUSY);
+      return failedCheck("target busy");
     }
     return possibleResult;
   }
 
   const structure = structureAt(world, intent.x, intent.y);
   if (structure === null) {
-    return failedCheck(REASON_NO_TARGET);
+    return failedCheck("no target");
   }
   if (!inRangeAt(world, id, intent.x, intent.y)) {
-    return failedCheck(REASON_OUT_OF_RANGE);
+    return failedCheck("out of range");
   }
   if (
     interactionTile(
@@ -800,7 +814,7 @@ export function checkIntent(
       intent.y
     ) === null
   ) {
-    return failedCheck(REASON_BUSY);
+    return failedCheck("target busy");
   }
   const requestedItem =
     intent.item === null ? null : (intent.item as ItemKind);
@@ -818,11 +832,11 @@ export function checkIntent(
         return possibleResult;
       }
     }
-    return failedCheck(carrying ? REASON_FULL : REASON_EMPTY);
+    return failedCheck(carrying ? "target storage full" : "robot empty");
   }
 
   if (world.robots.cargoSpace(id) <= 0) {
-    return failedCheck(REASON_FULL);
+    return failedCheck("robot full");
   }
   const requestedIndex =
     requestedItem === null ? -1 : ITEM_INDEX[requestedItem];
@@ -834,7 +848,7 @@ export function checkIntent(
       return possibleResult;
     }
   }
-  return failedCheck(REASON_EMPTY);
+  return failedCheck("target empty");
 }
 
 /** Starts or preserves one robot executor action. */

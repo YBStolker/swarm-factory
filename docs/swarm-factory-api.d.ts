@@ -550,8 +550,14 @@ interface Intent {
 
 /** The answer from ctx.check: can this intent run right now? */
 interface CheckResult {
+  /** True when the intent can run now. */
+  readonly ok: boolean;
+  /** Alias of `ok`, kept for scripts written against the first API. */
   readonly possible: boolean;
-  /** "ok" when possible; otherwise a short failure reason. */
+  /**
+   * "Ok" when possible; otherwise a short blocker such as "out of range",
+   * "target busy", "target storage full", "robot full", or "target empty".
+   */
   readonly reason: string;
 }
 
@@ -661,8 +667,9 @@ interface RobotContext {
 
   /**
    * Tests an intent against the current world without issuing it. `null` means
-   * "no action" and is always possible. The check uses the same rules as the
-   * executor, including range, materials, hands, capacity, and plan state.
+   * "no action" and is always Ok. The check uses the same rules as the executor,
+   * including range, materials, hands, capacity, target busy, and plan state.
+   * `ok` is true when the intent can run; otherwise `reason` names the blocker.
    */
   check(intent: Intent | null): CheckResult;
 

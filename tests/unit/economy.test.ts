@@ -804,8 +804,9 @@ describe("economy", () => {
       item: "coal",
       count: 1,
     });
+    expect(check.ok).toBe(false);
     expect(check.possible).toBe(false);
-    expect(check.reason).toBe("busy");
+    expect(check.reason).toBe("target busy");
 
     const chestKey = tile.y * world.terrain.width + tile.x;
     let maxBusy = 0;
@@ -827,6 +828,82 @@ describe("economy", () => {
     expect(chest?.input[ITEM_INDEX.coal]).toBe(2);
     expect(world.robots.cargoCount(0)).toBe(0);
     expect(world.robots.cargoCount(1)).toBe(0);
+  });
+
+  it("check reports ok and specific failure reasons", () => {
+    const world = createWorld(29, 2);
+    const tile = openTile(world);
+    place(world, "chest", tile.x, tile.y);
+    const chest = world.structureAt.get(tile.y * world.terrain.width + tile.x);
+    if (chest === undefined) {
+      throw new Error("no chest");
+    }
+    const spot = hexNeighbors(tile.x, tile.y).find(
+      (neighbor) =>
+        !world.terrain.isBlocked(neighbor.x, neighbor.y) &&
+        !world.structureAt.has(neighbor.y * world.terrain.width + neighbor.x)
+    );
+    if (spot === undefined) {
+      throw new Error("no free spot beside chest");
+    }
+    const center = hexCenter(spot.x, spot.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+    clearCargo(world);
+
+    const put = (item: ItemKind) =>
+      checkIntent(world, 0, {
+        kind: "put",
+        x: tile.x,
+        y: tile.y,
+        item,
+        count: 1,
+      });
+    const take = (item: ItemKind) =>
+      checkIntent(world, 0, {
+        kind: "take",
+        x: tile.x,
+        y: tile.y,
+        item,
+        count: 1,
+      });
+
+    world.robots.addCargo(0, "coal", 1);
+    expect(put("coal")).toEqual({
+      ok: true,
+      possible: true,
+      reason: "Ok",
+    });
+
+    world.robots.removeCargo(0, "coal", 1);
+    expect(put("coal")).toMatchObject({
+      ok: false,
+      possible: false,
+      reason: "robot empty",
+    });
+
+    chest.input[ITEM_INDEX.coal] = STRUCTURE_DEFS_BY_KIND.chest.capacity;
+    world.robots.addCargo(0, "coal", 1);
+    expect(put("coal")).toMatchObject({
+      ok: false,
+      reason: "target storage full",
+    });
+    world.robots.removeCargo(0, "coal", 1);
+    chest.input[ITEM_INDEX.coal] = 0;
+
+    expect(take("coal")).toMatchObject({
+      ok: false,
+      reason: "target empty",
+    });
+
+    chest.input[ITEM_INDEX.coal] = 1;
+    world.robots.addCargo(0, "iron_plate", world.robots.capacity(0));
+    expect(take("coal")).toMatchObject({
+      ok: false,
+      reason: "robot full",
+    });
   });
 
   it("sends six robots to a single-hex structure and rejects the seventh", () => {

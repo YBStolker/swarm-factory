@@ -29,7 +29,11 @@ export interface TilePoint {
 
 /** The result of asking whether an intent can run right now. */
 export interface CheckResult {
+  /** True when the intent can run now. */
+  ok: boolean;
+  /** Alias of `ok`, kept for scripts written against the first API. */
   possible: boolean;
+  /** "Ok" when possible; otherwise a short reason such as "out of range". */
   reason: string;
 }
 
@@ -111,8 +115,9 @@ export function createContext(host: ScriptHost): ScriptObject {
       const value = args[0];
       if (value === null || value === undefined) {
         return frozenObject([
+          ["ok", true],
           ["possible", true],
-          ["reason", "No action"],
+          ["reason", "Ok"],
         ]);
       }
       if (!(value instanceof ScriptIntent)) {
@@ -121,6 +126,7 @@ export function createContext(host: ScriptHost): ScriptObject {
       const intent = value as ScriptIntent;
       const result = host.check(intent.op);
       return frozenObject([
+        ["ok", result.ok],
         ["possible", result.possible],
         ["reason", result.reason],
       ]);

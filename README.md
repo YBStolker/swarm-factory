@@ -231,9 +231,13 @@ Controlled and stops the script; when the order finishes the robot becomes
 Stopped. It does not resume automatically. The status dot is green while
 Running, red while Stopped, and yellow while Controlled.
 
-`ctx.check(intent)` returns `{ possible, reason }` using the same range,
-material, hand, capacity, and plan rules as the executor, without issuing the
-intent. Scripts use it to decide whether to move first or choose another task.
+`ctx.check(intent)` returns `{ ok, possible, reason }` using the same range,
+material, hand, capacity, target-busy, and plan rules as the executor, without
+issuing the intent. `ok` is true when the intent can run; otherwise `reason`
+names the blocker, such as `"out of range"`, `"target busy"`,
+`"target storage full"`, `"robot full"`, or `"target empty"`. `possible` remains
+an alias of `ok`. Scripts use it to decide whether to move first or choose
+another task.
 
 The editor shows TypeScript diagnostics (syntax, types, and missing API names),
 completions from the API contract (including `ctx.` members), and a function

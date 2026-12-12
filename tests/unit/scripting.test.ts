@@ -675,6 +675,7 @@ describe("scripting runtime", () => {
         const veins = ctx.scan("iron_vein");
         if (veins.length === 0) { return null; }
         const result = ctx.check(ctx.mine(veins[0].id));
+        ctx.memory.ok = result.ok;
         ctx.memory.possible = result.possible;
         ctx.memory.reason = result.reason;
         return null;
@@ -683,10 +684,13 @@ describe("scripting runtime", () => {
     world.script.deploy([0], source, "checker", world.seed);
     step(world);
     const before = world.script.states([0])[0].memory as {
+      ok: boolean;
       possible: boolean;
       reason: string;
     };
+    expect(before.ok).toBe(true);
     expect(before.possible).toBe(true);
+    expect(before.reason).toBe("Ok");
 
     let away: { x: number; y: number } | null = null;
     for (let y = 0; y < world.terrain.height && away === null; y += 1) {
@@ -724,9 +728,11 @@ describe("scripting runtime", () => {
     world.robots.y[0] = awayCenter.y;
     step(world);
     const outside = world.script.states([0])[0].memory as {
+      ok: boolean;
       possible: boolean;
       reason: string;
     };
+    expect(outside.ok).toBe(false);
     expect(outside.possible).toBe(false);
     expect(outside.reason).toBe("out of range");
     expect(world.robots.x[0]).toBe(awayCenter.x);

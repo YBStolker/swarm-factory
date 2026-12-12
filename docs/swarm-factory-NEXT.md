@@ -93,7 +93,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - Every executor action is atomic: mine, put, take, build, construct, and craft
   never walk toward their target. They fail immediately when out of range.
   `ctx.check(intent)` previews the executor's verdict as
-  `{ possible, reason }`.
+  `{ ok, possible, reason }`.
 - Playable by hand with zero scripts.
 
 ## M2 definition of done (met)
@@ -164,6 +164,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   (distance + 16 <= 40), the hub range test runs first and the robot disc check
   is skipped, so points outside the larger field avoid the second distance
   calculation. Selecting the hub draws the 40-tile field.
+- 2026-12-12 — `ctx.check` now returns `{ ok, possible, reason }`. `ok` is the
+  primary verdict, `possible` stays as a backward-compatible alias, and `reason`
+  is `"Ok"` or a specific blocker such as `"out of range"`, `"target busy"`,
+  `"target storage full"`, `"robot full"`, or `"target empty"`. The executor's
+  own failure labels are unchanged.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the
