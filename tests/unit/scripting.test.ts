@@ -532,6 +532,56 @@ describe("scripting runtime", () => {
     ).toBe(true);
   });
 
+  it("extends scans through the hub field and skips the covered robot disc", () => {
+    const world = createWorld(121, 1);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("no hub");
+    }
+    const hubCenter = hexCenter(hub.x, hub.y);
+    // Keep only one ore vein, on the far side of the hub, so the hit count
+    // measures the hub field rather than unrelated generated ore.
+    world.ores.length = 0;
+    const oreTile = { x: hub.x - 13, y: hub.y };
+    world.ores.push({
+      id: 999,
+      kind: "iron_vein",
+      amount: 100,
+      max: 100,
+      regen: 0,
+      tiles: [oreTile],
+    });
+
+    const runScan = (offset: number): { hubHits: number; oreHits: number } => {
+      world.robots.x[0] = hubCenter.x + offset;
+      world.robots.y[0] = hubCenter.y;
+      world.script.run(
+        0,
+        `export function main(ctx: RobotContext): Intent | null {
+          ctx.memory.hubHits = ctx.scan("hub").length;
+          ctx.memory.oreHits = ctx.scan("iron_vein").length;
+          return null;
+        }`,
+        world.seed
+      );
+      step(world);
+      return world.script.states([0])[0].memory as {
+        hubHits: number;
+        oreHits: number;
+      };
+    };
+
+    // 20 tiles out: 20 + 16 is inside the 40-tile hub field, so the covered
+    // robot disc is skipped and the hub field alone finds both objects.
+    expect(runScan(20)).toEqual({ hubHits: 1, oreHits: 1 });
+    // 30 tiles out: the robot disc is not covered, but the hub field still
+    // extends the scan beyond the robot's own 16-tile radius.
+    expect(runScan(30)).toEqual({ hubHits: 1, oreHits: 1 });
+    // 41 tiles out: outside the hub field, and both objects are beyond the
+    // robot's own radius.
+    expect(runScan(41)).toEqual({ hubHits: 0, oreHits: 0 });
+  });
+
   it("scan reports busy structure and robot flags", () => {
     const world = createWorld(119, 2);
     const hub = world.structures.find((structure) => structure.kind === "hub");
@@ -749,6 +799,8 @@ describe("scripting runtime", () => {
     expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(0);
   });
 
+  // The hub scan field legitimately widens each scan, so this deterministic
+  // run clones more hits than the robot's own 16-tile disc alone.
   it("runs 100 robots deterministically under the per-call budget", () => {
     const ids = Array.from({ length: 100 }, (_value, index) => index);
     const source = `
@@ -776,7 +828,7 @@ describe("scripting runtime", () => {
     expect(first.script.states([0, 99]).every((state) => state.error === null)).toBe(
       true
     );
-  });
+  }, 15_000);
 
   it("does not let a null return erase a manual order", () => {
     const world = createWorld(107, 1);

@@ -77,6 +77,8 @@ export const COAL_FUEL = 10;
  */
 export const ROBOT_CAPACITY = 1;
 export const SCAN_RADIUS = 16;
+/** The starting hub projects a scan field 2.5 times the robot radius. */
+export const HUB_SCAN_RADIUS = SCAN_RADIUS * 2.5;
 /** One second at the fixed 20 ticks per second. */
 export const BASE_INTERACTION_TICKS = 20;
 /** Interaction time never drops below 0.2 seconds. */

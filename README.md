@@ -76,7 +76,8 @@ Clicking a robot, building, or ore vein narrows the selection to that one
 object. The selection panel pins the selected robots as working (they ignore
 separation) or resumes/stops wandering. It shows the held item, the separate
 inventory, and the current executor action. A selected robot displays its scan
-radius on the map. Selecting buildings or ore clears the robot selection; the
+radius on the map; selecting the hub shows its larger 40-tile scan field.
+Selecting buildings or ore clears the robot selection; the
 target panel shows structure buffers, storage contents, fuel, progress, and
 recipe, or a list when multiple targets are selected. Target actions use the
 active robot (the last robot selected): collect output, withdraw a chosen item
@@ -219,7 +220,10 @@ and every line is prefixed with the simulation time. Every script-visible object
 also has an informative `toString()` that renders its properties as compact
 JSON, with cycle markers for circular references. `ctx.scan("iron_vein")`
 returns one hit per ore structure; `data.amount` is the current ore and
-`data.max` is its capacity, while `pos` is the nearest vein hex.
+`data.max` is its capacity, while `pos` is the nearest vein hex. The hub
+projects a 40-tile scan field: while a robot stands inside it, scan also
+returns everything in that field, and when the robot's own 16-tile disc is
+wholly inside it the hub field alone is queried.
 
 Only a Running script is polled for intents. Run starts polling the selected
 robot's file, and Stop halts it. A manual move or tool order sets that robot to

@@ -1,6 +1,7 @@
 import {
   ITEM_INDEX,
   ITEM_KINDS,
+  HUB_SCAN_RADIUS,
   SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
   isStorageKind,
@@ -560,12 +561,106 @@ function oreTile(
   return ore === undefined ? null : nearestOreTile(world, robotId, ore);
 }
 
+/** Rounds a distance to the four-decimal grid scripts see. */
+function quantizeDistance(distance: number): number {
+  return Math.round(distance * 10000) / 10000;
+}
+
 /** Quantized centre-to-point distance used for every script-visible range. */
 function distanceToPoint(world: World, id: number, x: number, y: number): number {
   const dx = world.robots.x[id] - x;
   const dy = world.robots.y[id] - y;
+  return quantizeDistance(Math.sqrt(dx * dx + dy * dy));
+}
+
+const SCAN_RADIUS_SQ = SCAN_RADIUS * SCAN_RADIUS;
+const HUB_SCAN_RADIUS_SQ = HUB_SCAN_RADIUS * HUB_SCAN_RADIUS;
+
+interface ScanRanges {
+  hubX: number;
+  hubY: number;
+  hubActive: boolean;
+  /** True when the robot's own disc is wholly inside the hub's field. */
+  robotCovered: boolean;
+}
+
+/**
+ * Precomputes the robot's own scan disc and the hub field for one scan. The
+ * hub is fixed at the map centre, so no structure lookup is needed.
+ */
+function scanRanges(world: World, id: number): ScanRanges {
+  const hub = hexCenter(
+    Math.floor(world.terrain.width / 2),
+    Math.floor(world.terrain.height / 2)
+  );
+  const dx = world.robots.x[id] - hub.x;
+  const dy = world.robots.y[id] - hub.y;
   const distance = Math.sqrt(dx * dx + dy * dy);
-  return Math.round(distance * 10000) / 10000;
+  const hubActive = distance <= HUB_SCAN_RADIUS;
+  return {
+    hubX: hub.x,
+    hubY: hub.y,
+    hubActive,
+    robotCovered: hubActive && distance + SCAN_RADIUS <= HUB_SCAN_RADIUS,
+  };
+}
+
+/**
+ * Returns the robot distance when a point is in the robot's own scan disc or,
+ * while the robot stands in the hub field, anywhere in that field. When the
+ * robot disc is fully covered, the hub test runs first so points outside the
+ * larger field never pay for a robot-distance calculation.
+ */
+function scanDistance(
+  world: World,
+  id: number,
+  x: number,
+  y: number,
+  ranges: ScanRanges
+): number | null {
+  const robots = world.robots;
+  if (ranges.robotCovered) {
+    const hx = x - ranges.hubX;
+    const hy = y - ranges.hubY;
+    if (hx * hx + hy * hy > HUB_SCAN_RADIUS_SQ) {
+      return null;
+    }
+    const dx = robots.x[id] - x;
+    const dy = robots.y[id] - y;
+    return quantizeDistance(Math.sqrt(dx * dx + dy * dy));
+  }
+
+  const dx = robots.x[id] - x;
+  const dy = robots.y[id] - y;
+  const robotDistanceSq = dx * dx + dy * dy;
+  if (robotDistanceSq <= SCAN_RADIUS_SQ) {
+    return quantizeDistance(Math.sqrt(robotDistanceSq));
+  }
+  if (!ranges.hubActive) {
+    return null;
+  }
+  const hx = x - ranges.hubX;
+  const hy = y - ranges.hubY;
+  if (hx * hx + hy * hy > HUB_SCAN_RADIUS_SQ) {
+    return null;
+  }
+  return quantizeDistance(Math.sqrt(robotDistanceSq));
+}
+
+/** Checks the nearest covered tile against the combined scan range. */
+function scannedTile(
+  world: World,
+  id: number,
+  tile: TilePoint,
+  ranges: ScanRanges
+): {
+  tile: TilePoint;
+  point: { x: number; y: number };
+  distance: number;
+} | null {
+  const point = hexCenter(tile.x, tile.y);
+  const distance = scanDistance(world, id, point.x, point.y, ranges);
+  return distance === null ? null : { tile, point, distance };
 }
 
 /** Scans robots, structures, and resource tiles within the robot's radius. */
@@ -583,6 +678,7 @@ function scanWorld(
     data: ScriptValue;
   }> = [];
   const robots = world.robots;
+  const ranges = scanRanges(world, id);
 
   if (kind === "robot") {
     for (let other = 0; other < robots.count; other += 1) {
@@ -590,8 +686,8 @@ function scanWorld(
         continue;
       }
       const point = { x: robots.x[other], y: robots.y[other] };
-      const distance = distanceToPoint(world, id, point.x, point.y);
-      if (distance > SCAN_RADIUS) {
+      const distance = scanDistance(world, id, point.x, point.y, ranges);
+      if (distance === null) {
         continue;
       }
       hits.push({
@@ -607,21 +703,24 @@ function scanWorld(
       if (ore.kind !== kind) {
         continue;
       }
-      const tile = nearestOreTile(world, id, ore);
-      const point = hexCenter(tile.x, tile.y);
-      const distance = distanceToPoint(world, id, point.x, point.y);
-      if (distance > SCAN_RADIUS) {
+      const hit = scannedTile(
+        world,
+        id,
+        nearestOreTile(world, id, ore),
+        ranges
+      );
+      if (hit === null) {
         continue;
       }
       hits.push({
         id: RESOURCE_ID_BASE + ore.id,
         kind,
-        point,
-        distance,
+        point: hit.point,
+        distance: hit.distance,
         data: frozenObject([
           ["amount", ore.amount],
           ["max", ore.max],
-          ["busy", tileBusy(world, tile.x, tile.y)],
+          ["busy", tileBusy(world, hit.tile.x, hit.tile.y)],
         ]),
       });
     }
@@ -630,20 +729,23 @@ function scanWorld(
       if (structure.kind !== kind) {
         continue;
       }
-      const tile = nearestStructureTile(world, id, structure);
-      const point = hexCenter(tile.x, tile.y);
-      const distance = distanceToPoint(world, id, point.x, point.y);
-      if (distance > SCAN_RADIUS) {
+      const hit = scannedTile(
+        world,
+        id,
+        nearestStructureTile(world, id, structure),
+        ranges
+      );
+      if (hit === null) {
         continue;
       }
       hits.push({
         id: structure.id,
         kind,
-        point,
-        distance,
+        point: hit.point,
+        distance: hit.distance,
         data: structureData(
           structure,
-          tileBusy(world, tile.x, tile.y)
+          tileBusy(world, hit.tile.x, hit.tile.y)
         ),
       });
     }

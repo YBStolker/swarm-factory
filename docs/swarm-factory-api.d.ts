@@ -130,8 +130,13 @@
  *
  * One argument: the kind of object you are looking for. There is no radius
  * argument, because range is a property of the scanner, not of the question.
- * A robot sees ctx.scanRadius tiles. Better chassis, and later sensor modules,
- * widen it. A script cannot ask to see further than its body allows.
+ * A robot sees ctx.scanRadius tiles. The starting hub projects a 40-tile scan
+ * field; while the robot stands inside it, scan also returns everything in
+ * that field. When the robot's own 16-tile disc lies wholly inside the hub
+ * field, only the hub field is queried. Better chassis, and later sensor
+ * modules, widen the robot's own radius. Hits found only through the hub field
+ * can have a distance greater than ctx.scanRadius; distance is always measured
+ * from the robot.
  *
  * The result contains every matching object in range, nearest first, ties
  * broken by id so the order is deterministic. It is an empty array when
@@ -579,7 +584,8 @@ interface RobotContext {
 
   /**
    * How far this robot can see, in tiles. A stat of the chassis, not a
-   * per-call choice. Read it when you need to decide whether to move first.
+   * per-call choice. The hub's larger 40-tile field is separate and applies
+   * while the robot stands inside it.
    */
   readonly scanRadius: number;
 
@@ -622,7 +628,8 @@ interface RobotContext {
   has(item: ItemKind, n: number): boolean;
 
   /**
-   * Every object of the given kind within ctx.scanRadius, nearest first.
+   * Every object of the given kind within ctx.scanRadius or, while the robot
+   * is inside the hub's 40-tile field, anywhere in that field; nearest first.
    * Takes a WorldKind, so item kinds are rejected at compile time. The kind
    * argument also decides the shape of each hit's `data`.
    * Empty array when nothing is in range. Excludes the scanning robot.

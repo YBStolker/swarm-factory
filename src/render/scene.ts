@@ -11,6 +11,7 @@ import {
   ITEM_INDEX,
   ITEM_KINDS,
   ITEM_COUNT,
+  HUB_SCAN_RADIUS,
   RECIPES_BY_ID,
   SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
@@ -331,6 +332,12 @@ export async function createScene(
   const robotTexture = makeCircleTexture();
   const ringTexture = makeRingTexture();
   const scanRangeTexture = makeScanRangeTexture();
+  const hubScanRange = new Sprite(scanRangeTexture);
+  hubScanRange.anchor.set(0.5);
+  hubScanRange.width = HUB_SCAN_RADIUS * TILE * 2;
+  hubScanRange.height = HUB_SCAN_RADIUS * TILE * 2;
+  hubScanRange.visible = false;
+  scanRangeLayer.addChild(hubScanRange);
   const robotSprites: Sprite[] = [];
   const ringSprites: Sprite[] = [];
   const scanRangeSprites: Sprite[] = [];
@@ -918,6 +925,24 @@ export async function createScene(
 
     overlayLayer.clear();
     ensureRobotSprites(currentCount);
+
+    const hubTarget =
+      selectedTargetKind === "structure" && selectedTiles.length === 1
+        ? structureAtTile(selectedTiles[0].x, selectedTiles[0].y)
+        : null;
+    const hubSelected = hubTarget !== null && hubTarget.kind === "hub";
+    hubScanRange.visible = hubSelected;
+    if (hubSelected) {
+      hubScanRange.position.set(
+        hexPixelX(hubTarget.x),
+        hexPixelY(hubTarget.x, hubTarget.y)
+      );
+      hubScanRange.tint = (colorblind
+        ? COLORBLIND_ROBOT_COLORS
+        : ROBOT_COLORS
+      ).selected;
+      hubScanRange.alpha = 0.6;
+    }
 
     const view = camera.visibleBounds(app.screen.width, app.screen.height);
     cullChunks(view);

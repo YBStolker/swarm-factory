@@ -157,6 +157,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   narrows to one object. Multiple structures or veins are listed in the target
   panel, and target actions require a single target. This supersedes the earlier
   one-object box selection rule.
+- 2026-12-12 — The hub projects a 40-tile scan field, 2.5 times the robot's
+  16-tile radius. While a robot stands inside the field, scan covers the union
+  of its own disc and the hub field; multi-hex targets are included when any
+  covered tile is in range. When the robot disc lies wholly inside the hub field
+  (distance + 16 <= 40), the hub range test runs first and the robot disc check
+  is skipped, so points outside the larger field avoid the second distance
+  calculation. Selecting the hub draws the 40-tile field.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the
