@@ -89,16 +89,19 @@ capacity instead of processing state.
   movement and most building placement; drills are the exception and sit on the
   vein. Each hex adds 200 capacity. A vein starts full, regenerates slowly while
   it still has ore, and disappears forever when depleted. Drills mine the vein
-  under them and stop when it is exhausted.
+  under them and stop when it is exhausted. Robots mine from an entirely free
+  hex beside the vein.
 - **Structures.** The fixed starting hub (7 hexes, 600 storage), drill (3 iron
   plate), furnace (6 iron plate), assembler (8 iron plate + 4 iron gear +
   2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
-  pathfinding and robot movement; the hub cannot be built or deconstructed.
+  pathfinding and robot movement; the hub cannot be built or deconstructed. A
+  robot uses a structure from an entirely free neighbouring hex, so a
+  single-hex structure serves at most six robots at once.
 - **Construction plans.** Placing a structure creates a plan, not a finished
   building. Plans occupy their tile, block other plans, and accept only the
   exact build-cost items up to their recipe amounts. Once every material is
   delivered, any robot in range can finish the plan; the stored materials are
-  consumed and the building starts working. Robot `ctx.build(kind, tile)` also
+  consumed and the building starts working. Robot `ctx.build(kind, point)` also
   places a plan, while `ctx.construct(id)` finishes a supplied one.
 - **Recipes.** Furnace: iron/copper ore → plate. Assembler: iron gear, copper
   wire, circuit. Assemblers fix their recipe at build time. Producers keep their
@@ -120,7 +123,7 @@ capacity instead of processing state.
   intact.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
   2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
-  "robot", tile)` pays from the building robot's cargo. New robots start idle
+  "robot", point)` pays from the building robot's cargo. New robots start idle
   with their own blank script, ready to be selected and programmed.
 - **Holding and inventory.** Every robot has one holding slot and a separate
   inventory. The base chassis has **zero inventory spaces**: inventory space is
@@ -162,13 +165,14 @@ depleted vein is removed for good.
 Robot orders carry a target identity, progress, and done/failed reason. A
 different target preempts the current action; re-issuing the same target
 preserves progress. Script intents are atomic: they never walk toward their
-target. If the target is outside interaction range, the intent fails
-immediately with "out of range"; the script must move first.
+target. If the robot is not standing in an entirely free hex next to the
+target, the intent fails immediately with "out of range"; the script must move
+first.
 
-Manual right-click orders are contextual: ore is mined, storage is loaded or
-unloaded, and empty ground is a move. Context actions walk into range first and
-then finish the task. Working robots are immovable, and actions are visible in
-the info view.
+Manual right-click orders are contextual: storage is loaded or unloaded, other
+structures are approached, ore is mined, and empty ground is a move. Context
+actions walk to a free adjacent hex first and then finish the task. Working
+robots are immovable, and actions are visible in the info view.
 
 ## Scripting
 
@@ -180,7 +184,10 @@ its own module instance; two robots running the same source never share state.
 The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 `distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `construct`, `craft`,
 `check`, `wait`, `log`,
-`random`, `time`, and `memory`. `build` accepts structures and `"robot"`. The
+`random`, `time`, and `memory`. `moveTo` and scan positions are exact points;
+robots stop anywhere. `isInRange` means an entirely free neighbouring hex, and
+`build` uses the hex containing its point argument. `build` accepts structures
+and `"robot"`. The
 script chooses targets and timing; the executor runs one intent per robot and
 preserves progress when the same intent is returned again. `ctx.log(value)`
 accepts any value: strings print as-is, other values print as indented JSON,
@@ -292,9 +299,12 @@ lang worker
   world-state message carries the smaller economy payload.
 - **Spatial hash.** Rebuilt from a tick-start snapshot, so separation is
   order-independent. Neighbours are visited by `(distance, id)`. Nearby robots
-  scale desired speed down to 25% and add a smoothed repulsion term, so crowds
-  compress and flow instead of stopping dead. Group move orders claim distinct
-  nearby hexes to avoid everyone fighting for one tile.
+  scale desired speed down and add a smoothed repulsion term, so crowds
+  compress and flow instead of stopping dead. Repulsion that pushes directly
+  against the chosen route is discarded, so a crowd cannot cancel forward
+  progress. Movement targets are exact points; A* remains an internal route
+  planner around blocked hexes, and robots skip waypoints instead of snapping
+  onto them.
 - **Hex A* + cache.** Six-connected flat-top hexes with hex-distance heuristic
   and `(f, h, node)` tie-breaking. Structures feed a blocking predicate and a
   path cache version. Eight searches run per tick. Movement ignores the waypoint

@@ -857,7 +857,7 @@ function Diagnostics({
 function actionFailureHelp(reason: number): string {
   switch (reason) {
     case 1:
-      return "Out of range. Move closer before acting; ctx.mine does not walk.";
+      return "Out of range. Stand in a free hex next to it; ctx.mine does not walk.";
     case 2:
       return "No target there. The resource may be empty or the structure removed.";
     case 3:

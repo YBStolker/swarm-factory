@@ -104,17 +104,22 @@
  * ===========================================================================
  * MOVEMENT AND CROWDING
  *
- * Robots move continuously and they collide. They push each other apart, so a
- * crowd slows them down, but they never block each other: every command
- * completes eventually, and no pair of scripts can deadlock.
+ * Robots move continuously. A move target is a point, not a tile, and the
+ * robot stops at that exact point. They collide with rock, ore, and structures,
+ * but not with each other: they push each other apart, so a crowd slows them
+ * down, but they never block each other. Every move command completes
+ * eventually, and no pair of scripts can deadlock.
  *
  * Congestion is therefore a layout problem, not a script problem. You fix it by
  * spreading the work out, building a second furnace, or moving the ore — not by
  * adding checks to main(). A worked robot (mining, putting, taking) cannot be
- * shoved off its tile, so a crowd will flow around it rather than through it.
+ * shoved off its hex, so a crowd will flow around it rather than through it.
  *
- * ctx.pos is the tile containing the robot's centre, because tiles are the unit
- * scripts reason in. distanceTo and the ranges measure between centres.
+ * Interaction is hex-based even though movement is not. To use a structure or
+ * mine a vein, the robot must stand in an entirely free hex next to it. A
+ * single-hex structure has six neighbouring hexes, so at most six robots can
+ * use it at once, each from its own hex. ctx.pos is the robot's exact position;
+ * scan hits carry exact positions too, so moveTo(hit.pos) walks to the object.
  *
  * ===========================================================================
  * SCANNING
@@ -133,8 +138,10 @@
  * The scanning robot is not included in its own results.
  *
  * An ore vein is one hit even when it spans several hexes. Its `pos` is the
- * nearest vein hex, and `data.amount` / `data.max` are the current ore and the
- * capacity it regenerates toward.
+ * exact centre of the nearest vein hex, and `data.amount` / `data.max` are the
+ * current ore and the capacity it regenerates toward. A multi-hex structure's
+ * `pos` is likewise the nearest covered hex centre; a robot's `pos` is its
+ * exact position. `moveTo(hit.pos)` therefore walks to the object.
  *
  * Every hit carries a `data` object with the details of that kind of thing:
  * ore left in a vein, buffers and progress in a structure, cargo in a robot.
@@ -221,19 +228,21 @@
  * ===========================================================================
  * RANGE: SEEING VERSUS TOUCHING
  *
- * Two ranges, both properties of the robot, neither ever passed as an argument.
+ * One range is a property of the robot, and one rule is spatial.
  *
- *   ctx.scanRadius      how far it can see      (scan)
- *   ctx.interactRadius  how far it can act from (mine, and later put/take/build)
+ *   ctx.scanRadius   how far it can see (scan)
  *
- * Both are circles, measured from the robot's centre to the other object's
- * centre, in tiles. Not tile counts, and not squares. A robot standing in the
- * middle of a hex therefore reaches the six adjacent hexes, and a
- * multi-tile resource is measured to its nearest remaining tile.
+ * Scanning is a circle measured from the robot's centre. Interaction is not a
+ * radius: a robot can only act on a structure or vein from an entirely free hex
+ * next to it. The six hexes around a single-hex structure are six slots, one
+ * robot each, so at most six robots can use it at once. A hex is free when it
+ * has no other robot in it (or walking into it) and no blocking terrain or
+ * structure.
  *
- * mine() refuses to act on a target outside interactRadius and fails with
- * "out of range". It does not walk for you. isInRange(id) asks the executor's
- * own question, so a script can look before it leaps:
+ * mine(), put(), take(), and construct() refuse to act when the robot is not in
+ * such a hex, and fail with "out of range". They do not walk for you.
+ * isInRange(id) asks the executor's own question, so a script can look before
+ * it leaps:
  *
  *   if (!ctx.isInRange(vein.id)) {
  *     return ctx.moveTo(vein.pos);
@@ -257,11 +266,11 @@
  * Every command takes an explicit target. The script decides which target to
  * act on, in what order, and under what conditions.
  *
- *   moveTo(tile)        walk to a tile
+ *   moveTo(point)       walk to a point and stop there
  *   mine(id)            mine a resource you are already in range of
  *   put(id, item)       insert items into a structure in range
  *   take(id, item)      withdraw items from a structure in range
- *   build(kind, tile)   place a construction plan on a tile
+ *   build(kind, point)  place a construction plan on the containing hex
  *   construct(id)       finish a fully supplied construction plan
  *   craft(recipe)       hand-craft from reachable inputs, holding the product
  *
@@ -316,11 +325,18 @@
  * ===========================================================================
  */
 
-/** A tile coordinate on the flat-top hex grid. Hexes have a 32 px radius. */
-interface Tile {
+/**
+ * A point in world tile units. Hex centres sit at fractional coordinates; an
+ * integer pair is an ordinary point, not a tile index. Use scan hits' `pos` to
+ * target a specific object.
+ */
+interface Point {
   readonly x: number;
   readonly y: number;
 }
+
+/** @deprecated Use Point. Kept so older annotations still compile. */
+type Tile = Point;
 
 /** Every item in the MVP. */
 type ItemKind =
@@ -446,8 +462,8 @@ interface ObjectDataMap {
 interface ScanHit<K extends WorldKind = WorldKind> {
   readonly id: ObjectId;
   readonly kind: K;
-  /** For a multi-tile resource, the nearest remaining tile. */
-  readonly pos: Tile;
+  /** For a multi-tile object, the centre of the nearest covered hex. */
+  readonly pos: Point;
   /** Euclidean distance from the scanner's centre, in tiles. */
   readonly distance: number;
   /**
@@ -502,8 +518,8 @@ interface RobotContext {
   /** Stable id. Also the evaluation order: lower ids are evaluated first. */
   readonly id: ObjectId;
 
-  /** The tile containing the robot's centre. Mutating it has no effect. */
-  readonly pos: Tile;
+  /** The robot's exact position in world tile units. Frozen. */
+  readonly pos: Point;
 
   /**
    * How many of the item the robot is carrying, including the holding slot.
@@ -527,13 +543,6 @@ interface RobotContext {
    * per-call choice. Read it when you need to decide whether to move first.
    */
   readonly scanRadius: number;
-
-  /**
-   * How far this robot can act from, in tiles, centre to centre. The starting
-   * chassis is 1.8 - enough to reach the six adjacent hex centres at sqrt(3)
-   * tiles - so the hex it stands on and every neighbour are reachable.
-   */
-  readonly interactRadius: number;
 
   /** null when idle. */
   readonly action: RunningAction | null;
@@ -574,14 +583,16 @@ interface RobotContext {
   scan<K extends WorldKind>(kind: K): ScanHit<K>[];
 
   /**
-   * True when the object is within ctx.interactRadius — the same test the
-   * executor applies before mine() will run. Returns false for ids that no
-   * longer exist, so a stale hit is never treated as reachable.
+   * True when the robot stands in an entirely free hex adjacent to the object.
+   * That is the same test the executor applies before mine(), put(), take(), or
+   * construct() will run. A single-hex structure has six such hexes, so at most
+   * six robots can use it at once. Returns false for ids that no longer exist,
+   * so a stale hit is never treated as reachable.
    */
   isInRange(id: ObjectId): boolean;
 
-  /** Euclidean distance from the robot's centre to the tile's centre. */
-  distanceTo(tile: Tile): number;
+  /** Euclidean distance from the robot's centre to the point, in tiles. */
+  distanceTo(point: Point): number;
 
   // --- Commands -----------------------------------------------------------
   // Each returns an Intent. Re-returning the same target is a no-op, so a
@@ -602,17 +613,18 @@ interface RobotContext {
   wait(ms: number): Intent;
 
   /**
-   * Walk to a tile. Fails if unreachable. Other robots never block it; a crowd
-   * only slows it down, so it always arrives eventually.
+   * Walk to an exact point. Robots move continuously, so the robot stops where
+   * you asked instead of snapping to a hex centre. Fails if unreachable. Other
+   * robots never block it; a crowd only slows it down.
    */
-  moveTo(tile: Tile): Intent;
+  moveTo(point: Point): Intent;
 
   /**
-   * Mine a resource you are already in range of. Requires the target to be
-   * within ctx.interactRadius; otherwise it fails with "out of range" and the
-   * robot does not move. Use isInRange to check first. Extracts as much as
-   * fits in the holding slot and inventory. Fails if the robot is full or the
-   * resource is exhausted.
+   * Mine a resource you are already in range of. Requires the robot to stand in
+   * an entirely free hex adjacent to the vein; otherwise it fails with "out of
+   * range" and the robot does not move. Use isInRange to check first. Extracts
+   * as much as fits in the holding slot and inventory. Fails if the robot is
+   * full or the resource is exhausted.
    */
   mine(id: ObjectId): Intent;
 
@@ -627,22 +639,23 @@ interface RobotContext {
   take(id: ObjectId, item: ItemKind, n?: number): Intent;
 
   /**
-   * Place a construction plan at a tile in interaction range, or build a robot
+   * Place a construction plan at the hex containing the point, or build a robot
    * directly from carried items. Plans are free to place; supplying their exact
    * build cost and then calling construct finishes them. Assembler plans
    * require a recipe.
    */
-  build(kind: BuildKind, tile: Tile, recipe?: RecipeId): Intent;
+  build(kind: BuildKind, point: Point, recipe?: RecipeId): Intent;
 
   /**
-   * Finish a fully supplied construction plan in interaction range. Fails while
-   * the plan is missing materials or the robot is out of range.
+   * Finish a fully supplied construction plan in interaction range. Requires a
+   * free adjacent hex; fails while the plan is missing materials or the robot
+   * is out of range.
    */
   construct(id: ObjectId): Intent;
 
   /**
    * Hand-craft a recipe. The robot must reach every input through its holding
-   * slot, its inventory, or storage containers within interaction range. Its
+   * slot, its inventory, or storage containers adjacent to its free hex. Its
    * hands must be empty or holding one of the recipe inputs. The finished
    * product ends up in the holding slot; multi-unit output overflows into free
    * inventory space. Hand-crafting ignores station and fuel requirements;

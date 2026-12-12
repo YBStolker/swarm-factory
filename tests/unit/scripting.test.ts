@@ -43,7 +43,7 @@ const MINE_AND_DELIVER = `
   }
 `;
 
-/** Finds the iron vein closest to the robot and two free tiles beside it. */
+/** Finds the iron vein closest to the robot plus free adjacent tiles. */
 function findMineSite(world: World): {
   vein: { x: number; y: number };
   robot: { x: number; y: number };
@@ -57,8 +57,9 @@ function findMineSite(world: World): {
       if (world.terrain.get(x, y) !== 1) {
         continue;
       }
-      const dx = x - robot.x;
-      const dy = y - robot.y;
+      const center = hexCenter(x, y);
+      const dx = center.x - robot.x;
+      const dy = center.y - robot.y;
       const distance = dx * dx + dy * dy;
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -69,33 +70,39 @@ function findMineSite(world: World): {
   if (best === null) {
     throw new Error("no iron vein");
   }
-  const free: Array<{ x: number; y: number }> = [];
-  for (let radius = 1; radius <= 8 && free.length < 2; radius += 1) {
-    for (let y = best.y - radius; y <= best.y + radius; y += 1) {
+
+  /** True when a hex can host a robot and is not part of a structure. */
+  const free = (tile: { x: number; y: number }): boolean =>
+    !world.terrain.isBlocked(tile.x, tile.y) &&
+    !world.structureAt.has(tile.y * world.terrain.width + tile.x);
+
+  const robotTile = hexNeighbors(best.x, best.y).find(free);
+  if (robotTile === undefined) {
+    throw new Error("no free tile beside the vein");
+  }
+
+  let furnaceTile: { x: number; y: number } | null = null;
+  for (let radius = 2; radius <= 8 && furnaceTile === null; radius += 1) {
+    for (let y = best.y - radius; y <= best.y + radius && furnaceTile === null; y += 1) {
       for (let x = best.x - radius; x <= best.x + radius; x += 1) {
-        if (world.terrain.get(x, y) === ROCK) {
+        const tile = { x, y };
+        if (!free(tile)) {
           continue;
         }
-        if (world.structureAt.has(y * world.terrain.width + x)) {
+        if (tile.x === robotTile.x && tile.y === robotTile.y) {
           continue;
         }
-        if (free.some((tile) => tile.x === x && tile.y === y)) {
-          continue;
-        }
-        free.push({ x, y });
-        if (free.length >= 2) {
+        if (hexNeighbors(tile.x, tile.y).some(free)) {
+          furnaceTile = tile;
           break;
         }
       }
-      if (free.length >= 2) {
-        break;
-      }
     }
   }
-  if (free.length < 2) {
-    throw new Error("no free tiles beside the vein");
+  if (furnaceTile === null) {
+    throw new Error("no free furnace tile near the vein");
   }
-  return { vein: best, robot: free[0], furnace: free[1] };
+  return { vein: best, robot: robotTile, furnace: furnaceTile };
 }
 
 /** Moves a robot to a tile and clears any manual action before deploying. */
@@ -131,7 +138,14 @@ function placeFurnace(world: World, x: number, y: number): void {
   });
   applyOrders(world);
 
-  const neighbor = hexNeighbors(x, y)[0];
+  const neighbor = hexNeighbors(x, y).find(
+    (entry) =>
+      !world.terrain.isBlocked(entry.x, entry.y) &&
+      !world.structureAt.has(entry.y * world.terrain.width + entry.x)
+  );
+  if (neighbor === undefined) {
+    throw new Error("no free tile beside the furnace");
+  }
   const center = hexCenter(neighbor.x, neighbor.y);
   world.robots.x[0] = center.x;
   world.robots.y[0] = center.y;
@@ -350,7 +364,7 @@ describe("scripting runtime", () => {
     });
     const approach = hexNeighbors(target.x, target.y).find(
       (tile) =>
-        world.terrain.get(tile.x, tile.y) !== ROCK &&
+        !world.terrain.isBlocked(tile.x, tile.y) &&
         !world.structureAt.has(tile.y * world.terrain.width + tile.x)
     );
     expect(approach).toBeDefined();
@@ -365,10 +379,11 @@ describe("scripting runtime", () => {
     world.robots.addCargo(0, "iron_gear", 4);
     world.robots.addCargo(0, "circuit", 1);
     world.robots.addCargo(0, "copper_wire", 2);
+    const targetCenter = hexCenter(target.x, target.y);
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.build("robot", { x: ${target.x}, y: ${target.y} });
+        return ctx.build("robot", { x: ${targetCenter.x}, y: ${targetCenter.y} });
       }`,
       "builder",
       world.seed
@@ -384,10 +399,11 @@ describe("scripting runtime", () => {
 
   it("marks a manual move as controlled and stopped on arrival", () => {
     const world = createWorld(113, 1);
+    const scriptTarget = hexCenter(20, 20);
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.moveTo({ x: 20, y: 20 });
+        return ctx.moveTo({ x: ${scriptTarget.x}, y: ${scriptTarget.y} });
       }`,
       "wanderer",
       world.seed
@@ -406,7 +422,13 @@ describe("scripting runtime", () => {
         world.terrain.isBlocked(x, y) ||
         world.structureAt.has(y * world.terrain.width + x)
     );
-    queueOrder(world, { kind: "move", ids: [0], x: target.x, y: target.y });
+    const targetCenter = hexCenter(target.x, target.y);
+    queueOrder(world, {
+      kind: "move",
+      ids: [0],
+      x: targetCenter.x,
+      y: targetCenter.y,
+    });
     step(world);
     expect(world.robots.goalX[0]).toBe(target.x);
     expect(world.robots.goalY[0]).toBe(target.y);
@@ -475,6 +497,7 @@ describe("scripting runtime", () => {
         if (vein !== undefined) {
           ctx.memory.amount = vein.data.amount;
           ctx.memory.max = vein.data.max;
+          ctx.memory.pos = vein.pos;
         }
         return null;
       }`,
@@ -484,9 +507,16 @@ describe("scripting runtime", () => {
     const memory = world.script.states([0])[0].memory as {
       amount: number;
       max: number;
+      pos: { x: number; y: number };
     };
     expect(memory.amount).toBe(123);
     expect(memory.max).toBe(ore.max);
+    expect(
+      ore.tiles.some((entry) => {
+        const center = hexCenter(entry.x, entry.y);
+        return center.x === memory.pos.x && center.y === memory.pos.y;
+      })
+    ).toBe(true);
   });
 
   it("prefixes every log line with simulation time", () => {
@@ -587,17 +617,18 @@ describe("scripting runtime", () => {
     });
     const spot = hexNeighbors(target.x, target.y).find(
       (neighbor) =>
-        world.terrain.get(neighbor.x, neighbor.y) !== ROCK &&
+        !world.terrain.isBlocked(neighbor.x, neighbor.y) &&
         !world.structureAt.has(neighbor.y * world.terrain.width + neighbor.x)
     );
     expect(spot).toBeDefined();
     if (spot !== undefined) {
       placeRobot(world, 0, spot.x, spot.y);
     }
+    const targetCenter = hexCenter(target.x, target.y);
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.build("chest", { x: ${target.x}, y: ${target.y} });
+        return ctx.build("chest", { x: ${targetCenter.x}, y: ${targetCenter.y} });
       }`,
       "planner",
       world.seed

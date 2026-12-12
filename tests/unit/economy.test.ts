@@ -11,6 +11,7 @@ import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import {
   applyOrders,
   createWorld,
+  inRangeAt,
   queueOrder,
   resourceAmount,
   resourceKindAt,
@@ -88,6 +89,45 @@ function freeTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
     }
     return false;
   });
+}
+
+/** Finds a free tile whose six neighbours are all free and in bounds. */
+function openTile(world: World, cx = 64, cy = 64): { x: number; y: number } {
+  for (let radius = 0; radius <= 20; radius += 1) {
+    for (let y = cy - radius; y <= cy + radius; y += 1) {
+      for (let x = cx - radius; x <= cx + radius; x += 1) {
+        if (
+          x < 0 ||
+          y < 0 ||
+          x >= world.terrain.width ||
+          y >= world.terrain.height
+        ) {
+          continue;
+        }
+        if (
+          world.terrain.isBlocked(x, y) ||
+          world.structureAt.has(y * world.terrain.width + x)
+        ) {
+          continue;
+        }
+        const neighbors = hexNeighbors(x, y);
+        if (
+          neighbors.every(
+            (tile) =>
+              tile.x >= 0 &&
+              tile.y >= 0 &&
+              tile.x < world.terrain.width &&
+              tile.y < world.terrain.height &&
+              !world.terrain.isBlocked(tile.x, tile.y) &&
+              !world.structureAt.has(tile.y * world.terrain.width + tile.x)
+          )
+        ) {
+          return { x, y };
+        }
+      }
+    }
+  }
+  throw new Error("no open tile");
 }
 
 /** Returns the first map tile containing the requested resource kind. */
@@ -559,7 +599,13 @@ describe("economy", () => {
     const world = createWorld(25, 4);
     clearCargo(world);
     const ore = nearestResourceTile(world, "iron");
-    queueOrder(world, { kind: "context", ids: [0], x: ore.x, y: ore.y });
+    const oreCenter = hexCenter(ore.x, ore.y);
+    queueOrder(world, {
+      kind: "context",
+      ids: [0],
+      x: oreCenter.x,
+      y: oreCenter.y,
+    });
     applyOrders(world);
     expect(world.script.statusOf(0)).toBe("controlled");
 
@@ -604,7 +650,13 @@ describe("economy", () => {
     world.robots.clearAction(0);
 
     const coalBefore = hub.input[ITEM_INDEX.coal];
-    queueOrder(world, { kind: "context", ids: [0], x: hub.x, y: hub.y });
+    const hubCenter = hexCenter(hub.x, hub.y);
+    queueOrder(world, {
+      kind: "context",
+      ids: [0],
+      x: hubCenter.x,
+      y: hubCenter.y,
+    });
     applyOrders(world);
     expect(world.script.statusOf(0)).toBe("controlled");
 
@@ -618,7 +670,12 @@ describe("economy", () => {
     step(world);
     expect(world.script.statusOf(0)).toBe("stopped");
 
-    queueOrder(world, { kind: "context", ids: [0], x: hub.x, y: hub.y });
+    queueOrder(world, {
+      kind: "context",
+      ids: [0],
+      x: hubCenter.x,
+      y: hubCenter.y,
+    });
     applyOrders(world);
     expect(world.script.statusOf(0)).toBe("controlled");
     ticks = 0;
@@ -629,6 +686,112 @@ describe("economy", () => {
     expect(world.robots.cargoCount(0)).toBeGreaterThan(0);
     step(world);
     expect(world.script.statusOf(0)).toBe("stopped");
+  });
+
+  it("lets six robots use a single-hex structure from distinct free hexes", () => {
+    const world = createWorld(27, 8);
+    const tile = openTile(world);
+    place(world, "chest", tile.x, tile.y);
+    const chest = world.structureAt.get(tile.y * world.terrain.width + tile.x);
+    expect(chest?.kind).toBe("chest");
+
+    const neighbors = hexNeighbors(tile.x, tile.y);
+    for (let id = 0; id < 6; id += 1) {
+      const center = hexCenter(neighbors[id].x, neighbors[id].y);
+      world.robots.x[id] = center.x;
+      world.robots.y[id] = center.y;
+      world.robots.clearPath(id);
+      world.robots.clearAction(id);
+      expect(inRangeAt(world, id, tile.x, tile.y)).toBe(true);
+    }
+
+    const far = world.terrain.nearestFree(
+      tile.x + 4,
+      tile.y,
+      6,
+      (x, y) =>
+        world.terrain.isBlocked(x, y) ||
+        world.structureAt.has(y * world.terrain.width + x) ||
+        neighbors.some((entry) => entry.x === x && entry.y === y)
+    );
+    for (const id of [6, 7]) {
+      const center = hexCenter(far.x, far.y);
+      world.robots.x[id] = center.x;
+      world.robots.y[id] = center.y;
+      world.robots.clearPath(id);
+      world.robots.clearAction(id);
+    }
+    expect(inRangeAt(world, 7, tile.x, tile.y)).toBe(false);
+
+    // Sharing a neighbour hex means that hex is not entirely free.
+    const shared = hexCenter(neighbors[0].x, neighbors[0].y);
+    world.robots.x[7] = shared.x + 0.1;
+    world.robots.y[7] = shared.y;
+    expect(inRangeAt(world, 7, tile.x, tile.y)).toBe(false);
+    expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
+  });
+
+  it("sends six robots to a single-hex structure and rejects the seventh", () => {
+    const world = createWorld(28, 7);
+    const tile = openTile(world);
+    place(world, "chest", tile.x, tile.y);
+    const chest = world.structureAt.get(tile.y * world.terrain.width + tile.x);
+    if (chest === undefined) {
+      throw new Error("no chest");
+    }
+    clearCargo(world);
+    grantInventory(world, 10);
+    const parking = new Set<number>();
+    for (let id = 0; id < world.robots.count; id += 1) {
+      const spot = world.terrain.nearestFree(
+        tile.x + 10 + id,
+        tile.y + 10,
+        12,
+        (x, y) => {
+          const key = y * world.terrain.width + x;
+          return (
+            parking.has(key) ||
+            world.terrain.isBlocked(x, y) ||
+            world.structureAt.has(key)
+          );
+        }
+      );
+      parking.add(spot.y * world.terrain.width + spot.x);
+      const center = hexCenter(spot.x, spot.y);
+      world.robots.x[id] = center.x;
+      world.robots.y[id] = center.y;
+      world.robots.clearPath(id);
+      world.robots.clearAction(id);
+      world.robots.addCargo(id, "coal", 1);
+    }
+
+    const chestCenter = hexCenter(tile.x, tile.y);
+    queueOrder(world, {
+      kind: "context",
+      ids: allIds(world),
+      x: chestCenter.x,
+      y: chestCenter.y,
+    });
+    applyOrders(world);
+    expect(world.robots.actionPhase[6]).toBe(PHASE_FAILED);
+    expect(world.robots.actionReason[6]).toBe(REASON_OUT_OF_RANGE);
+
+    run(world, 500);
+    expect(chest.input[ITEM_INDEX.coal]).toBe(6);
+
+    const slots = new Set<number>();
+    for (let id = 0; id < 6; id += 1) {
+      const robotTile = hexTileAt(world.robots.x[id], world.robots.y[id]);
+      const key = robotTile.y * world.terrain.width + robotTile.x;
+      expect(slots.has(key)).toBe(false);
+      slots.add(key);
+      expect(
+        hexNeighbors(tile.x, tile.y).some(
+          (neighbor) =>
+            neighbor.x === robotTile.x && neighbor.y === robotTile.y
+        )
+      ).toBe(true);
+    }
   });
 
   it("groups ore into one-to-seven-hex structures", () => {

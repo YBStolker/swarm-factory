@@ -3,7 +3,7 @@ import { hashWorld } from "../../src/sim/hash";
 import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
 import { ITEM_INDEX, ITEM_KINDS, STARTING_KIT } from "../../src/content";
 import { ROCK } from "../../src/sim/terrain";
-import { hexNeighbors, hexTileAt } from "../../src/sim/hex";
+import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
 
 /** Runs a seeded world without orders and returns its final state hash. */
@@ -169,7 +169,13 @@ describe("world", () => {
         world.structureAt.has(y * world.terrain.width + x)
     );
 
-    queueOrder(world, { kind: "move", ids: [id], x: goal.x, y: goal.y });
+    const goalCenter = hexCenter(goal.x, goal.y);
+    queueOrder(world, {
+      kind: "move",
+      ids: [id],
+      x: goalCenter.x,
+      y: goalCenter.y,
+    });
     for (let i = 0; i < 300; i += 1) {
       step(world);
     }

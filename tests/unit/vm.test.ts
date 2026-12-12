@@ -21,8 +21,6 @@ function makeHost(options: RunOptions = {}): ScriptHost {
     id: 7,
     x: 10.5,
     y: 10.5,
-    tileX: 10,
-    tileY: 10,
     capacity: 50,
     time: 0,
     memory,
@@ -270,7 +268,7 @@ describe("interpreter", () => {
       ["return ctx.mine(1000005);", { kind: "mine", x: -1, y: -1 }],
       ["return ctx.put(12, 'iron_ore');", { kind: "put", x: -1, y: -1, item: "iron_ore", count: null }],
       ["return ctx.take(12, 'coal', 3);", { kind: "take", x: -1, y: -1, item: "coal", count: 3 }],
-      ["return ctx.build('chest', { x: 2, y: 2 });", { kind: "build", structure: "chest", x: 2, y: 2, recipe: null }],
+      ["return ctx.build('chest', { x: 3, y: 3.4641016151377544 });", { kind: "build", structure: "chest", x: 2, y: 2, recipe: null }],
     ];
     for (const [body, expected] of cases) {
       const { outcome } = run(`export function main(ctx: RobotContext): Intent | null { ${body} }`);
@@ -391,7 +389,7 @@ describe("sandbox boundaries", () => {
     );
     expect(outcome.error).toBeNull();
     expect(instance.serializeMemory()).toEqual({
-      pos: 10,
+      pos: 10.5,
       amount: 10,
       calls: 0,
       callsTotal: 3,

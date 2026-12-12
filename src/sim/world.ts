@@ -1,6 +1,5 @@
 import {
   COAL_FUEL,
-  INTERACT_RADIUS,
   ITEM_COUNT,
   ITEM_INDEX,
   ITEM_KINDS,
@@ -92,10 +91,15 @@ const SEPARATION_CAP = 0.4;
 const CROWD_SLOW = 1.1;
 const SQUISH_SMOOTHING = 0.55;
 const WANDER_RETRY_TICKS = 30;
+const ARRIVE_EPSILON = 0.0001;
 const ORE_PER_TILE = 200;
 const ORE_REGEN_TICKS = 100;
 const MAX_ORE_TILES = 7;
 
+/**
+ * Player commands. `move` and `context` carry exact world points; the
+ * tile-targeted orders carry logical hex coordinates.
+ */
 export type Order =
   | { kind: "move"; ids: readonly number[]; x: number; y: number }
   | { kind: "context"; ids: readonly number[]; x: number; y: number }
@@ -536,7 +540,7 @@ export function applyOrders(world: World): void {
   }
 }
 
-/** Moves one robot to the nearest free tile around a target. */
+/** Moves one robot to an exact point, routing around blocked hexes. */
 function moveRobotTo(
   world: World,
   id: number,
@@ -552,24 +556,13 @@ function moveRobotTo(
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
-  const goal = approachTile(
-    world,
-    id,
-    Math.floor(x),
-    Math.floor(y),
-    claimed
-  );
-  claimed.add(tileKey(world, goal.x, goal.y));
-  robots.goalX[id] = goal.x;
-  robots.goalY[id] = goal.y;
-  robots.state[id] = STATE_MOVING;
-  requestPath(world, id, goal.x, goal.y);
+  const destination = resolveMoveDestination(world, id, x, y, claimed);
+  setDestinationPoint(world, id, destination.x, destination.y, claimed);
 }
 
 /**
- * Resolves one right-click for one robot: mine ore, load or unload a storage
- * structure, or move to empty ground. Storage actions approach first and then
- * transfer as many items as possible.
+ * Resolves one right-click for one robot: load or unload a storage structure,
+ * approach any other structure, mine ore, or move to the clicked point.
  */
 function applyContextOrder(
   world: World,
@@ -578,22 +571,8 @@ function applyContextOrder(
   y: number,
   claimed: Set<number>
 ): void {
-  if (resourceAmount(world, x, y) > 0) {
-    setAction(
-      world,
-      id,
-      ACTION_MINE,
-      x,
-      y,
-      255,
-      { structure: undefined },
-      0,
-      true,
-      claimed
-    );
-    return;
-  }
-  const structure = structureAt(world, x, y);
+  const tile = hexTileAt(x, y);
+  const structure = structureAt(world, tile.x, tile.y);
   if (structure !== null && isStorageKind(structure.kind)) {
     const carrying = world.robots.cargoCount(id) > 0;
     setAction(
@@ -602,6 +581,25 @@ function applyContextOrder(
       carrying ? ACTION_PUT : ACTION_TAKE,
       structure.x,
       structure.y,
+      255,
+      { structure: undefined },
+      0,
+      true,
+      claimed
+    );
+    return;
+  }
+  if (structure !== null) {
+    moveRobotTo(world, id, x, y, claimed);
+    return;
+  }
+  if (resourceAmount(world, tile.x, tile.y) > 0) {
+    setAction(
+      world,
+      id,
+      ACTION_MINE,
+      tile.x,
+      tile.y,
       255,
       { structure: undefined },
       0,
@@ -697,7 +695,7 @@ export function checkIntent(
     ) {
       return failedCheck(REASON_NO_TARGET);
     }
-    if (!inRange(world, id, intent.x, intent.y)) {
+    if (!inRangeAt(world, id, intent.x, intent.y)) {
       return failedCheck(REASON_OUT_OF_RANGE);
     }
     return world.robots.cargoSpace(id) > 0
@@ -713,7 +711,7 @@ export function checkIntent(
     return problem === REASON_NONE ? possibleResult : failedCheck(problem);
   }
   if (intent.kind === "build") {
-    if (!inRange(world, id, intent.x, intent.y)) {
+    if (!inRangeAt(world, id, intent.x, intent.y)) {
       return failedCheck(REASON_OUT_OF_RANGE);
     }
     if (
@@ -748,7 +746,7 @@ export function checkIntent(
     if (!planComplete(plan)) {
       return failedCheck(REASON_PLAN_INCOMPLETE);
     }
-    if (!inRange(world, id, intent.x, intent.y)) {
+    if (!inRangeAt(world, id, intent.x, intent.y)) {
       return failedCheck(REASON_OUT_OF_RANGE);
     }
     return possibleResult;
@@ -758,7 +756,7 @@ export function checkIntent(
   if (structure === null) {
     return failedCheck(REASON_NO_TARGET);
   }
-  if (!inRange(world, id, intent.x, intent.y)) {
+  if (!inRangeAt(world, id, intent.x, intent.y)) {
     return failedCheck(REASON_OUT_OF_RANGE);
   }
   const requestedItem =
@@ -897,17 +895,17 @@ function setAction(
     }
   }
 
-  if (!inRange(world, id, targetX, targetY)) {
+  if (!inRangeAt(world, id, targetX, targetY)) {
     if (!approach) {
       failAction(world, id, REASON_OUT_OF_RANGE);
       return;
     }
-    const goal = approachTile(world, id, targetX, targetY, claimed);
-    claimed?.add(tileKey(world, goal.x, goal.y));
-    robots.goalX[id] = goal.x;
-    robots.goalY[id] = goal.y;
-    robots.state[id] = STATE_MOVING;
-    requestPath(world, id, goal.x, goal.y);
+    const slot = approachSlot(world, id, targetX, targetY, claimed);
+    if (slot === null) {
+      failAction(world, id, REASON_OUT_OF_RANGE);
+      return;
+    }
+    setDestinationTile(world, id, slot.x, slot.y, claimed);
     return;
   }
   startWork(world, id);
@@ -957,29 +955,35 @@ export function evaluateScriptsNow(world: World): void {
 /** Rebuilds path requests for robots that were moving when a save was taken. */
 export function restoreRobotPaths(world: World): void {
   for (let id = 0; id < world.robots.count; id += 1) {
-    if (world.robots.pathIndex[id] < world.robots.pathLength[id]) {
+    const robots = world.robots;
+    if (robots.pathIndex[id] < robots.pathLength[id]) {
       continue;
     }
-    const phase = world.robots.actionPhase[id];
+    const phase = robots.actionPhase[id];
     if (phase === PHASE_APPROACH) {
-      failAction(world, id, REASON_OUT_OF_RANGE);
+      if (robots.destActive[id] === 1) {
+        const tile = hexTileAt(robots.destX[id], robots.destY[id]);
+        requestPath(world, id, tile.x, tile.y);
+      }
       continue;
     }
-    if (world.robots.state[id] === STATE_MOVING) {
-      requestPath(
-        world,
-        id,
-        world.robots.goalX[id],
-        world.robots.goalY[id]
-      );
+    if (robots.state[id] === STATE_MOVING) {
+      if (robots.destActive[id] === 1) {
+        const tile = hexTileAt(robots.destX[id], robots.destY[id]);
+        requestPath(world, id, tile.x, tile.y);
+      } else {
+        requestPath(world, id, robots.goalX[id], robots.goalY[id]);
+      }
     }
   }
 }
 
 /** Evaluates running player scripts and applies their intents in id order. */
 function runScripts(world: World): void {
-  const intents = world.script.evaluate(world, (id, intent) =>
-    checkIntent(world, id, intent)
+  const intents = world.script.evaluate(
+    world,
+    (id, intent) => checkIntent(world, id, intent),
+    inRangeAt
   );
   const acted = new Set<number>();
   for (const entry of intents) {
@@ -1013,6 +1017,7 @@ function updateControlledRobots(world: World): void {
       robots.state[id] !== STATE_IDLE ||
       robots.pending[id] !== 0 ||
       robots.pathIndex[id] < robots.pathLength[id] ||
+      robots.destActive[id] === 1 ||
       robots.pinned[id] === 1 ||
       robots.wander[id] === 1
     ) {
@@ -1119,10 +1124,10 @@ function applyScriptIntent(
   }
 }
 
-/** Moves a scripted robot toward a tile without restarting an active path. */
+/** Moves a scripted robot toward a point without restarting an active path. */
 function setScriptMove(world: World, id: number, x: number, y: number): void {
   const robots = world.robots;
-  const goal = nearestFreeTile(world, x, y);
+  const destination = resolveMoveDestination(world, id, x, y);
   const actionActive =
     robots.action[id] !== ACTION_NONE &&
     robots.actionPhase[id] !== PHASE_DONE &&
@@ -1130,19 +1135,19 @@ function setScriptMove(world: World, id: number, x: number, y: number): void {
   if (actionActive) {
     robots.clearAction(id);
   }
+  const dx = robots.x[id] - destination.x;
+  const dy = robots.y[id] - destination.y;
   const atGoal =
-    robots.goalX[id] === goal.x &&
-    robots.goalY[id] === goal.y &&
-    robots.pathIndex[id] >= robots.pathLength[id];
+    robots.destActive[id] === 0 && dx * dx + dy * dy <= ARRIVE_EPSILON;
   if (atGoal && robots.action[id] === ACTION_NONE) {
     robots.state[id] = STATE_IDLE;
     return;
   }
-  if (
-    robots.goalX[id] === goal.x &&
-    robots.goalY[id] === goal.y &&
-    (robots.pathIndex[id] < robots.pathLength[id] || robots.pending[id] === 1)
-  ) {
+  const sameGoal =
+    robots.destActive[id] === 1 &&
+    Math.abs(robots.destX[id] - destination.x) <= ARRIVE_EPSILON &&
+    Math.abs(robots.destY[id] - destination.y) <= ARRIVE_EPSILON;
+  if (sameGoal) {
     robots.state[id] = STATE_MOVING;
     return;
   }
@@ -1154,10 +1159,7 @@ function setScriptMove(world: World, id: number, x: number, y: number): void {
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
-  robots.goalX[id] = goal.x;
-  robots.goalY[id] = goal.y;
-  robots.state[id] = STATE_MOVING;
-  requestPath(world, id, goal.x, goal.y);
+  setDestinationPoint(world, id, destination.x, destination.y);
 }
 
 /** Stops a scripted robot after its script returns null. */
@@ -1194,12 +1196,15 @@ function updateActions(world: World): void {
       if (robots.pending[id] === 1) {
         continue;
       }
-      if (robots.pathIndex[id] < robots.pathLength[id]) {
+      if (
+        robots.pathIndex[id] < robots.pathLength[id] ||
+        robots.destActive[id] === 1
+      ) {
         robots.state[id] = STATE_MOVING;
         continue;
       }
       if (
-        inRange(
+        inRangeAt(
           world,
           id,
           robots.actionTargetX[id],
@@ -1208,7 +1213,17 @@ function updateActions(world: World): void {
       ) {
         startWork(world, id);
       } else {
-        failAction(world, id, REASON_OUT_OF_RANGE);
+        const slot = approachSlot(
+          world,
+          id,
+          robots.actionTargetX[id],
+          robots.actionTargetY[id]
+        );
+        if (slot === null) {
+          failAction(world, id, REASON_OUT_OF_RANGE);
+        } else {
+          setDestinationTile(world, id, slot.x, slot.y);
+        }
       }
       continue;
     }
@@ -1481,12 +1496,21 @@ function processPathRequests(world: World): void {
     );
 
     if (path === null) {
+      robots.destActive[request.id] = 0;
       robots.state[request.id] = STATE_IDLE;
       robots.waitTicks[request.id] = WANDER_RETRY_TICKS;
       if (robots.actionPhase[request.id] === PHASE_APPROACH) {
         failAction(world, request.id, REASON_UNREACHABLE);
       }
     } else {
+      if (
+        path.goalX !== request.goalX ||
+        path.goalY !== request.goalY
+      ) {
+        const center = hexCenter(path.goalX, path.goalY);
+        robots.destX[request.id] = center.x;
+        robots.destY[request.id] = center.y;
+      }
       robots.setPath(request.id, path);
     }
     budget -= 1;
@@ -1508,32 +1532,68 @@ function moveRobots(world: World): void {
     let desiredX = 0;
     let desiredY = 0;
 
-    if (robots.pathIndex[id] < robots.pathLength[id]) {
-      const goalCenter = hexCenter(robots.goalX[id], robots.goalY[id]);
-      const goalCenterX = goalCenter.x;
-      const goalCenterY = goalCenter.y;
-      const direct = hasLineOfSight(
-        world,
-        robots.x[id],
-        robots.y[id],
-        goalCenterX,
-        goalCenterY
-      );
-      const wx = direct ? goalCenterX : robots.waypointX(id);
-      const wy = direct ? goalCenterY : robots.waypointY(id);
-      const dx = wx - robots.x[id];
-      const dy = wy - robots.y[id];
-      const distance = Math.sqrt(dx * dx + dy * dy);
+    const hasPath = robots.pathIndex[id] < robots.pathLength[id];
+    const destActive = robots.destActive[id] === 1;
+    const waitingForPath = robots.pending[id] === 1 && !hasPath;
+    if (!waitingForPath && (destActive || hasPath)) {
+      const destX = robots.destX[id];
+      const destY = robots.destY[id];
+      let targetX = destX;
+      let targetY = destY;
+      let hasTarget = false;
+      let finalTarget = false;
 
-      if (distance <= stepLength) {
-        robots.x[id] = wx;
-        robots.y[id] = wy;
-        robots.pathIndex[id] = direct
-          ? robots.pathLength[id]
-          : robots.pathIndex[id] + 1;
-      } else if (distance > 0) {
-        desiredX = (dx / distance) * stepLength;
-        desiredY = (dy / distance) * stepLength;
+      if (
+        destActive &&
+        hasLineOfSight(world, robots.x[id], robots.y[id], destX, destY)
+      ) {
+        hasTarget = true;
+        finalTarget = true;
+      } else {
+        // Skip waypoints already within one step instead of snapping onto
+        // them. Robots then flow past hex centres instead of piling up there.
+        while (robots.pathIndex[id] < robots.pathLength[id]) {
+          const wx = robots.waypointX(id);
+          const wy = robots.waypointY(id);
+          const dx = wx - robots.x[id];
+          const dy = wy - robots.y[id];
+          if (dx * dx + dy * dy > stepLength * stepLength) {
+            targetX = wx;
+            targetY = wy;
+            hasTarget = true;
+            break;
+          }
+          robots.pathIndex[id] += 1;
+        }
+        if (!hasTarget) {
+          if (destActive) {
+            targetX = destX;
+            targetY = destY;
+            hasTarget = true;
+            finalTarget = true;
+          } else {
+            const goal = hexCenter(robots.goalX[id], robots.goalY[id]);
+            if (!blockedAt(world, goal.x, goal.y)) {
+              robots.x[id] = goal.x;
+              robots.y[id] = goal.y;
+            }
+          }
+        }
+      }
+
+      if (hasTarget) {
+        const dx = targetX - robots.x[id];
+        const dy = targetY - robots.y[id];
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance <= stepLength && finalTarget) {
+          robots.x[id] = targetX;
+          robots.y[id] = targetY;
+          robots.pathIndex[id] = robots.pathLength[id];
+          robots.destActive[id] = 0;
+        } else if (distance > 0) {
+          desiredX = (dx / distance) * stepLength;
+          desiredY = (dy / distance) * stepLength;
+        }
       }
     }
 
@@ -1559,6 +1619,18 @@ function moveRobots(world: World): void {
 
     let moveX = desiredX + robots.softX[id];
     let moveY = desiredY + robots.softY[id];
+    // Never let crowding cancel forward progress. Keep the lateral part of the
+    // repulsion but drop the component that pushes against the chosen route.
+    const desiredLength = Math.sqrt(desiredX * desiredX + desiredY * desiredY);
+    if (desiredLength > 0) {
+      const dirX = desiredX / desiredLength;
+      const dirY = desiredY / desiredLength;
+      const along = robots.softX[id] * dirX + robots.softY[id] * dirY;
+      if (along < 0) {
+        moveX -= dirX * along;
+        moveY -= dirY * along;
+      }
+    }
     const moveLength = Math.sqrt(moveX * moveX + moveY * moveY);
     if (moveLength > stepLength) {
       const scale = stepLength / moveLength;
@@ -1577,7 +1649,10 @@ function moveRobots(world: World): void {
       );
     }
 
-    if (robots.pathIndex[id] < robots.pathLength[id]) {
+    if (
+      robots.pathIndex[id] < robots.pathLength[id] ||
+      robots.destActive[id] === 1
+    ) {
       robots.state[id] = STATE_MOVING;
     } else {
       robots.state[id] = STATE_IDLE;
@@ -1689,7 +1764,10 @@ function updateIdleRobots(world: World): void {
     ) {
       continue;
     }
-    if (robots.pathIndex[id] < robots.pathLength[id]) {
+    if (
+      robots.pathIndex[id] < robots.pathLength[id] ||
+      robots.destActive[id] === 1
+    ) {
       robots.state[id] = STATE_MOVING;
       continue;
     }
@@ -1708,7 +1786,7 @@ function updateIdleRobots(world: World): void {
     }
 
     const goal = wanderGoal(world, id);
-    requestPath(world, id, goal.x, goal.y);
+    setDestinationTile(world, id, goal.x, goal.y);
     robots.waitTicks[id] = WANDER_RETRY_TICKS;
   }
 }
@@ -2110,15 +2188,22 @@ function removeStructure(world: World, structure: Structure): void {
   blockPathCache(world);
 }
 
-/** Storage containers whose nearest tile is within interaction range. */
+/** Storage containers adjacent to the robot's free hex. */
 function craftContainers(world: World, id: number): Structure[] {
+  const robots = world.robots;
+  const tile = hexTileAt(robots.x[id], robots.y[id]);
+  if (blockedAt(world, robots.x[id], robots.y[id])) {
+    return [];
+  }
+  if (occupiedByOther(world, id, tile)) {
+    return [];
+  }
   return world.structures
     .filter(
       (structure) =>
         !structure.plan &&
         isStorageKind(structure.kind) &&
-        distanceToStructureSq(world, id, structure) <=
-          INTERACT_RADIUS * INTERACT_RADIUS
+        isAdjacentToTiles(tile, structure.tiles)
     )
     .sort((a, b) => a.id - b.id);
 }
@@ -2442,33 +2527,95 @@ function nearestFreeTile(
   });
 }
 
+/** The tiles that make up a target: a whole vein or structure, or one tile. */
+function targetTiles(
+  world: World,
+  x: number,
+  y: number
+): ReadonlyArray<{ x: number; y: number }> {
+  const ore = world.oreAt.get(tileKey(world, x, y));
+  if (ore !== undefined) {
+    return ore.tiles;
+  }
+  const structure = structureAt(world, x, y);
+  if (structure !== null) {
+    return structure.tiles;
+  }
+  return [{ x, y }];
+}
+
+/** True when two tiles share an edge. */
+function isAdjacentToTiles(
+  tile: { x: number; y: number },
+  tiles: ReadonlyArray<{ x: number; y: number }>
+): boolean {
+  for (const entry of tiles) {
+    for (const neighbor of hexNeighbors(entry.x, entry.y)) {
+      if (neighbor.x === tile.x && neighbor.y === tile.y) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * Finds a free tile in interaction range of a target. Ore is multi-hex and
- * blocks movement, so an interior ore tile must approach an outer edge.
+ * True when another robot is in the hex or is already walking to it. A hex
+ * used to reach a structure belongs to exactly one robot at a time.
  */
-function approachTile(
+function occupiedByOther(
   world: World,
   id: number,
-  x: number,
-  y: number,
-  claimed?: ReadonlySet<number>
-): { x: number; y: number } {
-  const ore = world.oreAt.get(tileKey(world, x, y));
-  const structure = structureAt(world, x, y);
-  const tiles = ore?.tiles ?? structure?.tiles;
-  if (tiles === undefined) {
-    return nearestFreeTile(world, x, y, 12, claimed);
+  tile: { x: number; y: number }
+): boolean {
+  const robots = world.robots;
+  for (let other = 0; other < robots.count; other += 1) {
+    if (other === id) {
+      continue;
+    }
+    const otherTile = hexTileAt(robots.x[other], robots.y[other]);
+    if (otherTile.x === tile.x && otherTile.y === tile.y) {
+      return true;
+    }
+    if (
+      robots.destActive[other] === 1 &&
+      robots.goalX[other] === tile.x &&
+      robots.goalY[other] === tile.y
+    ) {
+      return true;
+    }
   }
+  return false;
+}
+
+/**
+ * Finds the free hex nearest to the robot that touches the target and is not
+ * claimed by another robot. Returns null when every adjacent hex is blocked or
+ * taken, which is what limits a single-hex structure to six users.
+ */
+function nearestFreeSlot(
+  world: World,
+  id: number,
+  tiles: ReadonlyArray<{ x: number; y: number }>,
+  claimed?: ReadonlySet<number>
+): { x: number; y: number } | null {
+  const inside = new Set(tiles.map((tile) => tileKey(world, tile.x, tile.y)));
+  const seen = new Set<number>();
   let best: { x: number; y: number } | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
+
   for (const tile of tiles) {
     for (const neighbor of hexNeighbors(tile.x, tile.y)) {
       const key = tileKey(world, neighbor.x, neighbor.y);
-      if (claimed?.has(key)) {
+      if (inside.has(key) || seen.has(key) || claimed?.has(key)) {
         continue;
       }
+      seen.add(key);
       const center = hexCenter(neighbor.x, neighbor.y);
       if (blockedAt(world, center.x, center.y)) {
+        continue;
+      }
+      if (occupiedByOther(world, id, neighbor)) {
         continue;
       }
       const dx = world.robots.x[id] - center.x;
@@ -2478,67 +2625,113 @@ function approachTile(
         distance < bestDistance ||
         (distance === bestDistance &&
           (neighbor.y < (best?.y ?? Infinity) ||
-            (neighbor.y === best?.y && neighbor.x < (best?.x ?? Infinity))))
+            (neighbor.y === best?.y &&
+              neighbor.x < (best?.x ?? Infinity))))
       ) {
         best = neighbor;
         bestDistance = distance;
       }
     }
   }
-  return best ?? nearestFreeTile(world, x, y, 12, claimed);
+  return best;
 }
 
-/** Tests interact radius from a robot centre to a tile or structure edge. */
-function inRange(world: World, id: number, x: number, y: number): boolean {
-  const ore = world.oreAt.get(tileKey(world, x, y));
-  if (ore !== undefined) {
-    return distanceToOreSq(world, id, ore) <= INTERACT_RADIUS * INTERACT_RADIUS;
-  }
-  const structure = structureAt(world, x, y);
-  if (structure !== null) {
-    return distanceToStructureSq(world, id, structure) <= INTERACT_RADIUS * INTERACT_RADIUS;
-  }
-  const robots = world.robots;
-  const center = hexCenter(x, y);
-  const dx = robots.x[id] - center.x;
-  const dy = robots.y[id] - center.y;
-  return dx * dx + dy * dy <= INTERACT_RADIUS * INTERACT_RADIUS;
-}
-
-/** Squared distance from a robot to the nearest covered tile centre. */
-function distanceToStructureSq(
+/** Finds a free hex adjacent to a target for an action that needs one. */
+function approachSlot(
   world: World,
   id: number,
-  structure: Structure
-): number {
-  const robots = world.robots;
-  let best = Number.POSITIVE_INFINITY;
-  for (const tile of structure.tiles) {
-    const center = hexCenter(tile.x, tile.y);
-    const dx = robots.x[id] - center.x;
-    const dy = robots.y[id] - center.y;
-    const distance = dx * dx + dy * dy;
-    if (distance < best) {
-      best = distance;
-    }
-  }
-  return best;
+  x: number,
+  y: number,
+  claimed?: ReadonlySet<number>
+): { x: number; y: number } | null {
+  return nearestFreeSlot(world, id, targetTiles(world, x, y), claimed);
 }
 
-/** Squared distance from a robot to the nearest hex of an ore structure. */
-function distanceToOreSq(world: World, id: number, ore: OreVein): number {
-  const robots = world.robots;
-  let best = Number.POSITIVE_INFINITY;
-  for (const tile of ore.tiles) {
-    const center = hexCenter(tile.x, tile.y);
-    const dx = robots.x[id] - center.x;
-    const dy = robots.y[id] - center.y;
-    const distance = dx * dx + dy * dy;
-    if (distance < best) {
-      best = distance;
+/**
+ * Resolves a move point. Structures and veins are approached from a free
+ * adjacent hex; other blocked points fall back to the nearest free tile. An
+ * open point is kept exactly, so robots can stop anywhere.
+ */
+function resolveMoveDestination(
+  world: World,
+  id: number,
+  x: number,
+  y: number,
+  claimed?: ReadonlySet<number>
+): { x: number; y: number } {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return { x: world.robots.x[id], y: world.robots.y[id] };
+  }
+  const tile = hexTileAt(x, y);
+  const ore = world.oreAt.get(tileKey(world, tile.x, tile.y));
+  const structure = structureAt(world, tile.x, tile.y);
+  const tiles = ore?.tiles ?? structure?.tiles;
+  if (tiles !== undefined) {
+    const slot = nearestFreeSlot(world, id, tiles, claimed);
+    if (slot !== null) {
+      return hexCenter(slot.x, slot.y);
     }
   }
-  return best;
+  if (!blockedAt(world, x, y)) {
+    return { x, y };
+  }
+  const free = nearestFreeTile(world, tile.x, tile.y, 12, claimed);
+  return hexCenter(free.x, free.y);
+}
+
+/** Sets an exact destination and queues a route to its containing hex. */
+function setDestinationPoint(
+  world: World,
+  id: number,
+  x: number,
+  y: number,
+  claimed?: Set<number>
+): void {
+  const tile = hexTileAt(x, y);
+  claimed?.add(tileKey(world, tile.x, tile.y));
+  world.robots.version[id] += 1;
+  world.robots.setDestination(id, x, y, tile.x, tile.y);
+  requestPath(world, id, tile.x, tile.y);
+}
+
+/** Sets a destination at the centre of one hex. */
+function setDestinationTile(
+  world: World,
+  id: number,
+  x: number,
+  y: number,
+  claimed?: Set<number>
+): void {
+  const center = hexCenter(x, y);
+  claimed?.add(tileKey(world, x, y));
+  world.robots.version[id] += 1;
+  world.robots.setDestination(id, center.x, center.y, x, y);
+  requestPath(world, id, x, y);
+}
+
+/**
+ * True when the robot stands in an entirely free hex adjacent to the target.
+ * This is the only interaction range: a single-hex structure has six such
+ * hexes, so at most six robots can use it at once.
+ */
+export function inRangeAt(
+  world: World,
+  id: number,
+  x: number,
+  y: number
+): boolean {
+  if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
+    return false;
+  }
+  const robots = world.robots;
+  const robotTile = hexTileAt(robots.x[id], robots.y[id]);
+  if (blockedAt(world, robots.x[id], robots.y[id])) {
+    return false;
+  }
+  if (occupiedByOther(world, id, robotTile)) {
+    return false;
+  }
+  return isAdjacentToTiles(robotTile, targetTiles(world, x, y));
 }
 
 /** Returns a placement failure code or null. */

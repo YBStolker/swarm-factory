@@ -891,8 +891,8 @@ export async function createScene(
     return buildSpec.rotation;
   }
 
-  /** Converts a screen point into a logical hex tile coordinate. */
-  function tileAtPoint(x: number, y: number): WorldTarget {
+  /** Converts a screen point into simulation tile-space coordinates. */
+  function worldPointAt(x: number, y: number): { x: number; y: number } {
     const canvasRect = canvas.getBoundingClientRect();
     const world = camera.screenToWorld(
       x,
@@ -900,10 +900,16 @@ export async function createScene(
       canvasRect.width,
       canvasRect.height
     );
-    return hexTileAt(
-      world.x / TILE - HEX_RENDER_ORIGIN_X,
-      world.y / TILE - HEX_RENDER_ORIGIN_Y
-    );
+    return {
+      x: world.x / TILE - HEX_RENDER_ORIGIN_X,
+      y: world.y / TILE - HEX_RENDER_ORIGIN_Y,
+    };
+  }
+
+  /** Converts a screen point into a logical hex tile coordinate. */
+  function tileAtPoint(x: number, y: number): WorldTarget {
+    const point = worldPointAt(x, y);
+    return hexTileAt(point.x, point.y);
   }
 
   /** Applies map shortcuts unless focus is inside an input or the code editor. */
@@ -1029,7 +1035,8 @@ export async function createScene(
       if (tool === "build") {
         events.onCancelBuild();
       } else if (selectedOrder.length > 0) {
-        events.onContextOrder(tile.x, tile.y);
+        const worldPoint = worldPointAt(point.x, point.y);
+        events.onContextOrder(worldPoint.x, worldPoint.y);
       }
     } else if (dragMode === "pan") {
       // Middle-button pan ends here; it never issues a world command.

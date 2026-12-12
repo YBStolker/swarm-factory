@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ITEM_INDEX } from "../../src/content";
 import { hashWorld } from "../../src/sim/hash";
 import { hexTileAt } from "../../src/sim/hex";
+import { STATE_MOVING } from "../../src/sim/protocol";
 import { restoreWorld, saveWorld } from "../../src/sim/persistence";
 import { parseSave, stringifySave, validateSave } from "../../src/save/schema";
 import {
@@ -129,6 +130,20 @@ describe("save and load", () => {
     const importedState = imported.script.states([0])[0];
     expect(importedState.status).toBe("stopped");
     expect(importedState.source).toBe(COUNTER);
+  });
+
+  it("round-trips an exact continuous destination", () => {
+    const world = createWorld(404, 1);
+    world.robots.destX[0] = world.robots.x[0] + 0.25;
+    world.robots.destY[0] = world.robots.y[0] - 0.125;
+    world.robots.destActive[0] = 1;
+    world.robots.state[0] = STATE_MOVING;
+
+    const restored = restoreWorld(saveWorld(world));
+    expect(restored.robots.destX[0]).toBe(world.robots.destX[0]);
+    expect(restored.robots.destY[0]).toBe(world.robots.destY[0]);
+    expect(restored.robots.destActive[0]).toBe(1);
+    expect(hashWorld(restored)).toBe(hashWorld(world));
   });
 
   it("rejects malformed saves before restoring anything", () => {

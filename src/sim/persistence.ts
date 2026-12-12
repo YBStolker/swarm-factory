@@ -32,6 +32,9 @@ export function saveWorld(world: World): SaveGame {
       pinned: world.robots.pinned[id],
       goalX: world.robots.goalX[id],
       goalY: world.robots.goalY[id],
+      destX: world.robots.destX[id],
+      destY: world.robots.destY[id],
+      destActive: world.robots.destActive[id],
       pathLength: world.robots.pathLength[id],
       pathIndex: world.robots.pathIndex[id],
       path: Array.from({ length: world.robots.pathLength[id] }, (_value, index) => ({
@@ -125,6 +128,9 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
     robots.pinned[id] = entry.pinned;
     robots.goalX[id] = entry.goalX;
     robots.goalY[id] = entry.goalY;
+    robots.destX[id] = entry.destX;
+    robots.destY[id] = entry.destY;
+    robots.destActive[id] = entry.destActive;
     robots.waitTicks[id] = entry.waitTicks;
     robots.version[id] = entry.version;
     robots.softX[id] = entry.softX;

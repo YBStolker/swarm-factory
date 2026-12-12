@@ -76,8 +76,6 @@ export const COAL_FUEL = 10;
  * spaces come from upgrade modules.
  */
 export const ROBOT_CAPACITY = 1;
-/** Reaches adjacent hex centres, which sit sqrt(3) tiles away. */
-export const INTERACT_RADIUS = 1.8;
 export const SCAN_RADIUS = 16;
 export const MINE_TICKS = 10;
 export const TRANSFER_TICKS = 10;

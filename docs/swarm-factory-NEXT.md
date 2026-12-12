@@ -118,6 +118,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Movement is now continuous and independent of the hex grid.
+  Move orders and `ctx.moveTo` take exact points, robots stop there, and A*
+  remains only an internal route planner around blocked hexes. Interaction is
+  still hex-based: using a structure or vein requires standing in an entirely
+  free adjacent hex, so a single-hex structure serves at most six robots from
+  six distinct neighbour hexes. `ctx.pos` and scan `pos` are exact points;
+  `build` uses the containing hex. Save schema is version 9.
 - 2026-12-12 — Ore is now made of finite 1-7 hex structures instead of
   per-tile resources. Ore blocks movement and most placement; drills may sit on
   it. Each hex contributes 200 capacity. Veins regenerate one unit every 100

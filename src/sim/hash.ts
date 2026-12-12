@@ -29,6 +29,9 @@ export function hashWorld(world: World): number {
   for (let id = 0; id < robots.count; id += 1) {
     mixHashValue(Math.round(robots.x[id] * 100000));
     mixHashValue(Math.round(robots.y[id] * 100000));
+    mixHashValue(Math.round(robots.destX[id] * 100000));
+    mixHashValue(Math.round(robots.destY[id] * 100000));
+    mixHashValue(robots.destActive[id]);
     mixHashValue(robots.state[id]);
     mixHashValue(robots.working[id]);
     mixHashValue(robots.pinned[id]);

@@ -50,9 +50,14 @@ describe("direct movement", () => {
     }
     expect(goal).not.toBeNull();
     const target = goal as { x: number; y: number };
-    queueOrder(world, { kind: "move", ids: [0], x: target.x, y: target.y });
-
     const goalCenter = hexCenter(target.x, target.y);
+    queueOrder(world, {
+      kind: "move",
+      ids: [0],
+      x: goalCenter.x,
+      y: goalCenter.y,
+    });
+
     const endX = goalCenter.x;
     const endY = goalCenter.y;
     const lineX = endX - startX;
@@ -83,5 +88,27 @@ describe("direct movement", () => {
         (world.robots.x[0] - endX) ** 2 + (world.robots.y[0] - endY) ** 2
       )
     ).toBeLessThan(0.1);
+  });
+
+  it("stops at an exact point instead of snapping to the hex centre", () => {
+    const world = createWorld(502, 1);
+    const start = { x: world.robots.x[0], y: world.robots.y[0] };
+    const target = { x: start.x + 0.13, y: start.y - 0.09 };
+
+    queueOrder(world, {
+      kind: "move",
+      ids: [0],
+      x: target.x,
+      y: target.y,
+    });
+    for (let tick = 0; tick < 200; tick += 1) {
+      step(world);
+      if (world.robots.destActive[0] === 0) {
+        break;
+      }
+    }
+
+    expect(world.robots.x[0]).toBeCloseTo(target.x, 6);
+    expect(world.robots.y[0]).toBeCloseTo(target.y, 6);
   });
 });

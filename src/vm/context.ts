@@ -1,6 +1,5 @@
 import {
   BUILD_KINDS,
-  INTERACT_RADIUS,
   ITEM_KINDS,
   RECIPES_BY_ID,
   RESOURCE_KINDS,
@@ -10,6 +9,7 @@ import {
   type RecipeId,
   type StructureKind,
 } from "../content";
+import { hexTileAt } from "../sim/hex";
 import { formatLogValue } from "./serialize";
 import {
   ScriptArray,
@@ -38,8 +38,6 @@ export interface ScriptHost {
   id: number;
   x: number;
   y: number;
-  tileX: number;
-  tileY: number;
   capacity: number;
   time: number;
   memory: ScriptObject;
@@ -65,10 +63,9 @@ export interface ScriptHost {
 export function createContext(host: ScriptHost): ScriptObject {
   const context = new ScriptObject();
   context.props.set("id", host.id);
-  context.props.set("pos", frozenObject([["x", host.tileX], ["y", host.tileY]]));
+  context.props.set("pos", frozenObject([["x", host.x], ["y", host.y]]));
   context.props.set("capacity", host.capacity);
   context.props.set("scanRadius", SCAN_RADIUS);
-  context.props.set("interactRadius", INTERACT_RADIUS);
   context.props.set("time", host.time);
   context.props.set("memory", host.memory);
   context.props.set("action", host.action());
@@ -93,8 +90,8 @@ export function createContext(host: ScriptHost): ScriptObject {
     return host.isInRange(id);
   }));
   context.props.set("distanceTo", new ScriptNative("distanceTo", (interpreter, args) => {
-    const tile = tileArg(interpreter, args[0], "distanceTo");
-    return host.distanceTo(tile.x, tile.y);
+    const point = pointArg(interpreter, args[0], "distanceTo");
+    return host.distanceTo(point.x, point.y);
   }));
   context.props.set("log", new ScriptNative("log", (_interpreter, args) => {
     host.log(formatLogValue(args[0]));
@@ -131,8 +128,8 @@ export function createContext(host: ScriptHost): ScriptObject {
     return host.intent({ kind: "wait", ms });
   }));
   context.props.set("moveTo", new ScriptNative("moveTo", (interpreter, args) => {
-    const tile = tileArg(interpreter, args[0], "moveTo");
-    return host.intent({ kind: "move", x: tile.x, y: tile.y });
+    const point = pointArg(interpreter, args[0], "moveTo");
+    return host.intent({ kind: "move", x: point.x, y: point.y });
   }));
   context.props.set("mine", new ScriptNative("mine", (interpreter, args) => {
     const id = interpreter.number(args[0], "mine");
@@ -173,7 +170,8 @@ export function createContext(host: ScriptHost): ScriptObject {
     if (!isBuildKind(kind)) {
       interpreter.halt(`build cannot create \`${kind}\`; pass a structure or "robot"`);
     }
-    const tile = tileArg(interpreter, args[1], "build");
+    const point = pointArg(interpreter, args[1], "build");
+    const tile = hexTileAt(point.x, point.y);
     const recipe = optionalRecipe(interpreter, args[2]);
     return host.intent({
       kind: "build",
@@ -250,23 +248,23 @@ function optionalRecipe(
   return value as RecipeId;
 }
 
-/** Reads a Tile-shaped object from user code. */
-function tileArg(
+/** Reads a Point-shaped object from user code without snapping to a hex. */
+function pointArg(
   interpreter: { halt(message: string): never; number(value: ScriptValue, where: string): number },
   value: ScriptValue,
   where: string
 ): TilePoint {
   if (!(value instanceof ScriptObject)) {
-    interpreter.halt(`${where} expects a Tile such as { x: 10, y: 20 }`);
+    interpreter.halt(`${where} expects a Point such as { x: 10, y: 20 }`);
   }
   const x = value.get("x");
   const y = value.get("y");
   if (x === undefined || y === undefined) {
-    interpreter.halt(`${where} expects a Tile with x and y`);
+    interpreter.halt(`${where} expects a Point with x and y`);
   }
   return {
-    x: Math.floor(interpreter.number(x, where)),
-    y: Math.floor(interpreter.number(y, where)),
+    x: interpreter.number(x, where),
+    y: interpreter.number(y, where),
   };
 }
 

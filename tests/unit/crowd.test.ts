@@ -13,17 +13,17 @@ function placeAt(world: ReturnType<typeof createWorld>, id: number, col: number,
 }
 
 describe("crowd movement", () => {
-  it("spreads a group move across distinct nearby hexes", () => {
+  it("sends a group move to the same exact point", () => {
     const world = createWorld(601, 12);
     const ids = Array.from({ length: 12 }, (_value, index) => index);
     queueOrder(world, { kind: "move", ids, x: 64, y: 64 });
     applyOrders(world);
 
-    const goals = new Set<string>();
     for (const id of ids) {
-      goals.add(`${world.robots.goalX[id]},${world.robots.goalY[id]}`);
+      expect(world.robots.destActive[id]).toBe(1);
+      expect(world.robots.destX[id]).toBe(64);
+      expect(world.robots.destY[id]).toBe(64);
     }
-    expect(goals.size).toBe(ids.length);
   });
 
   it("lets overlapping robots keep moving instead of stopping dead", () => {
@@ -59,12 +59,6 @@ describe("crowd movement", () => {
     const start = ids.map((id) => ({ x: world.robots.x[id], y: world.robots.y[id] }));
     queueOrder(world, { kind: "move", ids, x: 64, y: 64 });
     applyOrders(world);
-
-    const goals = new Set<string>();
-    for (const id of ids) {
-      goals.add(`${world.robots.goalX[id]},${world.robots.goalY[id]}`);
-    }
-    expect(goals.size).toBe(ids.length);
 
     for (let tick = 0; tick < 500; tick += 1) {
       step(world);

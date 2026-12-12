@@ -32,6 +32,11 @@ export class Robots {
   readonly x = new Float64Array(MAX_ROBOTS);
   readonly y = new Float64Array(MAX_ROBOTS);
   readonly speed = new Float64Array(MAX_ROBOTS);
+  /** Exact continuous destination, independent of the navigation grid. */
+  readonly destX = new Float64Array(MAX_ROBOTS);
+  readonly destY = new Float64Array(MAX_ROBOTS);
+  readonly destActive = new Uint8Array(MAX_ROBOTS);
+  /** Goal tile used by the route planner and the inspector. */
   readonly goalX = new Int16Array(MAX_ROBOTS);
   readonly goalY = new Int16Array(MAX_ROBOTS);
   readonly pathIndex = new Uint16Array(MAX_ROBOTS);
@@ -82,6 +87,9 @@ export class Robots {
     this.x[id] = x;
     this.y[id] = y;
     this.speed[id] = speed;
+    this.destX[id] = x;
+    this.destY[id] = y;
+    this.destActive[id] = 0;
     this.pathIndex[id] = 0;
     this.pathLength[id] = 0;
     this.state[id] = STATE_IDLE;
@@ -254,9 +262,25 @@ export class Robots {
     this.state[id] =
       this.working[id] === 1
         ? STATE_WORKING
-        : length > 0
+        : length > 0 || this.destActive[id] === 1
           ? STATE_MOVING
           : STATE_IDLE;
+  }
+
+  /** Sets an exact continuous destination and its navigation goal tile. */
+  setDestination(
+    id: number,
+    x: number,
+    y: number,
+    goalX: number,
+    goalY: number
+  ): void {
+    this.destX[id] = x;
+    this.destY[id] = y;
+    this.destActive[id] = 1;
+    this.goalX[id] = goalX;
+    this.goalY[id] = goalY;
+    this.state[id] = this.working[id] === 1 ? STATE_WORKING : STATE_MOVING;
   }
 
   /** Clears the current path and pending request. */
@@ -264,6 +288,9 @@ export class Robots {
     this.pathIndex[id] = 0;
     this.pathLength[id] = 0;
     this.pending[id] = 0;
+    this.destActive[id] = 0;
+    this.destX[id] = this.x[id];
+    this.destY[id] = this.y[id];
   }
 
   /** Reads the x coordinate of the current waypoint. */

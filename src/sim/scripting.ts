@@ -1,5 +1,4 @@
 import {
-  INTERACT_RADIUS,
   ITEM_INDEX,
   ITEM_KINDS,
   SCAN_RADIUS,
@@ -291,7 +290,8 @@ export class ScriptRuntime {
    */
   evaluate(
     world: World,
-    checkIntent: (id: number, intent: IntentOp) => CheckResult
+    checkIntent: (id: number, intent: IntentOp) => CheckResult,
+    inRange: (world: World, id: number, x: number, y: number) => boolean
   ): Array<{ id: number; intent: ScriptIntent }> {
     const intents: Array<{ id: number; intent: ScriptIntent }> = [];
     for (let id = 0; id < world.robots.count; id += 1) {
@@ -304,7 +304,13 @@ export class ScriptRuntime {
       ) {
         continue;
       }
-      const host = this.makeHost(world, id, script.instance, checkIntent);
+      const host = this.makeHost(
+        world,
+        id,
+        script.instance,
+        checkIntent,
+        inRange
+      );
       const context = createContext(host);
       const outcome = script.instance.run(context);
       script.outcome = outcome;
@@ -407,16 +413,14 @@ export class ScriptRuntime {
     world: World,
     id: number,
     instance: ModuleInstance,
-    checkIntent: (id: number, intent: IntentOp) => CheckResult
+    checkIntent: (id: number, intent: IntentOp) => CheckResult,
+    inRange: (world: World, id: number, x: number, y: number) => boolean
   ): ScriptHost {
     const robots = world.robots;
-    const tile = hexTileAt(robots.x[id], robots.y[id]);
     return {
       id,
       x: robots.x[id],
       y: robots.y[id],
-      tileX: tile.x,
-      tileY: tile.y,
       capacity: robots.capacity(id),
       time: world.time,
       memory: instance.memory,
@@ -440,11 +444,11 @@ export class ScriptRuntime {
         return hexTileAt(robots.x[targetId], robots.y[targetId]);
       },
       isInRange: (targetId: number) => {
-        const point = targetPoint(world, id, targetId);
-        return point !== null && distanceToTile(world, id, point.x, point.y) <= INTERACT_RADIUS;
+        const tile = targetTile(world, id, targetId);
+        return tile !== null && inRange(world, id, tile.x, tile.y);
       },
       action: () => actionSnapshot(world, id),
-      distanceTo: (x: number, y: number) => distanceToTile(world, id, x, y),
+      distanceTo: (x: number, y: number) => distanceToPoint(world, id, x, y),
       intent: (op: IntentOp) => new ScriptIntent(op),
       check: (op: IntentOp) => checkIntent(id, op),
     };
@@ -461,8 +465,8 @@ function structureById(world: World, id: number): Structure | null {
   return null;
 }
 
-/** Resolves any scan id to a tile centre. */
-function targetPoint(world: World, id: number, targetId: number): TilePoint | null {
+/** Resolves any scan id to one of its tiles. */
+function targetTile(world: World, id: number, targetId: number): TilePoint | null {
   const structure = structureById(world, targetId);
   if (structure !== null) {
     return { x: structure.x, y: structure.y };
@@ -494,6 +498,27 @@ function nearestOreTile(world: World, id: number, ore: OreVein): TilePoint {
   return best;
 }
 
+/** Returns the covered hex of a structure nearest to the robot. */
+function nearestStructureTile(
+  world: World,
+  id: number,
+  structure: Structure
+): TilePoint {
+  let best = structure.tiles[0];
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const tile of structure.tiles) {
+    const center = hexCenter(tile.x, tile.y);
+    const dx = world.robots.x[id] - center.x;
+    const dy = world.robots.y[id] - center.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = tile;
+    }
+  }
+  return best;
+}
+
 /** Resolves a scan resource id back into its nearest ore tile. */
 function oreTile(
   world: World,
@@ -508,18 +533,23 @@ function oreTile(
   return ore === undefined ? null : nearestOreTile(world, robotId, ore);
 }
 
-/** Quantized centre-to-centre distance used for every script-visible range. */
-function distanceToTile(world: World, id: number, x: number, y: number): number {
-  const center = hexCenter(x, y);
-  const dx = world.robots.x[id] - center.x;
-  const dy = world.robots.y[id] - center.y;
+/** Quantized centre-to-point distance used for every script-visible range. */
+function distanceToPoint(world: World, id: number, x: number, y: number): number {
+  const dx = world.robots.x[id] - x;
+  const dy = world.robots.y[id] - y;
   const distance = Math.sqrt(dx * dx + dy * dy);
   return Math.round(distance * 10000) / 10000;
 }
 
 /** Scans robots, structures, and resource tiles within the robot's radius. */
 function scanWorld(world: World, id: number, kind: string): ScriptArray {
-  const hits: Array<{ id: number; kind: string; tile: TilePoint; distance: number; data: ScriptValue }> = [];
+  const hits: Array<{
+    id: number;
+    kind: string;
+    point: { x: number; y: number };
+    distance: number;
+    data: ScriptValue;
+  }> = [];
   const robots = world.robots;
 
   if (kind === "robot") {
@@ -527,15 +557,15 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
       if (other === id) {
         continue;
       }
-      const tile = hexTileAt(robots.x[other], robots.y[other]);
-      const distance = distanceToTile(world, id, tile.x, tile.y);
+      const point = { x: robots.x[other], y: robots.y[other] };
+      const distance = distanceToPoint(world, id, point.x, point.y);
       if (distance > SCAN_RADIUS) {
         continue;
       }
       hits.push({
         id: other,
         kind,
-        tile,
+        point,
         distance,
         data: robotData(world, other),
       });
@@ -546,14 +576,15 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
         continue;
       }
       const tile = nearestOreTile(world, id, ore);
-      const distance = distanceToTile(world, id, tile.x, tile.y);
+      const point = hexCenter(tile.x, tile.y);
+      const distance = distanceToPoint(world, id, point.x, point.y);
       if (distance > SCAN_RADIUS) {
         continue;
       }
       hits.push({
         id: RESOURCE_ID_BASE + ore.id,
         kind,
-        tile,
+        point,
         distance,
         data: frozenObject([
           ["amount", ore.amount],
@@ -566,14 +597,16 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
       if (structure.kind !== kind) {
         continue;
       }
-      const distance = distanceToTile(world, id, structure.x, structure.y);
+      const tile = nearestStructureTile(world, id, structure);
+      const point = hexCenter(tile.x, tile.y);
+      const distance = distanceToPoint(world, id, point.x, point.y);
       if (distance > SCAN_RADIUS) {
         continue;
       }
       hits.push({
         id: structure.id,
         kind,
-        tile: { x: structure.x, y: structure.y },
+        point,
         distance,
         data: structureData(structure),
       });
@@ -586,7 +619,7 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
       frozenObject([
         ["id", hit.id],
         ["kind", hit.kind],
-        ["pos", frozenObject([["x", hit.tile.x], ["y", hit.tile.y]])],
+        ["pos", frozenObject([["x", hit.point.x], ["y", hit.point.y]])],
         ["distance", hit.distance],
         ["data", hit.data],
       ])
