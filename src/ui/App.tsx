@@ -411,11 +411,13 @@ export function App() {
   const worldViewRatio =
     split.orientation === "vertical" ? split.vertical : split.horizontal;
   const infoMode =
-    selection.length === 0
-      ? "empty"
-      : selection.length === 1
+    selection.length > 0
+      ? selection.length === 1
         ? "single"
-        : "multi";
+        : "multi"
+      : targets.length > 0
+        ? "target"
+        : "empty";
 
   return (
     <div className="app">
@@ -434,128 +436,6 @@ export function App() {
             <canvas ref={canvasRef} />
           </div>
 
-          <div className="left-stack">
-            <header className="hud">
-              <h1>
-                swarm factory <span>world view · v1.0 hex colony</span>
-              </h1>
-
-              <div className="speeds" role="group" aria-label="simulation speed">
-                {SPEEDS.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={value === speed ? "on" : ""}
-                    onClick={() => selectSimulationSpeed(value)}
-                  >
-                    {value === 0 ? "pause" : `${value}×`}
-                  </button>
-                ))}
-              </div>
-
-              <div className="file-actions" role="group" aria-label="save game">
-                <button type="button" data-testid="save-game" onClick={() => void saveCurrentWorld()}>
-                  save
-                </button>
-                <button type="button" data-testid="load-game" onClick={() => void loadAutosave()}>
-                  load
-                </button>
-                <button type="button" onClick={() => void exportWorld()}>
-                  export
-                </button>
-                <button type="button" onClick={() => fileInputRef.current?.click()}>
-                  import
-                </button>
-                <button type="button" onClick={() => setSettingsOpen(true)}>
-                  settings
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  hidden
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file !== undefined) {
-                      void importWorldFile(file);
-                    }
-                    event.target.value = "";
-                  }}
-                />
-              </div>
-              {saveStatus !== "" && (
-                <p className="save-status" data-testid="save-status">
-                  {saveStatus}
-                </p>
-              )}
-
-              <dl>
-                <dt>tick</dt>
-                <dd data-testid="tick">{stats.tick}</dd>
-                <dt>time</dt>
-                <dd data-testid="time">{(stats.time / 1000).toFixed(1)}s</dd>
-                <dt>fps</dt>
-                <dd data-testid="fps">{stats.fps}</dd>
-                <dt>robots</dt>
-                <dd data-testid="entities">{stats.entities}</dd>
-                <dt>selected</dt>
-                <dd data-testid="selection-count">
-                  {selection.length + stats.targets.length}
-                </dd>
-                <dt>hash</dt>
-                <dd data-testid="hash">
-                  {stats.hash.toString(16).padStart(8, "0")}
-                </dd>
-              </dl>
-
-              <div className="builds" role="group" aria-label="build">
-                {BUILD_KINDS.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    data-testid={`build-${kind}`}
-                    className={tool === "build" && buildKind === kind ? "on" : ""}
-                    onClick={() => selectBuildKind(kind)}
-                  >
-                    {kind} <small>{formatCost(buildCost(kind))}</small>
-                  </button>
-                ))}
-              </div>
-
-              {tool === "build" && (
-                <div className="build-options">
-                  {buildKind === "assembler" && (
-                    <label>
-                      recipe{" "}
-                      <select
-                        value={buildRecipe}
-                        onChange={(event) =>
-                          selectBuildRecipe(event.target.value as RecipeId)
-                        }
-                      >
-                        {ASSEMBLER_RECIPES.map((recipe) => (
-                          <option key={recipe.id} value={recipe.id}>
-                            {recipe.id}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <button type="button" onClick={rotateBuildGhost}>
-                    rotate ({rotation})
-                  </button>
-                  <button type="button" onClick={() => selectSceneTool("select")}>
-                    cancel
-                  </button>
-                </div>
-              )}
-
-              <p className="hint">
-                left-click select · middle-drag pan · right-click ore to mine,
-                storage to load or unload, or ground to move · R rotate ghost
-              </p>
-            </header>
-          </div>
 
           <div className="minimap">
             <canvas ref={minimapRef} aria-label="minimap" />
@@ -597,6 +477,127 @@ export function App() {
           <div className="info-selection" data-testid="inspector">
             {infoMode === "empty" && (
               <div className="info-default">
+                <header className="hud" data-testid="world-panel">
+                  <h1>
+                    swarm factory <span>world view · v1.0 hex colony</span>
+                  </h1>
+
+                  <div className="speeds" role="group" aria-label="simulation speed">
+                    {SPEEDS.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={value === speed ? "on" : ""}
+                        onClick={() => selectSimulationSpeed(value)}
+                      >
+                        {value === 0 ? "pause" : `${value}×`}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="file-actions" role="group" aria-label="save game">
+                    <button type="button" data-testid="save-game" onClick={() => void saveCurrentWorld()}>
+                      save
+                    </button>
+                    <button type="button" data-testid="load-game" onClick={() => void loadAutosave()}>
+                      load
+                    </button>
+                    <button type="button" onClick={() => void exportWorld()}>
+                      export
+                    </button>
+                    <button type="button" onClick={() => fileInputRef.current?.click()}>
+                      import
+                    </button>
+                    <button type="button" onClick={() => setSettingsOpen(true)}>
+                      settings
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      hidden
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file !== undefined) {
+                          void importWorldFile(file);
+                        }
+                        event.target.value = "";
+                      }}
+                    />
+                  </div>
+                  {saveStatus !== "" && (
+                    <p className="save-status" data-testid="save-status">
+                      {saveStatus}
+                    </p>
+                  )}
+
+                  <dl>
+                    <dt>tick</dt>
+                    <dd data-testid="tick">{stats.tick}</dd>
+                    <dt>time</dt>
+                    <dd data-testid="time">{(stats.time / 1000).toFixed(1)}s</dd>
+                    <dt>fps</dt>
+                    <dd data-testid="fps">{stats.fps}</dd>
+                    <dt>robots</dt>
+                    <dd data-testid="entities">{stats.entities}</dd>
+                    <dt>selected</dt>
+                    <dd data-testid="selection-count">
+                      {selection.length + stats.targets.length}
+                    </dd>
+                    <dt>hash</dt>
+                    <dd data-testid="hash">
+                      {stats.hash.toString(16).padStart(8, "0")}
+                    </dd>
+                  </dl>
+
+                  <div className="builds" role="group" aria-label="build">
+                    {BUILD_KINDS.map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        data-testid={`build-${kind}`}
+                        className={tool === "build" && buildKind === kind ? "on" : ""}
+                        onClick={() => selectBuildKind(kind)}
+                      >
+                        {kind} <small>{formatCost(buildCost(kind))}</small>
+                      </button>
+                    ))}
+                  </div>
+
+                  {tool === "build" && (
+                    <div className="build-options">
+                      {buildKind === "assembler" && (
+                        <label>
+                          recipe{" "}
+                          <select
+                            value={buildRecipe}
+                            onChange={(event) =>
+                              selectBuildRecipe(event.target.value as RecipeId)
+                            }
+                          >
+                            {ASSEMBLER_RECIPES.map((recipe) => (
+                              <option key={recipe.id} value={recipe.id}>
+                                {recipe.id}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <button type="button" onClick={rotateBuildGhost}>
+                        rotate ({rotation})
+                      </button>
+                      <button type="button" onClick={() => selectSceneTool("select")}>
+                        cancel
+                      </button>
+                    </div>
+                  )}
+
+                  <p className="hint">
+                    left-click select · middle-drag pan · right-click ore to mine,
+                    storage to load or unload, or ground to move · R rotate ghost
+                  </p>
+                </header>
+
                 <h2 className="info-heading">world information</h2>
                 <MissionPanel
                   client={client}
@@ -645,43 +646,41 @@ export function App() {
               </div>
             )}
 
-            {targets.length === 1 && (
+            {infoMode === "target" && (
               <div className="info-target">
-                <TargetDetails
-                  target={targets[0]}
-                  executor={stats.executor}
-                  executorName={executorName}
-                  onCollect={(item) =>
-                    clientRef.current?.collect(
-                      targets[0].x,
-                      targets[0].y,
-                      item
-                    )
-                  }
-                  onDeconstruct={() =>
-                    clientRef.current?.deconstruct(
-                      targets[0].x,
-                      targets[0].y
-                    )
-                  }
-                  onConstruct={() =>
-                    clientRef.current?.construct(targets[0].x, targets[0].y)
-                  }
-                  onDeposit={(item) =>
-                    clientRef.current?.deposit(
-                      targets[0].x,
-                      targets[0].y,
-                      item,
-                      10
-                    )
-                  }
-                />
-              </div>
-            )}
-
-            {targets.length > 1 && (
-              <div className="info-target">
-                <TargetList targets={targets} />
+                {targets.length === 1 ? (
+                  <TargetDetails
+                    target={targets[0]}
+                    executor={stats.executor}
+                    executorName={executorName}
+                    onCollect={(item) =>
+                      clientRef.current?.collect(
+                        targets[0].x,
+                        targets[0].y,
+                        item
+                      )
+                    }
+                    onDeconstruct={() =>
+                      clientRef.current?.deconstruct(
+                        targets[0].x,
+                        targets[0].y
+                      )
+                    }
+                    onConstruct={() =>
+                      clientRef.current?.construct(targets[0].x, targets[0].y)
+                    }
+                    onDeposit={(item) =>
+                      clientRef.current?.deposit(
+                        targets[0].x,
+                        targets[0].y,
+                        item,
+                        10
+                      )
+                    }
+                  />
+                ) : (
+                  <TargetList targets={targets} />
+                )}
               </div>
             )}
           </div>

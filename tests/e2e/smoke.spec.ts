@@ -20,9 +20,8 @@ async function selectStartingRobots(page: Page): Promise<void> {
     steps: 8,
   });
   await page.mouse.up();
-  await expect
-    .poll(async () => Number(await page.getByTestId("selection-count").textContent()))
-    .toBeGreaterThan(0);
+  await expect(page.getByTestId("info-view")).toContainText(/\d+ robots selected/);
+  await expect(page.getByTestId("world-panel")).toBeHidden();
 }
 
 /** Selects exactly one starting robot by narrowing a box selection. */
@@ -33,7 +32,7 @@ async function selectSingleStartingRobot(page: Page): Promise<void> {
   await expect(page.getByTestId("script-panel")).toBeHidden();
 
   await page.mouse.click(665, 129);
-  await expect(page.getByTestId("selection-count")).toHaveText("1");
+  await expect(page.getByTestId("world-panel")).toBeHidden();
   await expect(page.getByTestId("robot-list")).toBeHidden();
   await expect(page.getByTestId("script-panel")).toBeVisible();
 }
@@ -201,7 +200,7 @@ test("gives each robot its own editable script file", async ({ page }) => {
   await expect(editor).toContainText("ctx.craft");
 
   await page.mouse.click(745, 227);
-  await expect(page.getByTestId("selection-count")).toHaveText("1");
+  await expect(page.getByTestId("world-panel")).toBeHidden();
   await expect(page.getByTestId("script-file")).toHaveText("Adam.ts");
   await expect(editor).toContainText("return null");
   await expect(editor).not.toContainText("ctx.craft");
@@ -245,12 +244,22 @@ test("marks a manual order as controlled until it finishes", async ({ page }) =>
   await run.click();
   await expect(state).toHaveAttribute("data-status", "running");
 
+  // The world panel is hidden while a robot is selected; clear the selection
+  // to reach the pause control.
+  await page.mouse.click(400, 300);
+  await expect(page.getByTestId("world-panel")).toBeVisible();
   await page.getByRole("button", { name: "pause" }).click();
+
+  // Select Alice again and issue a manual order while paused.
+  await page.mouse.click(665, 129);
   await page.mouse.click(750, 250, { button: "right" });
   await expect(state).toHaveAttribute("data-status", "controlled");
   await expect(state).toContainText("Controlled");
   await expect(run).toHaveText("Run");
 
+  // Clear the selection to reach the speed control, then let the order finish.
+  await page.mouse.click(400, 300);
+  await expect(page.getByTestId("world-panel")).toBeVisible();
   await page.getByRole("button", { name: "1×" }).click();
   await expect(state).toHaveAttribute("data-status", "stopped", {
     timeout: 15_000,
@@ -456,13 +465,17 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.getByTestId("withdraw-iron_plate").click();
   await expect(page.getByTestId("notice")).toContainText("Collected storage");
 
+  // Clear the hub target so the world panel with the build tools is visible.
+  await page.mouse.click(400, 300);
+  await expect(page.getByTestId("world-panel")).toBeVisible();
+
   // Pan the iron patch into the clickable area with a middle-button drag.
   await panMap(page);
 
   await page.getByTestId("build-drill").click();
   await page.mouse.click(990, 160);
   await page.waitForTimeout(300);
-  await page.getByRole("button", { name: "cancel", exact: true }).click();
+  await page.keyboard.press("Escape");
   await page.mouse.click(990, 160);
   await expect(page.getByTestId("target")).toContainText("drill plan");
   await page.getByTestId("deposit-iron_plate").click();
@@ -475,6 +488,9 @@ test("builds a drill on ore, fuels it, and collects output", async ({
     await expect(page.getByTestId("target")).toContainText("drill plan");
     await page.getByTestId("deposit-iron_plate").click();
   }
+  // Clear the plan target so the speed control is visible.
+  await page.mouse.click(400, 300);
+  await expect(page.getByTestId("world-panel")).toBeVisible();
   await page.getByRole("button", { name: /^4/ }).click();
 
   // Fetch coal before the crew moves, while the hub is still easy to click.
@@ -528,9 +544,8 @@ test("box select fills the inspector and right-click moves the selection", async
   });
   await page.mouse.up();
 
-  await expect
-    .poll(async () => Number(await page.getByTestId("selection-count").textContent()))
-    .toBeGreaterThan(0);
+  await expect(page.getByTestId("info-view")).toContainText(/\d+ robots selected/);
+  await expect(page.getByTestId("world-panel")).toBeHidden();
   await expect(page.getByTestId("inspector")).toBeVisible();
 
   // Editor commands apply while paused, so the inspector updates immediately.
@@ -546,6 +561,12 @@ test("box select fills the inspector and right-click moves the selection", async
     box.y + box.height * 0.5,
     { button: "right" }
   );
+  // Clear the selection to reach the world panel and resume the simulation.
+  await page.mouse.click(
+    box.x + box.width * 0.2,
+    box.y + box.height * 0.5
+  );
+  await expect(page.getByTestId("world-panel")).toBeVisible();
   await page.getByRole("button", { name: "1×" }).click();
   await page.waitForTimeout(500);
   await expect(page.getByTestId("tick")).not.toHaveText(/^0$/);

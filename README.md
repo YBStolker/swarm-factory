@@ -61,13 +61,15 @@ port; install the browser matrix once with `npx playwright install`.
 | export / import | Download or load a JSON save file |
 | settings | Colorblind palette, UI scale, autosave, keybind reference |
 
-The world view shows the map, buildings, and robots. The info view shows
-information about the current selection: world information and missions when
-nothing is selected, robot details plus the code editor when robots are
-selected, and a target list when buildings or ore are selected. Both views share
-one workspace: the info view is always docked, a single draggable bar sets the
-split, and the editor header switches between a horizontal (stacked) and vertical
-(side-by-side) orientation. The chosen layout is remembered in localStorage.
+The world view shows the map, buildings, and robots. The info view shows the
+world panel, world information, and missions when nothing is selected; robot
+details plus the code editor when robots are selected; and target details when
+a building or ore vein is selected. The world panel holds simulation speed,
+save/load/export/import/settings, diagnostics, and the build tools. Both views
+share one workspace: the info view is always docked, a single draggable bar sets
+the split, and the editor header switches between a horizontal (stacked) and
+vertical (side-by-side) orientation. The chosen layout is remembered in
+localStorage.
 
 Selections are homogeneous by type. A box selects every robot inside it and
 ignores buildings and ore; if it contains no robots, it selects every building

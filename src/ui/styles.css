@@ -111,7 +111,7 @@ body {
 
 .info-target {
   max-width: 560px;
-  margin-top: 12px;
+  margin-top: 0;
   padding: 10px 12px;
   border: 1px solid #1e2630;
   border-radius: 6px;
@@ -235,18 +235,15 @@ body {
 }
 
 .hud {
-  position: absolute;
-  top: 14px;
-  left: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  margin-bottom: 16px;
   padding: 12px 14px;
   border: 1px solid #1e2630;
   border-radius: 6px;
   background: rgba(9, 12, 17, 0.86);
   backdrop-filter: blur(6px);
-  pointer-events: auto;
   user-select: none;
 }
 
@@ -410,28 +407,6 @@ body {
   width: 160px;
   height: 160px;
   image-rendering: pixelated;
-}
-
-.left-stack {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 330px;
-  max-height: calc(100% - 28px);
-  overflow-y: auto;
-  pointer-events: none;
-}
-
-.left-stack > * {
-  pointer-events: auto;
-}
-
-.left-stack .hud {
-  position: static;
-  width: 100%;
 }
 
 .tools,

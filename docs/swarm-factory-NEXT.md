@@ -179,6 +179,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   `complete`, and `busy`. The hit id works with `ctx.construct`. Scanning a
   structure kind such as `"drill"` still returns drill plans with `data.plan`
   true.
+- 2026-12-12 — The world panel (title, speed, save/load/export/import/settings,
+  diagnostics, build tools, and hint) moved from the world view into the info
+  view. It is shown only when nothing is selected; robot selections show robot
+  and script details, and structure/ore selections show target details instead.
+  The world view now contains only the canvas, minimap, and notices.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the
