@@ -210,6 +210,25 @@ test("gives each robot its own editable script file", async ({ page }) => {
   await expect(editor).toContainText("ctx.craft");
 });
 
+test("inserts a tab character in the editor instead of moving focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("a");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("b");
+
+  await expect(editor).toBeFocused();
+  const text = await editor.evaluate((element) => element.textContent ?? "");
+  expect(text).toContain("a\tb");
+});
+
 test("autocompletes ctx members after a dot", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");

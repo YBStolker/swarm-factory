@@ -227,6 +227,13 @@ export function ScriptPanel({
           }),
           keymap.of([
             {
+              key: "Tab",
+              run: (view) => {
+                view.dispatch(view.state.replaceSelection("\t"));
+                return true;
+              },
+            },
+            {
               key: "Mod-Enter",
               run: () => {
                 toggleRef.current();
