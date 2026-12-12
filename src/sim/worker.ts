@@ -46,8 +46,6 @@ import {
   queueOrder,
   step,
   type Order,
-  resourceAmount,
-  resourceKindAt,
   type World,
 } from "./world";
 
@@ -60,6 +58,7 @@ let speed: Speed = 1;
 let accumulator = 0;
 let lastNow = 0;
 let lastPostedTick = -1;
+let lastPostedTerrainVersion = -1;
 let running = false;
 let watched: number[] = [];
 
@@ -351,6 +350,10 @@ function tickLoop(): void {
     step(world);
   }
 
+  if (world.terrainVersion !== lastPostedTerrainVersion) {
+    postTerrain();
+  }
+
   if (world.tick !== lastPostedTick) {
     lastPostedTick = world.tick;
     postSnapshot();
@@ -359,8 +362,9 @@ function tickLoop(): void {
   }
 }
 
-/** Transfers terrain chunk buffers to the renderer once. */
+/** Transfers terrain chunk buffers to the renderer after terrain changes. */
 function postTerrain(): void {
+  lastPostedTerrainVersion = world.terrainVersion;
   const chunks = world.terrain.chunkData().map((chunk) => ({
     cx: chunk.cx,
     cy: chunk.cy,
@@ -436,17 +440,15 @@ function postSnapshot(): void {
 /** Posts the economy and script-status slice of the world. */
 function postState(): void {
   const resources: ResourceState[] = [];
-
-  for (let y = 0; y < world.terrain.height; y += 1) {
-    for (let x = 0; x < world.terrain.width; x += 1) {
-      const kind = resourceKindAt(world.terrain, x, y);
-      if (kind === null) {
-        continue;
-      }
-      const amount = resourceAmount(world, x, y);
-      if (amount > 0) {
-        resources.push({ x, y, kind, amount });
-      }
+  for (const ore of world.ores) {
+    for (const tile of ore.tiles) {
+      resources.push({
+        x: tile.x,
+        y: tile.y,
+        kind: ore.kind,
+        amount: ore.amount,
+        max: ore.max,
+      });
     }
   }
 

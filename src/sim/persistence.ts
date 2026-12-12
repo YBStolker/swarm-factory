@@ -1,10 +1,17 @@
 import { ITEM_COUNT, ITEM_INDEX, type RecipeId } from "../content";
-import type { SaveGame, RobotSave, StructureSave } from "../save/schema";
+import type {
+  SaveGame,
+  OreSave,
+  RobotSave,
+  StructureSave,
+} from "../save/schema";
 import { SAVE_VERSION } from "../save/schema";
 import { MAX_PATH, Robots } from "./entities";
+import { COAL, COPPER, GRASS, IRON, isOreKind } from "./terrain";
 import {
   createWorld,
   restoreRobotPaths,
+  type OreVein,
   type Structure,
   type World,
 } from "./world";
@@ -75,15 +82,14 @@ export function saveWorld(world: World): SaveGame {
     tiles: structure.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
   }));
 
-  const resources: SaveGame["resources"] = [];
-  for (let y = 0; y < world.terrain.height; y += 1) {
-    for (let x = 0; x < world.terrain.width; x += 1) {
-      const amount = world.resources[y * world.terrain.width + x];
-      if (amount > 0) {
-        resources.push({ x, y, amount });
-      }
-    }
-  }
+  const ores: OreSave[] = world.ores.map((ore) => ({
+    id: ore.id,
+    kind: ore.kind,
+    amount: ore.amount,
+    max: ore.max,
+    regen: ore.regen,
+    tiles: ore.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
+  }));
 
   return {
     version: SAVE_VERSION,
@@ -91,11 +97,12 @@ export function saveWorld(world: World): SaveGame {
     tick: world.tick,
     time: world.time,
     rngState: world.rngState,
-    resources,
+    ores,
     structures,
     robots,
     scripts: world.script.save(),
     nextStructureId: world.nextStructureId,
+    nextOreId: world.nextOreId,
     scriptAction: [...world.scriptAction].sort((a, b) => a - b),
     notice: world.notice,
     noticeTick: world.noticeTick,
@@ -162,17 +169,51 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
   world.tick = save.tick;
   world.time = save.time;
   world.rngState = save.rngState >>> 0;
-  world.resources.fill(0);
-  for (const entry of save.resources) {
-    if (
-      entry.x >= 0 &&
-      entry.y >= 0 &&
-      entry.x < world.terrain.width &&
-      entry.y < world.terrain.height
-    ) {
-      world.resources[entry.y * world.terrain.width + entry.x] = entry.amount;
+  for (let y = 0; y < world.terrain.height; y += 1) {
+    for (let x = 0; x < world.terrain.width; x += 1) {
+      if (isOreKind(world.terrain.get(x, y))) {
+        world.terrain.set(x, y, GRASS);
+      }
     }
   }
+  world.ores = [];
+  world.oreAt.clear();
+  for (const entry of save.ores) {
+    if (entry.amount <= 0) {
+      continue;
+    }
+    const kindCode =
+      entry.kind === "iron_vein"
+        ? IRON
+        : entry.kind === "copper_vein"
+          ? COPPER
+          : COAL;
+    const tiles = entry.tiles.filter(
+      (tile) =>
+        tile.x >= 0 &&
+        tile.y >= 0 &&
+        tile.x < world.terrain.width &&
+        tile.y < world.terrain.height
+    );
+    if (tiles.length === 0) {
+      continue;
+    }
+    const ore: OreVein = {
+      id: entry.id,
+      kind: entry.kind,
+      amount: Math.min(entry.amount, entry.max),
+      max: entry.max,
+      regen: entry.regen,
+      tiles,
+    };
+    world.ores.push(ore);
+    for (const tile of tiles) {
+      world.terrain.set(tile.x, tile.y, kindCode);
+      world.oreAt.set(tile.y * world.terrain.width + tile.x, ore);
+    }
+  }
+  world.nextOreId = save.nextOreId;
+  world.terrainVersion += 1;
   world.structures = save.structures.map((entry) => restoreStructure(entry));
   world.structureAt.clear();
   for (const structure of world.structures) {

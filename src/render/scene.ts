@@ -541,7 +541,14 @@ export async function createScene(
     if (x < 0 || y < 0 || x >= terrainWidth || y >= terrainHeight) {
       return false;
     }
-    if (terrainKinds[tileKey(x, y)] === ROCK) {
+    const terrainKind = terrainKinds[tileKey(x, y)];
+    if (terrainKind === ROCK) {
+      return false;
+    }
+    if (
+      spec.kind !== "drill" &&
+      (terrainKind === IRON || terrainKind === COPPER || terrainKind === COAL)
+    ) {
       return false;
     }
     if (structureTiles.has(tileKey(x, y))) {

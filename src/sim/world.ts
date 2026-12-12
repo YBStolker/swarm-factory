@@ -20,6 +20,7 @@ import {
   type BuildKind,
   type ItemKind,
   type RecipeId,
+  type ResourceKind,
   type StructureKind,
 } from "../content";
 import {
@@ -71,6 +72,7 @@ import {
   MAP_W,
   ROCK,
   generateTerrain,
+  isOreKind,
   resourceKindAt,
   type Terrain,
 } from "./terrain";
@@ -90,7 +92,9 @@ const SEPARATION_CAP = 0.4;
 const CROWD_SLOW = 1.1;
 const SQUISH_SMOOTHING = 0.55;
 const WANDER_RETRY_TICKS = 30;
-const RESOURCE_AMOUNT = 200;
+const ORE_PER_TILE = 200;
+const ORE_REGEN_TICKS = 100;
+const MAX_ORE_TILES = 7;
 
 export type Order =
   | { kind: "move"; ids: readonly number[]; x: number; y: number }
@@ -180,6 +184,17 @@ export interface Structure {
   tiles: Array<{ x: number; y: number }>;
 }
 
+/** A finite, regenerating ore structure covering one to seven hexes. */
+export interface OreVein {
+  id: number;
+  kind: ResourceKind;
+  amount: number;
+  max: number;
+  /** Ticks accumulated toward the next regenerated unit. */
+  regen: number;
+  tiles: Array<{ x: number; y: number }>;
+}
+
 export interface World {
   seed: number;
   tick: number;
@@ -191,10 +206,14 @@ export interface World {
   rngState: number;
   orders: Order[];
   requests: PathRequest[];
-  resources: Uint16Array;
+  ores: OreVein[];
+  oreAt: Map<number, OreVein>;
+  nextOreId: number;
   structures: Structure[];
   structureAt: Map<number, Structure>;
   nextStructureId: number;
+  /** Increments whenever terrain tiles change so the renderer can refresh. */
+  terrainVersion: number;
   pathVersion: number;
   actionExtra: Map<number, ActionExtra>;
   script: ScriptRuntime;
@@ -207,14 +226,7 @@ export interface World {
 export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
   const terrain = generateTerrain(seed);
   const robots = new Robots();
-  const resources = new Uint16Array(terrain.width * terrain.height);
-  for (let y = 0; y < terrain.height; y += 1) {
-    for (let x = 0; x < terrain.width; x += 1) {
-      if (resourceKindAt(terrain, x, y) !== null) {
-        resources[y * terrain.width + x] = RESOURCE_AMOUNT;
-      }
-    }
-  }
+  const oreData = buildOreVeins(terrain);
 
   const world: World = {
     seed,
@@ -227,10 +239,13 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     rngState: (seed ^ 0x51ed270b) >>> 0,
     orders: [],
     requests: [],
-    resources,
+    ores: oreData.ores,
+    oreAt: oreData.oreAt,
+    nextOreId: oreData.nextOreId,
     structures: [],
     structureAt: new Map(),
     nextStructureId: 1,
+    terrainVersion: 0,
     pathVersion: 0,
     actionExtra: new Map(),
     script: new ScriptRuntime(),
@@ -245,7 +260,6 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
   const spawnTiles = perimeterTiles(hubTiles);
   for (const tile of [...hubTiles, ...spawnTiles]) {
     terrain.set(tile.x, tile.y, GRASS);
-    resources[tile.y * terrain.width + tile.x] = 0;
   }
   const hub = addStructure(world, "hub", hubX, hubY, 0);
   hub.input = [...STARTING_KIT];
@@ -290,6 +304,80 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
   world.script.initRobots(robots.count);
 
   return world;
+}
+
+/** Groups connected ore tiles into deterministic 1-7 hex veins. */
+function buildOreVeins(terrain: Terrain): {
+  ores: OreVein[];
+  oreAt: Map<number, OreVein>;
+  nextOreId: number;
+} {
+  const assigned = new Uint8Array(terrain.width * terrain.height);
+  const ores: OreVein[] = [];
+  const oreAt = new Map<number, OreVein>();
+  let nextOreId = 1;
+
+  for (let y = 0; y < terrain.height; y += 1) {
+    for (let x = 0; x < terrain.width; x += 1) {
+      const kindCode = terrain.get(x, y);
+      const key = y * terrain.width + x;
+      if (assigned[key] === 1 || !isOreKind(kindCode)) {
+        continue;
+      }
+      const kind = resourceKindAt(terrain, x, y);
+      if (kind === null) {
+        continue;
+      }
+      const tiles: Array<{ x: number; y: number }> = [];
+      const pending: Array<{ x: number; y: number }> = [{ x, y }];
+      assigned[key] = 1;
+      let claimed = 1;
+      while (pending.length > 0 && tiles.length < MAX_ORE_TILES) {
+        const tile = pending.shift() as { x: number; y: number };
+        tiles.push(tile);
+        for (const neighbor of hexNeighbors(tile.x, tile.y)) {
+          if (claimed >= MAX_ORE_TILES) {
+            break;
+          }
+          const nx = neighbor.x;
+          const ny = neighbor.y;
+          if (
+            nx < 0 ||
+            ny < 0 ||
+            nx >= terrain.width ||
+            ny >= terrain.height
+          ) {
+            continue;
+          }
+          const neighborKey = ny * terrain.width + nx;
+          if (
+            assigned[neighborKey] === 1 ||
+            terrain.get(nx, ny) !== kindCode
+          ) {
+            continue;
+          }
+          assigned[neighborKey] = 1;
+          pending.push({ x: nx, y: ny });
+          claimed += 1;
+        }
+      }
+      const vein: OreVein = {
+        id: nextOreId,
+        kind,
+        amount: tiles.length * ORE_PER_TILE,
+        max: tiles.length * ORE_PER_TILE,
+        regen: 0,
+        tiles,
+      };
+      nextOreId += 1;
+      ores.push(vein);
+      for (const tile of tiles) {
+        oreAt.set(tile.y * terrain.width + tile.x, vein);
+      }
+    }
+  }
+
+  return { ores, oreAt, nextOreId };
 }
 
 /** Every free tile just outside a connected group of hexes. */
@@ -337,6 +425,7 @@ export function step(world: World): void {
   updateIdleRobots(world);
   updateControlledRobots(world);
   updateStructures(world);
+  updateOres(world);
 }
 
 /** Applies queued orders and player economy commands. */
@@ -463,11 +552,11 @@ function moveRobotTo(
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
-  const goal = nearestFreeTile(
+  const goal = approachTile(
     world,
+    id,
     Math.floor(x),
     Math.floor(y),
-    12,
     claimed
   );
   claimed.add(tileKey(world, goal.x, goal.y));
@@ -813,7 +902,7 @@ function setAction(
       failAction(world, id, REASON_OUT_OF_RANGE);
       return;
     }
-    const goal = nearestFreeTile(world, targetX, targetY, 12, claimed);
+    const goal = approachTile(world, id, targetX, targetY, claimed);
     claimed?.add(tileKey(world, goal.x, goal.y));
     robots.goalX[id] = goal.x;
     robots.goalY[id] = goal.y;
@@ -2353,8 +2442,58 @@ function nearestFreeTile(
   });
 }
 
+/**
+ * Finds a free tile in interaction range of a target. Ore is multi-hex and
+ * blocks movement, so an interior ore tile must approach an outer edge.
+ */
+function approachTile(
+  world: World,
+  id: number,
+  x: number,
+  y: number,
+  claimed?: ReadonlySet<number>
+): { x: number; y: number } {
+  const ore = world.oreAt.get(tileKey(world, x, y));
+  const structure = structureAt(world, x, y);
+  const tiles = ore?.tiles ?? structure?.tiles;
+  if (tiles === undefined) {
+    return nearestFreeTile(world, x, y, 12, claimed);
+  }
+  let best: { x: number; y: number } | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const tile of tiles) {
+    for (const neighbor of hexNeighbors(tile.x, tile.y)) {
+      const key = tileKey(world, neighbor.x, neighbor.y);
+      if (claimed?.has(key)) {
+        continue;
+      }
+      const center = hexCenter(neighbor.x, neighbor.y);
+      if (blockedAt(world, center.x, center.y)) {
+        continue;
+      }
+      const dx = world.robots.x[id] - center.x;
+      const dy = world.robots.y[id] - center.y;
+      const distance = dx * dx + dy * dy;
+      if (
+        distance < bestDistance ||
+        (distance === bestDistance &&
+          (neighbor.y < (best?.y ?? Infinity) ||
+            (neighbor.y === best?.y && neighbor.x < (best?.x ?? Infinity))))
+      ) {
+        best = neighbor;
+        bestDistance = distance;
+      }
+    }
+  }
+  return best ?? nearestFreeTile(world, x, y, 12, claimed);
+}
+
 /** Tests interact radius from a robot centre to a tile or structure edge. */
 function inRange(world: World, id: number, x: number, y: number): boolean {
+  const ore = world.oreAt.get(tileKey(world, x, y));
+  if (ore !== undefined) {
+    return distanceToOreSq(world, id, ore) <= INTERACT_RADIUS * INTERACT_RADIUS;
+  }
   const structure = structureAt(world, x, y);
   if (structure !== null) {
     return distanceToStructureSq(world, id, structure) <= INTERACT_RADIUS * INTERACT_RADIUS;
@@ -2386,6 +2525,22 @@ function distanceToStructureSq(
   return best;
 }
 
+/** Squared distance from a robot to the nearest hex of an ore structure. */
+function distanceToOreSq(world: World, id: number, ore: OreVein): number {
+  const robots = world.robots;
+  let best = Number.POSITIVE_INFINITY;
+  for (const tile of ore.tiles) {
+    const center = hexCenter(tile.x, tile.y);
+    const dx = robots.x[id] - center.x;
+    const dy = robots.y[id] - center.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < best) {
+      best = distance;
+    }
+  }
+  return best;
+}
+
 /** Returns a placement failure code or null. */
 function buildPlacementProblem(
   world: World,
@@ -2402,7 +2557,11 @@ function buildPlacementProblem(
   ) {
     return REASON_INVALID_TILE;
   }
-  if (world.terrain.get(x, y) === ROCK) {
+  const terrainKind = world.terrain.get(x, y);
+  if (terrainKind === ROCK) {
+    return REASON_INVALID_TILE;
+  }
+  if (kind !== "drill" && resourceKindAt(world.terrain, x, y) !== null) {
     return REASON_INVALID_TILE;
   }
   if (world.structureAt.has(tileKey(world, x, y))) {
@@ -2441,15 +2600,30 @@ function placementProblemText(reason: number): string {
   return "Cannot place";
 }
 
-/** Reads remaining resource units on a tile. */
+/** Slowly refills every ore vein that has not been depleted. */
+function updateOres(world: World): void {
+  for (const ore of world.ores) {
+    if (ore.amount >= ore.max) {
+      ore.regen = 0;
+      continue;
+    }
+    ore.regen += 1;
+    if (ore.regen >= ORE_REGEN_TICKS) {
+      ore.regen = 0;
+      ore.amount = Math.min(ore.max, ore.amount + 1);
+    }
+  }
+}
+
+/** Reads the shared remaining amount of the ore vein on a tile. */
 export function resourceAmount(world: World, x: number, y: number): number {
   if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
     return 0;
   }
-  return world.resources[y * world.terrain.width + x];
+  return world.oreAt.get(y * world.terrain.width + x)?.amount ?? 0;
 }
 
-/** Writes a clamped resource amount on a tile. */
+/** Writes one ore vein's shared amount, removing it forever at zero. */
 function setResourceAmount(
   world: World,
   x: number,
@@ -2459,7 +2633,28 @@ function setResourceAmount(
   if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
     return;
   }
-  world.resources[y * world.terrain.width + x] = Math.max(0, amount);
+  const ore = world.oreAt.get(y * world.terrain.width + x);
+  if (ore === undefined) {
+    return;
+  }
+  ore.amount = Math.max(0, Math.min(ore.max, amount));
+  if (ore.amount === 0) {
+    removeOreVein(world, ore);
+  }
+}
+
+/** Removes a depleted ore structure and makes its hexes walkable forever. */
+function removeOreVein(world: World, ore: OreVein): void {
+  const index = world.ores.indexOf(ore);
+  if (index >= 0) {
+    world.ores.splice(index, 1);
+  }
+  for (const tile of ore.tiles) {
+    world.oreAt.delete(tile.y * world.terrain.width + tile.x);
+    world.terrain.set(tile.x, tile.y, GRASS);
+  }
+  world.terrainVersion += 1;
+  world.pathVersion += 1;
 }
 
 /** Packs a tile coordinate into one integer key. */

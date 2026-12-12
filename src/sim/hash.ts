@@ -59,9 +59,16 @@ export function hashWorld(world: World): number {
     }
   }
 
-  for (const amount of world.resources) {
-    if (amount > 0) {
-      mixHashValue(amount);
+  for (const ore of world.ores) {
+    mixHashValue(ore.id);
+    mixHashText(ore.kind);
+    mixHashValue(ore.amount);
+    mixHashValue(ore.max);
+    mixHashValue(ore.regen);
+    mixHashValue(ore.tiles.length);
+    for (const tile of ore.tiles) {
+      mixHashValue(tile.x);
+      mixHashValue(tile.y);
     }
   }
 

@@ -450,6 +450,45 @@ describe("scripting runtime", () => {
     expect(world.script.states([0])[0].memory).toMatchObject({ n: 2 });
   });
 
+  it("scan reports current and maximum ore for a vein", () => {
+    const world = createWorld(117, 1);
+    const ore = world.ores.find((entry) => entry.kind === "iron_vein");
+    if (ore === undefined) {
+      throw new Error("no iron vein");
+    }
+    const tile = ore.tiles[0];
+    const spot = hexNeighbors(tile.x, tile.y).find(
+      (entry) =>
+        !world.terrain.isBlocked(entry.x, entry.y) &&
+        !world.structureAt.has(entry.y * world.terrain.width + entry.x)
+    );
+    if (spot === undefined) {
+      throw new Error("no free tile beside iron vein");
+    }
+    placeRobot(world, 0, spot.x, spot.y);
+    ore.amount = 123;
+
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        const vein = ctx.scan("iron_vein")[0];
+        if (vein !== undefined) {
+          ctx.memory.amount = vein.data.amount;
+          ctx.memory.max = vein.data.max;
+        }
+        return null;
+      }`,
+      world.seed
+    );
+    step(world);
+    const memory = world.script.states([0])[0].memory as {
+      amount: number;
+      max: number;
+    };
+    expect(memory.amount).toBe(123);
+    expect(memory.max).toBe(ore.max);
+  });
+
   it("prefixes every log line with simulation time", () => {
     const world = createWorld(116, 1);
     world.script.run(

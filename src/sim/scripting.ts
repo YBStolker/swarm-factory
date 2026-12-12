@@ -18,8 +18,7 @@ import {
   reasonLabel,
 } from "./protocol";
 import type { ScriptRobotState } from "./protocol";
-import type { Structure, World } from "./world";
-import { resourceKindAt } from "./terrain";
+import type { OreVein, Structure, World } from "./world";
 import { hexCenter, hexTileAt } from "./hex";
 import {
   createContext,
@@ -433,7 +432,7 @@ export class ScriptRuntime {
         const structure = structureById(world, targetId);
         return structure === null ? null : { x: structure.x, y: structure.y };
       },
-      resourceTile: (targetId: number) => resourceTile(world, targetId),
+      resourceTile: (targetId: number) => oreTile(world, id, targetId),
       robotTile: (targetId: number) => {
         if (!Number.isInteger(targetId) || targetId < 0 || targetId >= robots.count) {
           return null;
@@ -468,9 +467,9 @@ function targetPoint(world: World, id: number, targetId: number): TilePoint | nu
   if (structure !== null) {
     return { x: structure.x, y: structure.y };
   }
-  const resource = resourceTile(world, targetId);
-  if (resource !== null) {
-    return resource;
+  const ore = oreTile(world, id, targetId);
+  if (ore !== null) {
+    return ore;
   }
   if (targetId >= 0 && targetId < world.robots.count && targetId !== id) {
     return hexTileAt(world.robots.x[targetId], world.robots.y[targetId]);
@@ -478,15 +477,35 @@ function targetPoint(world: World, id: number, targetId: number): TilePoint | nu
   return null;
 }
 
-/** Parses a resource id back into the tile it names. */
-function resourceTile(world: World, id: number): TilePoint | null {
-  const key = id - RESOURCE_ID_BASE;
-  if (!Number.isInteger(key) || key < 0 || key >= world.terrain.width * world.terrain.height) {
+/** Returns the tile of an ore vein nearest to the robot. */
+function nearestOreTile(world: World, id: number, ore: OreVein): TilePoint {
+  let best = ore.tiles[0];
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const tile of ore.tiles) {
+    const center = hexCenter(tile.x, tile.y);
+    const dx = world.robots.x[id] - center.x;
+    const dy = world.robots.y[id] - center.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = tile;
+    }
+  }
+  return best;
+}
+
+/** Resolves a scan resource id back into its nearest ore tile. */
+function oreTile(
+  world: World,
+  robotId: number,
+  id: number
+): TilePoint | null {
+  const oreId = id - RESOURCE_ID_BASE;
+  if (!Number.isInteger(oreId) || oreId <= 0) {
     return null;
   }
-  const x = key % world.terrain.width;
-  const y = Math.floor(key / world.terrain.width);
-  return { x, y };
+  const ore = world.ores.find((entry) => entry.id === oreId);
+  return ore === undefined ? null : nearestOreTile(world, robotId, ore);
 }
 
 /** Quantized centre-to-centre distance used for every script-visible range. */
@@ -522,30 +541,25 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
       });
     }
   } else if (kind === "iron_vein" || kind === "copper_vein" || kind === "coal_vein") {
-    const robotTile = hexTileAt(robots.x[id], robots.y[id]);
-    const radius = Math.ceil(SCAN_RADIUS);
-    for (let y = Math.max(0, robotTile.y - radius); y <= Math.min(world.terrain.height - 1, robotTile.y + radius); y += 1) {
-      for (let x = Math.max(0, robotTile.x - radius); x <= Math.min(world.terrain.width - 1, robotTile.x + radius); x += 1) {
-        const amount = world.resources[y * world.terrain.width + x];
-        if (amount <= 0) {
-          continue;
-        }
-        const actualKind = resourceKindAt(world.terrain, x, y);
-        if (actualKind !== kind) {
-          continue;
-        }
-        const distance = distanceToTile(world, id, x, y);
-        if (distance > SCAN_RADIUS) {
-          continue;
-        }
-        hits.push({
-          id: RESOURCE_ID_BASE + y * world.terrain.width + x,
-          kind,
-          tile: { x, y },
-          distance,
-          data: frozenObject([["amount", amount]]),
-        });
+    for (const ore of world.ores) {
+      if (ore.kind !== kind) {
+        continue;
       }
+      const tile = nearestOreTile(world, id, ore);
+      const distance = distanceToTile(world, id, tile.x, tile.y);
+      if (distance > SCAN_RADIUS) {
+        continue;
+      }
+      hits.push({
+        id: RESOURCE_ID_BASE + ore.id,
+        kind,
+        tile,
+        distance,
+        data: frozenObject([
+          ["amount", ore.amount],
+          ["max", ore.max],
+        ]),
+      });
     }
   } else {
     for (const structure of world.structures) {

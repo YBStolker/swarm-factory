@@ -631,6 +631,73 @@ describe("economy", () => {
     expect(world.script.statusOf(0)).toBe("stopped");
   });
 
+  it("groups ore into one-to-seven-hex structures", () => {
+    const world = createWorld(31, 1);
+    expect(world.ores.length).toBeGreaterThan(0);
+    const ids = new Set<number>();
+    for (const ore of world.ores) {
+      expect(ore.tiles.length).toBeGreaterThanOrEqual(1);
+      expect(ore.tiles.length).toBeLessThanOrEqual(7);
+      expect(ore.amount).toBe(ore.max);
+      expect(ore.max).toBe(ore.tiles.length * 200);
+      expect(ids.has(ore.id)).toBe(false);
+      ids.add(ore.id);
+      for (const tile of ore.tiles) {
+        expect(world.oreAt.get(tile.y * world.terrain.width + tile.x)).toBe(
+          ore
+        );
+        expect(world.terrain.isBlocked(tile.x, tile.y)).toBe(true);
+      }
+    }
+  });
+
+  it("removes depleted ore forever and makes its hexes walkable", () => {
+    const world = createWorld(32, 1);
+    const ore = world.ores[0];
+    const tile = ore.tiles[0];
+    ore.amount = 1;
+    const neighbor = hexNeighbors(tile.x, tile.y).find(
+      (entry) =>
+        !world.terrain.isBlocked(entry.x, entry.y) &&
+        !world.structureAt.has(entry.y * world.terrain.width + entry.x)
+    );
+    if (neighbor === undefined) {
+      throw new Error("no free tile beside ore");
+    }
+    const center = hexCenter(neighbor.x, neighbor.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+
+    const terrainVersion = world.terrainVersion;
+    queueOrder(world, {
+      kind: "mine",
+      ids: [0],
+      x: tile.x,
+      y: tile.y,
+    });
+    run(world, 20);
+
+    expect(world.ores.includes(ore)).toBe(false);
+    expect(world.terrainVersion).toBeGreaterThan(terrainVersion);
+    expect(world.oreAt.has(tile.y * world.terrain.width + tile.x)).toBe(false);
+    expect(world.terrain.isBlocked(tile.x, tile.y)).toBe(false);
+    expect(resourceAmount(world, tile.x, tile.y)).toBe(0);
+  });
+
+  it("regenerates ore slowly up to its maximum", () => {
+    const world = createWorld(33, 1);
+    const ore = world.ores[0];
+    ore.amount = ore.max - 1;
+    ore.regen = 0;
+
+    run(world, 99);
+    expect(ore.amount).toBe(ore.max - 1);
+    run(world, 1);
+    expect(ore.amount).toBe(ore.max);
+  });
+
   it("plans reserve the tile and accept only the exact build cost", () => {
     const world = createWorld(29, 4);
     const tile = freeTile(world);

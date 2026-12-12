@@ -1007,8 +1007,10 @@ function TargetDetails({
           <dl className="details">
             <dt>resource</dt>
             <dd>{resource.kind}</dd>
-            <dt>amount</dt>
-            <dd>{resource.amount}</dd>
+            <dt>ore</dt>
+            <dd>
+              {resource.amount} / {resource.max}
+            </dd>
           </dl>
         </>
       )}

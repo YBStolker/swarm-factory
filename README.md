@@ -85,8 +85,11 @@ capacity instead of processing state.
   copper wire, circuit. Every item lives in a robot's holding slot, its separate
   inventory, or a structure's input, output, or fuel buffer. There is no player
   inventory and no ground storage.
-- **Resources.** Iron, copper, and coal tiles each hold 200 units. A drill mines
-  the tile under it; when the tile is exhausted the drill stops.
+- **Resources.** Iron, copper, and coal form 1-7 hex structures that block
+  movement and most building placement; drills are the exception and sit on the
+  vein. Each hex adds 200 capacity. A vein starts full, regenerates slowly while
+  it still has ore, and disappears forever when depleted. Drills mine the vein
+  under them and stop when it is exhausted.
 - **Structures.** The fixed starting hub (7 hexes, 600 storage), drill (3 iron
   plate), furnace (6 iron plate), assembler (8 iron plate + 4 iron gear +
   2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
@@ -151,7 +154,8 @@ line, which is the intended mid-game goal.
 | Robot | 8 iron plate, 4 iron gear, 1 circuit, 2 copper wire |
 
 Coal is 10 fuel units. Drills and furnaces burn one unit per craft; assemblers
-do not burn fuel. The map is finite: each ore tile holds 200 units.
+do not burn fuel. Ore is finite: each vein hex adds 200 capacity, and a fully
+depleted vein is removed for good.
 
 ## Executor
 
@@ -182,7 +186,9 @@ preserves progress when the same intent is returned again. `ctx.log(value)`
 accepts any value: strings print as-is, other values print as indented JSON,
 and every line is prefixed with the simulation time. Every script-visible object
 also has an informative `toString()` that renders its properties as compact
-JSON, with cycle markers for circular references.
+JSON, with cycle markers for circular references. `ctx.scan("iron_vein")`
+returns one hit per ore structure; `data.amount` is the current ore and
+`data.max` is its capacity, while `pos` is the nearest vein hex.
 
 Only a Running script is polled for intents. Run starts polling the selected
 robot's file, and Stop halts it. A manual move or tool order sets that robot to
@@ -227,8 +233,8 @@ Five missions teach the hand-play loop in order: fuel a drill, smelt a plate,
 run a robot script, build an assembler, and grow the swarm. Each mission has a
 hint and captures a checkpoint when it starts; retry restores that snapshot.
 
-The simulation can be captured as a versioned JSON document: seed, tick, sparse
-resource amounts, structures, every robot's position/holding/inventory/path/action, script
+The simulation can be captured as a versioned JSON document: seed, tick, ore
+structures, structures, every robot's position/holding/inventory/path/action, script
 sources, top-level state, memory, and PRNG state. Saves are validated before restore, and scripts are recompiled
 through the same whitelist validator. The main thread stores autosaves in
 IndexedDB every 30 seconds; save/load and JSON export/import are in the HUD.

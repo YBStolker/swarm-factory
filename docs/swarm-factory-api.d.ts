@@ -83,7 +83,7 @@
  *   ItemKind       can be carried        iron_ore, coal, iron_plate, ...
  *   StructureKind  placed, occupies tiles  hub, drill, furnace, assembler, chest
  *   EntityKind     placed, moves, occupies no tile  robot
- *   ResourceKind   natural, occupies tiles, never built or removed  iron_vein, ...
+ *   ResourceKind   natural, occupies tiles, depletes forever  iron_vein, ...
  *
  * Items are the only kind with no presence in the world. An item exists as a
  * count inside a robot or a structure — there is no id for "the 30 iron ore in
@@ -131,6 +131,10 @@
  * nothing matches — never null — so check .length before using [0].
  *
  * The scanning robot is not included in its own results.
+ *
+ * An ore vein is one hit even when it spans several hexes. Its `pos` is the
+ * nearest vein hex, and `data.amount` / `data.max` are the current ore and the
+ * capacity it regenerates toward.
  *
  * Every hit carries a `data` object with the details of that kind of thing:
  * ore left in a vein, buffers and progress in a structure, cargo in a robot.
@@ -367,6 +371,8 @@ type ActionKind = "move" | "mine" | "put" | "take" | "build" | "wait";
 interface ResourceData {
   /** Units left in the deposit. */
   readonly amount: number;
+  /** Capacity the deposit regenerates toward. */
+  readonly max: number;
 }
 
 /** Details of a drill, furnace, or assembler. */

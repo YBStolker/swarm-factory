@@ -118,6 +118,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Ore is now made of finite 1-7 hex structures instead of
+  per-tile resources. Ore blocks movement and most placement; drills may sit on
+  it. Each hex contributes 200 capacity. Veins regenerate one unit every 100
+  ticks while non-empty, but a vein that reaches zero is removed permanently and
+  its hexes become walkable. Scan returns one hit per vein with `amount` and
+  `max`; `pos` is the nearest vein hex. Save schema is version 8.
 - 2026-12-12 — Editor autocomplete now triggers immediately after a dot and
   asks the TypeScript language service for member completions. The completion
   token stops before the dot, so the query prefix is the member name rather than

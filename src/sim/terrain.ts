@@ -21,6 +21,11 @@ export const COPPER = 2;
 export const COAL = 3;
 export const ROCK = 4;
 
+/** True when a terrain tile contains one of the ore structures. */
+export function isOreKind(kind: number): boolean {
+  return kind === IRON || kind === COPPER || kind === COAL;
+}
+
 export interface Chunk {
   readonly cx: number;
   readonly cy: number;
@@ -97,9 +102,10 @@ export class Terrain {
     ] = value;
   }
 
-  /** Reports whether a tile blocks movement. */
+  /** Reports whether a tile blocks movement. Ore is walked around, not over. */
   isBlocked(tx: number, ty: number): boolean {
-    return this.get(tx, ty) === ROCK;
+    const kind = this.get(tx, ty);
+    return kind === ROCK || isOreKind(kind);
   }
 
   /** Reports whether a fractional world position is inside a blocked hex. */

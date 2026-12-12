@@ -6,12 +6,13 @@ import {
   type BuildKind,
   type ItemKind,
   type RecipeId,
+  type ResourceKind,
   type StructureKind,
 } from "../content";
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -69,6 +70,16 @@ export interface StructureSave {
   tiles: Array<{ x: number; y: number }>;
 }
 
+/** One finite, regenerating ore structure. */
+export interface OreSave {
+  id: number;
+  kind: ResourceKind;
+  amount: number;
+  max: number;
+  regen: number;
+  tiles: Array<{ x: number; y: number }>;
+}
+
 /** A complete deterministic snapshot of the world. */
 export interface SaveGame {
   version: number;
@@ -76,11 +87,12 @@ export interface SaveGame {
   tick: number;
   time: number;
   rngState: number;
-  resources: Array<{ x: number; y: number; amount: number }>;
+  ores: OreSave[];
   structures: StructureSave[];
   robots: RobotSave[];
   scripts: ScriptSave;
   nextStructureId: number;
+  nextOreId: number;
   scriptAction: number[];
   notice: string;
   noticeTick: number;
@@ -110,6 +122,7 @@ export function validateSave(value: unknown): value is SaveGame {
     !isNumber(value.time) ||
     !isNumber(value.rngState) ||
     !isNumber(value.nextStructureId) ||
+    !isNumber(value.nextOreId) ||
     !isNumber(value.noticeTick) ||
     typeof value.notice !== "string"
   ) {
@@ -119,9 +132,9 @@ export function validateSave(value: unknown): value is SaveGame {
     return false;
   }
   if (
-    !Array.isArray(value.resources) ||
-    value.resources.length > 20_000 ||
-    !value.resources.every(isResourceSave)
+    !Array.isArray(value.ores) ||
+    value.ores.length > 20_000 ||
+    !value.ores.every(isOreSave)
   ) {
     return false;
   }
@@ -179,13 +192,29 @@ function isIntArray(value: unknown): value is number[] {
   return Array.isArray(value) && value.every(isNonNegativeInt);
 }
 
-/** Validates one sparse resource entry. */
-function isResourceSave(value: unknown): value is { x: number; y: number; amount: number } {
-  return (
-    isRecord(value) &&
-    isNonNegativeInt(value.x) &&
-    isNonNegativeInt(value.y) &&
-    isNonNegativeInt(value.amount)
+/** Validates one finite ore structure. */
+function isOreSave(value: unknown): value is OreSave {
+  if (
+    !isRecord(value) ||
+    !isNonNegativeInt(value.id) ||
+    (value.kind !== "iron_vein" &&
+      value.kind !== "copper_vein" &&
+      value.kind !== "coal_vein") ||
+    !isNonNegativeInt(value.amount) ||
+    !isNonNegativeInt(value.max) ||
+    value.amount > value.max ||
+    !isNonNegativeInt(value.regen) ||
+    !Array.isArray(value.tiles) ||
+    value.tiles.length < 1 ||
+    value.tiles.length > 7
+  ) {
+    return false;
+  }
+  return value.tiles.every(
+    (tile) =>
+      isRecord(tile) &&
+      isNonNegativeInt(tile.x) &&
+      isNonNegativeInt(tile.y)
   );
 }
 

@@ -191,6 +191,7 @@ export interface ResourceState {
   y: number;
   kind: ResourceKind;
   amount: number;
+  max: number;
 }
 
 export interface WorldStateMessage {
