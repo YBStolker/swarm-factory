@@ -48,8 +48,7 @@ port; install the browser matrix once with `npx playwright install`.
 | Input | Action |
 |---|---|
 | Left click | Select a robot or a world object; click empty ground to clear |
-| Shift + left click | Add or remove one robot |
-| Left drag | Box select |
+| Left drag | Box select one robot |
 | Middle drag | Pan the camera |
 | Right click | Ore: move and mine. Storage carrying items: move and unload. Storage empty-handed: move and take as much as fits. Other ground or structure: move. |
 | Wheel | Zoom |
@@ -64,20 +63,21 @@ port; install the browser matrix once with `npx playwright install`.
 
 The world view shows the map, buildings, and robots. The info view shows
 information about the current selection: world information and missions when
-nothing is selected, a data list when multiple robots are selected, and robot
-details plus the code editor when exactly one robot is selected. Both views share
+nothing is selected, and robot details plus the code editor when a robot is
+selected. Both views share
 one workspace: the info view is always docked, a single draggable bar sets the
 split, and the editor header switches between a horizontal (stacked) and vertical
 (side-by-side) orientation. The chosen layout is remembered in localStorage.
 
-The selection panel pins robots as working (they ignore separation) or
+The selection panel pins the selected robot as working (it ignores separation) or
 resumes/stops wandering. It shows the held item, the separate inventory, and the
-current executor action. A single selected robot displays its scan radius on
-the map. The target panel shows structure buffers, storage
-contents, fuel, progress, and recipe. It can collect output into selected robots,
-withdraw a chosen item from storage, deposit from carried items, or send the
-selected robots to mine/take/put. Hubs and chests show their shared storage
-capacity instead of processing state.
+current executor action. A selected robot displays its scan radius on
+the map. Selecting a structure or ore vein clears the robot selection; the
+target panel shows structure buffers, storage
+contents, fuel, progress, and recipe. Target actions use the active robot (the
+last robot selected): collect output, withdraw a chosen item from storage,
+deposit from its carried items, or send it to mine/take/put. Hubs and chests
+show their shared storage capacity instead of processing state.
 
 ## Economy
 
@@ -129,9 +129,9 @@ capacity instead of processing state.
   the overflow into inventory if there is room. Hand-crafting ignores station
   and fuel requirements; assemblers remain the automated option.
 - **Deconstruction.** Deconstructing a finished structure refunds its build
-  cost into the selected robots but destroys every stored input, output, and
+  cost into the selected robot but destroys every stored input, output, and
   fuel unit. Cancelling a plan destroys all materials already delivered to it.
-  If the selected robots cannot hold a finished structure's refund, it stays
+  If the selected robot cannot hold a finished structure's refund, it stays
   intact.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
   2 copper wire. The build tool pays from selected robot cargo; `ctx.build(

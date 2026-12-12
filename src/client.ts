@@ -32,6 +32,8 @@ export interface Stats {
   entities: number;
   hash: number;
   selection: RobotView[];
+  /** The robot used by target-panel actions when no robot is visibly selected. */
+  executor: RobotView | null;
   world: WorldStateMessage | null;
   target: TargetView | null;
   scripts: Readonly<Record<number, ScriptRobotState>>;
@@ -72,6 +74,7 @@ export async function createClient(
   onToolChange: (tool: SceneTool) => void = () => {}
 ): Promise<Client> {
   let selected = new Set<number>();
+  let lastRobotId: number | null = null;
   let latestSnapshot: WorldStateMessage | null = null;
   let targetTile: WorldTarget | null = null;
   let scripts: Record<number, ScriptRobotState> = {};
@@ -86,6 +89,9 @@ export async function createClient(
     /** Tracks selected ids and asks the worker for their script state. */
     onSelection(ids): void {
       selected = new Set(ids);
+      if (ids.length > 0) {
+        lastRobotId = ids[0];
+      }
       worker.postMessage({ type: "watch", ids });
     },
     /** Resolves a right-click as mine, transfer, or move for the selection. */
@@ -103,7 +109,7 @@ export async function createClient(
     onPlace(kind, x, y, rotation, recipe): void {
       worker.postMessage({
         type: "place",
-        ids: scene.selection.slice(),
+        ids: actionIds(),
         kind,
         x,
         y,
@@ -117,6 +123,15 @@ export async function createClient(
       onToolChange("select");
     },
   });
+
+  /** Current robot selection, or the last selected robot for target actions. */
+  function actionIds(): number[] {
+    const current = scene.selection.slice();
+    if (current.length > 0) {
+      return current;
+    }
+    return lastRobotId === null ? [] : [lastRobotId];
+  }
 
   const minimap = new Minimap(minimapCanvas);
   const worker = new Worker(new URL("./sim/worker.ts", import.meta.url), {
@@ -164,6 +179,10 @@ export async function createClient(
       return;
     }
     if (message.type === "loaded") {
+      if (message.ok) {
+        lastRobotId = scene.selection[0] ?? null;
+        targetTile = null;
+      }
       loadWaiters.get(message.id)?.({ ok: message.ok, error: message.error });
       loadWaiters.delete(message.id);
       return;
@@ -206,6 +225,12 @@ export async function createClient(
 
     if (timestamp - lastStatsAt >= STATS_INTERVAL_MS) {
       lastStatsAt = timestamp;
+      const selection = scene.getRobotViews(scene.selection);
+      const executor =
+        selection[0] ??
+        (lastRobotId === null
+          ? null
+          : scene.getRobotViews([lastRobotId])[0] ?? null);
       onStats({
         tick: scene.tick,
         time: scene.time,
@@ -213,7 +238,8 @@ export async function createClient(
         fps: Math.round(measuredFps),
         entities: scene.count,
         hash: scene.hash,
-        selection: scene.getRobotViews(scene.selection),
+        selection,
+        executor,
         world: latestSnapshot,
         target: resolveTarget(latestSnapshot, targetTile),
         scripts,
@@ -255,29 +281,29 @@ export async function createClient(
     setColorblind(enabled: boolean): void {
       scene.setColorblind(enabled);
     },
-    /** Collects structure output or one storage item into the current selection. */
+    /** Collects structure output or one storage item into the executor. */
     collect(x: number, y: number, item?: ItemKind): void {
       worker.postMessage({
         type: "collect",
-        ids: scene.selection.slice(),
+        ids: actionIds(),
         x,
         y,
         item,
       });
     },
-    /** Deconstructs into the current selection's cargo. */
+    /** Deconstructs into the executor's cargo. */
     deconstruct(x: number, y: number): void {
-      worker.postMessage({ type: "deconstruct", ids: scene.selection.slice(), x, y });
+      worker.postMessage({ type: "deconstruct", ids: actionIds(), x, y });
     },
-    /** Sends selected robots to finish a construction plan. */
+    /** Sends the executor to finish a construction plan. */
     construct(x: number, y: number): void {
-      worker.postMessage({ type: "construct", ids: scene.selection.slice(), x, y });
+      worker.postMessage({ type: "construct", ids: actionIds(), x, y });
     },
-    /** Deposits selected robots' items into a structure. */
+    /** Deposits the executor's items into a structure. */
     deposit(x: number, y: number, item: ItemKind, count: number): void {
       worker.postMessage({
         type: "deposit",
-        ids: scene.selection.slice(),
+        ids: actionIds(),
         x,
         y,
         item,

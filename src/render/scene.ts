@@ -1040,13 +1040,17 @@ export async function createScene(
     return best;
   }
 
-  /** Replaces the selection and notifies listeners. */
-  function select(ids: Iterable<number>, additive: boolean): void {
-    if (!additive) {
-      selected.clear();
-    }
+  /** Selects at most one robot, replacing any previous selection. */
+  function select(ids: Iterable<number>): void {
+    selected.clear();
+    let chosen: number | null = null;
     for (const id of ids) {
-      selected.add(id);
+      if (chosen === null || id < chosen) {
+        chosen = id;
+      }
+    }
+    if (chosen !== null) {
+      selected.add(chosen);
     }
     selectedOrder = Array.from(selected).sort((a, b) => a - b);
     events.onSelection(selectedOrder);
@@ -1058,7 +1062,7 @@ export async function createScene(
     buildSpec = build;
     marquee = null;
     dragMode = "none";
-    if (next !== "select" && selectedTile !== null) {
+    if (selectedTile !== null) {
       selectedTile = null;
       events.onTarget(null);
     }
@@ -1262,12 +1266,12 @@ export async function createScene(
             }
           }
         }
-        select(hits, event.shiftKey);
+        select(hits);
         selectedTile = null;
         events.onTarget(null);
       } else {
         // A plain click prioritises robots, then a structure or resource. Empty
-        // ground clears the selection unless the user is adding to it.
+        // ground clears both the robot selection and the target.
         const world = camera.screenToWorld(
           point.x,
           point.y,
@@ -1276,17 +1280,7 @@ export async function createScene(
         );
         const hit = pickRobot(world.x, world.y);
         if (hit !== null) {
-          if (event.shiftKey) {
-            if (selected.has(hit)) {
-              selected.delete(hit);
-              selectedOrder = Array.from(selected).sort((a, b) => a - b);
-              events.onSelection(selectedOrder);
-            } else {
-              select([hit], true);
-            }
-          } else {
-            select([hit], false);
-          }
+          select([hit]);
           selectedTile = null;
           events.onTarget(null);
         } else {
@@ -1294,22 +1288,23 @@ export async function createScene(
           const resource =
             structure === null ? resourceAtTile(tile.x, tile.y) : null;
           if (structure !== null) {
+            select([]);
             const target = { x: structure.x, y: structure.y };
             selectedTile = target;
             events.onTarget(target);
           } else if (resource !== null) {
+            select([]);
             selectedTile = tile;
             events.onTarget(tile);
           } else {
+            select([]);
             selectedTile = null;
             events.onTarget(null);
-            if (!event.shiftKey) {
-              select([], false);
-            }
           }
         }
       }
     } else if (dragMode === "none" && dragButton === 0 && tool === "build") {
+      select([]);
       selectedTile = tile;
       events.onTarget(tile);
       if (buildSpec !== null && canPlaceHere(tile.x, tile.y, buildSpec)) {

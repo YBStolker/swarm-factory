@@ -63,6 +63,7 @@ const EMPTY_STATS: Stats = {
   entities: 0,
   hash: 0,
   selection: [],
+  executor: null,
   world: null,
   target: null,
   scripts: {},
@@ -395,7 +396,10 @@ export function App() {
   const allWandering =
     selection.length > 0 && selection.every((robot) => robot.wandering);
   const world = stats.world;
-  const selectedInventory = emptySelectedInventory(selection);
+  const executorName =
+    stats.executor === null
+      ? null
+      : stats.scripts[stats.executor.id]?.name ?? `robot ${stats.executor.id}`;
   const notice =
     world !== null &&
     world.notice !== "" &&
@@ -641,8 +645,8 @@ export function App() {
               <div className="info-target">
                 <TargetDetails
                   target={stats.target}
-                  inventory={selectedInventory}
-                  hasSelection={selection.length > 0}
+                  executor={stats.executor}
+                  executorName={executorName}
                   onCollect={(item) =>
                     clientRef.current?.collect(
                       stats.target?.x ?? 0,
@@ -977,8 +981,8 @@ function SelectionActions({
 
 interface TargetDetailsProps {
   target: NonNullable<Stats["target"]>;
-  inventory: readonly number[];
-  hasSelection: boolean;
+  executor: RobotView | null;
+  executorName: string | null;
   onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
   onConstruct(): void;
@@ -988,14 +992,16 @@ interface TargetDetailsProps {
 /** Renders the selected tile's structure or resource. */
 function TargetDetails({
   target,
-  inventory,
-  hasSelection,
+  executor,
+  executorName,
   onCollect,
   onDeconstruct,
   onConstruct,
   onDeposit,
 }: TargetDetailsProps) {
   const { structure, resource } = target;
+  const inventory = emptySelectedInventory(executor === null ? [] : [executor]);
+  const hasExecutor = executor !== null;
 
   return (
     <section className="target" data-testid="target">
@@ -1003,6 +1009,9 @@ function TargetDetails({
       <p className="muted">
         tile {target.x}, {target.y}
       </p>
+      {executorName !== null && (
+        <p className="muted">active robot: {executorName}</p>
+      )}
 
       {resource !== null && (
         <>
@@ -1021,7 +1030,7 @@ function TargetDetails({
         <StructureDetails
           structure={structure}
           inventory={inventory}
-          hasSelection={hasSelection}
+          hasExecutor={hasExecutor}
           onCollect={onCollect}
           onDeconstruct={onDeconstruct}
           onConstruct={onConstruct}
@@ -1035,7 +1044,7 @@ function TargetDetails({
 interface StructureDetailsProps {
   structure: StructureState;
   inventory: readonly number[];
-  hasSelection: boolean;
+  hasExecutor: boolean;
   onCollect(item?: ItemKind): void;
   onDeconstruct(): void;
   onConstruct(): void;
@@ -1046,7 +1055,7 @@ interface StructureDetailsProps {
 function StructureDetails({
   structure,
   inventory,
-  hasSelection,
+  hasExecutor,
   onCollect,
   onDeconstruct,
   onConstruct,
@@ -1130,7 +1139,7 @@ function StructureDetails({
         {!plan && (
           <button
             type="button"
-            disabled={!hasSelection}
+            disabled={!hasExecutor}
             onClick={() => onCollect()}
           >
             {storage ? "Collect storage" : "Collect output"}
@@ -1140,16 +1149,16 @@ function StructureDetails({
           <button
             type="button"
             data-testid="construct-plan"
-            disabled={!hasSelection || !complete}
+            disabled={!hasExecutor || !complete}
             onClick={onConstruct}
           >
-            Build with selected
+            Build with robot
           </button>
         )}
         {structure.kind !== "hub" && (
           <button
             type="button"
-            disabled={!hasSelection && !plan}
+            disabled={!hasExecutor && !plan}
             title={
               plan
                 ? "Cancels the plan; delivered materials are lost"
@@ -1164,13 +1173,13 @@ function StructureDetails({
 
       {storage && stored.length > 0 && (
         <div className="deposit">
-          <h3>withdraw to selected</h3>
+          <h3>withdraw to active robot</h3>
           {stored.map((item) => (
             <button
               key={item}
               type="button"
               data-testid={`withdraw-${item}`}
-              disabled={!hasSelection}
+              disabled={!hasExecutor}
               onClick={() => onCollect(item)}
             >
               {item} ×{Math.min(10, structure.input[ITEM_INDEX[item]] ?? 0)}
@@ -1181,7 +1190,7 @@ function StructureDetails({
 
       {relevant.length > 0 && (
         <div className="deposit">
-          <h3>deposit from selected cargo</h3>
+          <h3>deposit from active robot cargo</h3>
           {relevant.map((item) => {
             const count = itemCount(inventory, item);
             return (

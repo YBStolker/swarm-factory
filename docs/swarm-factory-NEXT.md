@@ -118,6 +118,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Only one object is selectable at a time. Selecting a robot
+  clears any structure/ore target and every other robot; selecting a structure
+  or ore vein clears the robot selection. Box select chooses the first robot in
+  the box (lowest id), and shift no longer adds or removes selections. Target
+  actions (collect, withdraw, deposit, construct, deconstruct) use the last
+  selected robot as the active robot, and build mode keeps that robot for
+  funding while a placement site is targeted.
 - 2026-12-12 — Ore node size now scales with distance from the starting hub.
   Nodes within about 22 tiles are single hexes, then grow through two, three,
   four, five, and six hexes, reaching seven hexes around the map edge and

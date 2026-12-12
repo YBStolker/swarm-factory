@@ -532,9 +532,18 @@ export function applyOrders(world: World): void {
           recipe,
         });
       } else if (order.kind === "construct") {
-        setAction(world, id, ACTION_CONSTRUCT, order.x, order.y, 255, {
-          structure: undefined,
-        });
+        setAction(
+          world,
+          id,
+          ACTION_CONSTRUCT,
+          order.x,
+          order.y,
+          255,
+          { structure: undefined },
+          0,
+          true,
+          claimed
+        );
       } else {
         robots.clearPath(id);
         robots.clearAction(id);

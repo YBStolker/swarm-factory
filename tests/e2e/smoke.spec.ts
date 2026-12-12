@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/** Box-selects the idle starting robots in the middle of the canvas. */
+/** Box-selects a starting robot in the middle of the canvas. */
 async function selectStartingRobots(page: Page): Promise<void> {
   await expect
     .poll(async () => Number(await page.getByTestId("tick").textContent()), {
@@ -25,17 +25,10 @@ async function selectStartingRobots(page: Page): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-/** Selects exactly one starting robot by narrowing a box selection. */
+/** Selects exactly one starting robot. */
 async function selectSingleStartingRobot(page: Page): Promise<void> {
   await selectStartingRobots(page);
-  await expect(page.getByTestId("info-view")).toContainText("3 robots selected");
-  await expect(page.getByTestId("robot-list")).toContainText("Alice");
-  await expect(page.getByTestId("robot-list")).toContainText("idle");
-  await expect(page.getByTestId("script-panel")).toBeHidden();
-
-  await page.mouse.click(665, 129);
   await expect(page.getByTestId("selection-count")).toHaveText("1");
-  await expect(page.getByTestId("robot-list")).toBeHidden();
   await expect(page.getByTestId("script-panel")).toBeVisible();
 }
 
@@ -382,16 +375,12 @@ test("default robots hold one item each", async ({ page }) => {
   await expect(page.getByTestId("target")).toContainText("hub");
 
   await page.getByTestId("withdraw-iron_plate").click();
-  const cargo = page.getByTestId("selection-cargo");
-  await expect(cargo).toContainText("iron_plate ×3");
-
   await page.getByTestId("withdraw-coal").click();
   await expect(page.getByTestId("notice")).toContainText("Nothing to collect");
-  await expect(cargo).toContainText("iron_plate ×3");
-  await expect(cargo).not.toContainText("coal");
 
-  // The top robot shows its held item and has no inventory spaces yet.
+  // Selecting the robot clears the hub target and shows its held item.
   await page.mouse.click(665, 129);
+  await expect(page.getByTestId("target")).toBeHidden();
   await expect(page.getByTestId("robot-holding")).toHaveText("iron_plate");
   await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
@@ -455,6 +444,15 @@ test("builds a drill on ore, fuels it, and collects output", async ({
   await page.mouse.click(990, 160);
   await expect(page.getByTestId("target")).toContainText("drill plan");
   await page.getByTestId("deposit-iron_plate").click();
+  for (let trip = 0; trip < 2; trip += 1) {
+    await page.mouse.click(370, 220);
+    await expect(page.getByTestId("target")).toContainText("hub");
+    await page.getByTestId("withdraw-iron_plate").click();
+    await expect(page.getByTestId("notice")).toContainText("Collected storage");
+    await page.mouse.click(990, 160);
+    await expect(page.getByTestId("target")).toContainText("drill plan");
+    await page.getByTestId("deposit-iron_plate").click();
+  }
   await page.getByRole("button", { name: /^4/ }).click();
 
   // Fetch coal before the crew moves, while the hub is still easy to click.
