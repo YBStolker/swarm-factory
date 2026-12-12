@@ -118,6 +118,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Multi-hex structures are one selectable object. Clicking any
+  covered hex targets the structure anchor, and the selection outline covers the
+  whole footprint. A full hexagonal footprint (the 7-hex hub) renders as one
+  larger pointy-top hexagon whose corners touch the outer sides of the
+  surrounding grid hexes. Other multi-hex footprints fill as one connected mass
+  with no internal strokes.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

@@ -97,7 +97,10 @@ capacity instead of processing state.
   pathfinding and robot movement; the hub cannot be built or deconstructed. A
   robot uses a structure from an entirely free neighbouring hex within one hex
   step of its nearest hex centre, so a
-  single-hex structure serves at most six robots at once.
+  single-hex structure serves at most six robots at once. Multi-hex structures
+  are one selectable object: clicking any covered hex targets the structure,
+  and the hub is drawn as a single larger turned hexagon with no internal grid
+  lines.
 - **Construction plans.** Placing a structure creates a plan, not a finished
   building. Plans occupy their tile, block other plans, and accept only the
   exact build-cost items up to their recipe amounts. Once every material is

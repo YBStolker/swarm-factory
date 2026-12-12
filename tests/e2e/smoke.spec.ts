@@ -100,6 +100,26 @@ test("4x advances four times as fast", async ({ page }) => {
   expect(after - before).toBeGreaterThan(40);
 });
 
+test("selecting any hex of the hub selects the whole structure", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("3");
+
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  // Inside the hub's single larger hexagon, outside its centre tile.
+  await page.mouse.click(
+    box.x + box.width / 2 + 65,
+    box.y + box.height / 2 - 11
+  );
+  await expect(page.getByTestId("target")).toContainText("hub");
+  await expect(page.getByTestId("target")).toContainText("tile 64, 64");
+});
+
 test("robots craft from storage in range and hold the product", async ({
   page,
 }) => {

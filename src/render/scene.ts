@@ -70,9 +70,11 @@ import {
   HEX_HEIGHT,
   HEX_RENDER_ORIGIN_X,
   HEX_RENDER_ORIGIN_Y,
+  HEX_STEP,
   HEX_WIDTH,
   hexCenter,
   hexCornerOffsets,
+  hexDistance,
   hexTileAt,
 } from "../sim/hex";
 import { ROBOT_RADIUS as ROBOT_COLLISION_RADIUS } from "../sim/entities";
@@ -112,6 +114,27 @@ function addHexPath(
   graphic.moveTo(centerX + corners[0].x, centerY + corners[0].y);
   for (let index = 1; index < corners.length; index += 1) {
     graphic.lineTo(centerX + corners[index].x, centerY + corners[index].y);
+  }
+  graphic.closePath();
+}
+
+/** Adds a regular pointy-top hexagon, turned 30 degrees from the grid. */
+function addTurnedHexPath(
+  graphic: Graphics,
+  centerX: number,
+  centerY: number,
+  radius: number
+): void {
+  const turn = Math.PI / 6;
+  for (let index = 0; index < 6; index += 1) {
+    const angle = turn + (Math.PI / 3) * index;
+    const x = centerX + Math.cos(angle) * radius;
+    const y = centerY + Math.sin(angle) * radius;
+    if (index === 0) {
+      graphic.moveTo(x, y);
+    } else {
+      graphic.lineTo(x, y);
+    }
   }
   graphic.closePath();
 }
@@ -411,6 +434,37 @@ export async function createScene(
     }
   }
 
+  /**
+   * Returns the centre and ring radius when the footprint is a full hexagon of
+   * hexes, or null for any other shape.
+   */
+  function hexagonCluster(
+    structure: StructureState
+  ): { x: number; y: number; radius: number } | null {
+    if (structure.tiles.length <= 1) {
+      return null;
+    }
+    for (const candidate of structure.tiles) {
+      let maxDistance = 0;
+      for (const tile of structure.tiles) {
+        const distance = hexDistance(
+          candidate.x,
+          candidate.y,
+          tile.x,
+          tile.y
+        );
+        if (distance > maxDistance) {
+          maxDistance = distance;
+        }
+      }
+      const expected = 3 * maxDistance * (maxDistance + 1) + 1;
+      if (maxDistance >= 1 && structure.tiles.length === expected) {
+        return { x: candidate.x, y: candidate.y, radius: maxDistance };
+      }
+    }
+    return null;
+  }
+
   /** Rebuilds structure graphics from world state. */
   function redrawStructures(): void {
     structureLayer.removeChildren();
@@ -418,10 +472,6 @@ export async function createScene(
     for (const structure of structures) {
       const graphic = new Graphics();
       drawStructure(graphic, structure);
-      graphic.position.set(
-        hexPixelX(structure.x),
-        hexPixelY(structure.x, structure.y)
-      );
       structureLayer.addChild(graphic);
     }
   }
@@ -429,37 +479,70 @@ export async function createScene(
   /** Draws one structure marker, buffer arc, and fuel tint. */
   function drawStructure(graphic: Graphics, structure: StructureState): void {
     const color = STRUCTURE_COLORS[structure.kind];
-    const hub = structure.kind === "hub";
     const plan = structure.plan;
-    const originX = hexPixelX(structure.x);
-    const originY = hexPixelY(structure.x, structure.y);
-    for (const tile of structure.tiles) {
-      addHexPath(
+    const centerX = hexPixelX(structure.x);
+    const centerY = hexPixelY(structure.x, structure.y);
+    const hexagon = hexagonCluster(structure);
+    const multi = structure.tiles.length > 1;
+
+    if (hexagon !== null) {
+      // A hexagonal cluster becomes one larger pointy-top hexagon. Its corners
+      // touch the outer sides of the surrounding grid hexes.
+      addTurnedHexPath(
         graphic,
-        hexPixelX(tile.x) - originX,
-        hexPixelY(tile.x, tile.y) - originY,
-        TILE * (hub ? 0.96 : 0.8)
+        hexPixelX(hexagon.x),
+        hexPixelY(hexagon.x, hexagon.y),
+        (hexagon.radius + 0.5) * HEX_STEP * TILE
       );
       graphic
-        .fill({ color, alpha: plan ? 0.18 : hub ? 0.85 : 0.92 })
+        .fill({ color, alpha: plan ? 0.18 : 1 })
         .stroke({
-          width: plan ? 2 : hub ? 2 : 1,
+          width: 2,
+          color: plan ? 0x9bd7ff : 0x0b0e13,
+          alpha: plan ? 0.9 : 0.8,
+        });
+    } else if (multi) {
+      // Other multi-hex footprints fill as one connected mass. Internal edges
+      // are deliberately not stroked.
+      for (const tile of structure.tiles) {
+        addHexPath(
+          graphic,
+          hexPixelX(tile.x),
+          hexPixelY(tile.x, tile.y),
+          TILE
+        );
+      }
+      graphic.fill({ color, alpha: plan ? 0.18 : 0.92 });
+    } else {
+      const tile = structure.tiles[0] ?? { x: structure.x, y: structure.y };
+      addHexPath(
+        graphic,
+        hexPixelX(tile.x),
+        hexPixelY(tile.x, tile.y),
+        TILE * 0.8
+      );
+      graphic
+        .fill({ color, alpha: plan ? 0.18 : 0.92 })
+        .stroke({
+          width: plan ? 2 : 1,
           color: plan ? 0x9bd7ff : 0x0b0e13,
           alpha: plan ? 0.9 : 0.8,
         });
     }
 
-    const directions = [
-      [0, -1],
-      [1, 0],
-      [0, 1],
-      [-1, 0],
-    ] as const;
-    const direction = directions[structure.rotation & 3];
-    graphic
-      .moveTo(0, 0)
-      .lineTo(direction[0] * 9, direction[1] * 9)
-      .stroke({ width: 3, color: 0x0b0e13, alpha: 0.7 });
+    if (structure.kind !== "hub") {
+      const directions = [
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+      ] as const;
+      const direction = directions[structure.rotation & 3];
+      graphic
+        .moveTo(centerX, centerY)
+        .lineTo(centerX + direction[0] * 9, centerY + direction[1] * 9)
+        .stroke({ width: 3, color: 0x0b0e13, alpha: 0.7 });
+    }
 
     if (plan) {
       const required = STRUCTURE_DEFS_BY_KIND[structure.kind].cost;
@@ -471,23 +554,73 @@ export async function createScene(
       const fill =
         requiredTotal > 0 ? Math.min(1, storedTotal / requiredTotal) : 1;
       graphic
-        .rect(-TILE / 2 + 4, -TILE / 2 + 4, (TILE - 8) * fill, 3)
+        .rect(
+          centerX - TILE / 2 + 4,
+          centerY - TILE / 2 + 4,
+          (TILE - 8) * fill,
+          3
+        )
         .fill({ color: 0x9bd7ff, alpha: 0.95 });
     } else if (structure.progress > 0) {
       graphic
-        .rect(-TILE / 2 + 4, -TILE / 2 + 4, (TILE - 8) * Math.min(1, structure.progress), 3)
+        .rect(
+          centerX - TILE / 2 + 4,
+          centerY - TILE / 2 + 4,
+          (TILE - 8) * Math.min(1, structure.progress),
+          3
+        )
         .fill({ color: 0xf8fafc, alpha: 0.9 });
     }
     if (structure.fuel > 0) {
       graphic
         .rect(
-          -TILE / 2 + 4,
-          TILE / 2 - 7,
+          centerX - TILE / 2 + 4,
+          centerY + TILE / 2 - 7,
           Math.min(1, structure.fuel / 50) * (TILE - 8),
           3
         )
         .fill({ color: 0xfbbf24, alpha: 0.9 });
     }
+  }
+
+  /** Highlights every hex of a structure as one selection. */
+  function addStructureHighlight(
+    graphic: Graphics,
+    structure: StructureState,
+    color: number,
+    alpha: number
+  ): void {
+    const hexagon = hexagonCluster(structure);
+    if (hexagon !== null) {
+      addTurnedHexPath(
+        graphic,
+        hexPixelX(hexagon.x),
+        hexPixelY(hexagon.x, hexagon.y),
+        (hexagon.radius + 0.5) * HEX_STEP * TILE
+      );
+      graphic.stroke({ width: 2, color, alpha });
+      return;
+    }
+    if (structure.tiles.length > 1) {
+      for (const tile of structure.tiles) {
+        addHexPath(
+          graphic,
+          hexPixelX(tile.x),
+          hexPixelY(tile.x, tile.y),
+          TILE
+        );
+      }
+      graphic.fill({ color, alpha: alpha * 0.25 });
+      return;
+    }
+    const tile = structure.tiles[0] ?? { x: structure.x, y: structure.y };
+    addHexPath(
+      graphic,
+      hexPixelX(tile.x),
+      hexPixelY(tile.x, tile.y),
+      TILE * 0.92
+    );
+    graphic.stroke({ width: 2, color, alpha });
   }
 
   /** Packs a tile coordinate into an integer key. */
@@ -498,6 +631,56 @@ export async function createScene(
   /** Finds a structure on a selected tile. */
   function structureAtTile(x: number, y: number): StructureState | null {
     return structureTiles.get(tileKey(x, y)) ?? null;
+  }
+
+  /** True when a world point lies inside a pointy-top hexagon. */
+  function pointInTurnedHex(
+    x: number,
+    y: number,
+    centerX: number,
+    centerY: number,
+    radius: number
+  ): boolean {
+    const dx = x - centerX;
+    const dy = y - centerY;
+    const inradius = radius * Math.cos(Math.PI / 6);
+    for (let index = 0; index < 6; index += 1) {
+      const angle = (Math.PI / 3) * index;
+      if (Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) > inradius) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Finds the structure under a world point, including the hub's large hex. */
+  function structureAtPoint(x: number, y: number): StructureState | null {
+    const tile = hexTileAt(
+      x / TILE - HEX_RENDER_ORIGIN_X,
+      y / TILE - HEX_RENDER_ORIGIN_Y
+    );
+    const byTile = structureAtTile(tile.x, tile.y);
+    if (byTile !== null) {
+      return byTile;
+    }
+    for (const structure of worldState?.structures ?? []) {
+      const hexagon = hexagonCluster(structure);
+      if (hexagon === null) {
+        continue;
+      }
+      if (
+        pointInTurnedHex(
+          x,
+          y,
+          hexPixelX(hexagon.x),
+          hexPixelY(hexagon.x, hexagon.y),
+          (hexagon.radius + 0.5) * HEX_STEP * TILE
+        )
+      ) {
+        return structure;
+      }
+    }
+    return null;
   }
 
   /** Finds a resource on a selected tile. */
@@ -717,17 +900,25 @@ export async function createScene(
 
     buildLayer.clear();
     if (selectedTile !== null) {
-      addHexPath(
-        buildLayer,
-        hexPixelX(selectedTile.x),
-        hexPixelY(selectedTile.x, selectedTile.y),
-        TILE * 0.92
-      );
-      buildLayer.stroke({
-        width: 2,
-        color: (colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS).selected,
-        alpha: 0.9,
-      });
+      const selectedColor = (
+        colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS
+      ).selected;
+      const structure = structureAtTile(selectedTile.x, selectedTile.y);
+      if (structure !== null) {
+        addStructureHighlight(buildLayer, structure, selectedColor, 0.9);
+      } else {
+        addHexPath(
+          buildLayer,
+          hexPixelX(selectedTile.x),
+          hexPixelY(selectedTile.x, selectedTile.y),
+          TILE * 0.92
+        );
+        buildLayer.stroke({
+          width: 2,
+          color: selectedColor,
+          alpha: 0.9,
+        });
+      }
     }
     if (tool === "build" && buildSpec !== null && hoverTile !== null) {
       const valid = canPlaceHere(hoverTile.x, hoverTile.y, buildSpec);
@@ -1099,10 +1290,14 @@ export async function createScene(
           selectedTile = null;
           events.onTarget(null);
         } else {
-          const target =
-            structureAtTile(tile.x, tile.y) ??
-            resourceAtTile(tile.x, tile.y);
-          if (target !== null) {
+          const structure = structureAtPoint(world.x, world.y);
+          const resource =
+            structure === null ? resourceAtTile(tile.x, tile.y) : null;
+          if (structure !== null) {
+            const target = { x: structure.x, y: structure.y };
+            selectedTile = target;
+            events.onTarget(target);
+          } else if (resource !== null) {
             selectedTile = tile;
             events.onTarget(tile);
           } else {
