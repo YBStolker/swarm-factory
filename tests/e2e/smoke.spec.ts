@@ -251,6 +251,17 @@ test("autocompletes ctx members after a dot", async ({ page }) => {
     "background-color",
     "rgb(47, 110, 168)"
   );
+
+  // Tab accepts the active completion instead of inserting a tab.
+  const selectedLabel = (
+    await tooltip.locator('li[aria-selected="true"]').first().innerText()
+  )
+    .trim()
+    .split(/\s+/)[0];
+  await page.keyboard.press("Tab");
+  await expect(tooltip).toBeHidden();
+  const text = await editor.evaluate((element) => element.textContent ?? "");
+  expect(text).toContain(`ctx.${selectedLabel}`);
 });
 
 test("marks a manual order as controlled until it finishes", async ({ page }) => {

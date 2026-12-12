@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { basicSetup } from "codemirror";
 import { javascript } from "@codemirror/lang-javascript";
-import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -229,6 +229,9 @@ export function ScriptPanel({
             {
               key: "Tab",
               run: (view) => {
+                if (acceptCompletion(view)) {
+                  return true;
+                }
                 view.dispatch(view.state.replaceSelection("\t"));
                 return true;
               },
