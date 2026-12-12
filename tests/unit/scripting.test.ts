@@ -638,14 +638,37 @@ describe("scripting runtime", () => {
     };
     expect(before.possible).toBe(true);
 
-    const away = world.terrain.nearestFree(
-      site.vein.x + 5,
-      site.vein.y,
-      2,
-      (x, y) =>
-        world.terrain.isBlocked(x, y) ||
-        world.structureAt.has(y * world.terrain.width + x)
-    );
+    let away: { x: number; y: number } | null = null;
+    for (let y = 0; y < world.terrain.height && away === null; y += 1) {
+      for (let x = 0; x < world.terrain.width; x += 1) {
+        if (
+          world.terrain.isBlocked(x, y) ||
+          world.structureAt.has(y * world.terrain.width + x)
+        ) {
+          continue;
+        }
+        const distance = Math.hypot(x - site.vein.x, y - site.vein.y);
+        if (distance < 6 || distance > 12) {
+          continue;
+        }
+        let nearIron = false;
+        for (let dy = -3; dy <= 3 && !nearIron; dy += 1) {
+          for (let dx = -3; dx <= 3; dx += 1) {
+            if (world.terrain.get(x + dx, y + dy) === 1) {
+              nearIron = true;
+              break;
+            }
+          }
+        }
+        if (!nearIron) {
+          away = { x, y };
+          break;
+        }
+      }
+    }
+    if (away === null) {
+      throw new Error("no out-of-range tile");
+    }
     const awayCenter = hexCenter(away.x, away.y);
     world.robots.x[0] = awayCenter.x;
     world.robots.y[0] = awayCenter.y;

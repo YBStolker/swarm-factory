@@ -118,6 +118,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Ore node size now scales with distance from the starting hub.
+  Nodes within about 22 tiles are single hexes, then grow through two, three,
+  four, five, and six hexes, reaching seven hexes around the map edge and
+  corners. The generator places compact connected nodes directly instead of
+  carving large blobs into many seven-hex veins. The opening iron node stays at
+  tile (79, 62) as a single hex for the tutorial and smoke tests.
 - 2026-12-12 — Structures and robots now have busy flags. Each structure or ore
   hex locks independently while a robot interacts with it, so a multi-hex
   structure can serve different hexes concurrently but only one robot per hex.

@@ -141,7 +141,9 @@
  *
  * An ore vein is one hit even when it spans several hexes. Its `pos` is the
  * exact centre of the nearest vein hex, and `data.amount` / `data.max` are the
- * current ore and the capacity it regenerates toward. A multi-hex structure's
+ * current ore and the capacity it regenerates toward. Veins near the hub are
+ * single hexes; their size grows with distance, up to seven hexes at the map
+ * edge. A multi-hex structure's
  * `pos` is likewise the nearest covered hex centre; a robot's `pos` is its
  * exact position. `moveTo(hit.pos)` therefore walks to the object.
  *

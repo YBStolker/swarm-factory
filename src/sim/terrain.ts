@@ -5,6 +5,7 @@ import {
   HEX_WIDTH,
   hexCenter,
   hexDistance,
+  hexNeighbors,
   hexTileAt,
 } from "./hex";
 
@@ -194,22 +195,38 @@ export class Terrain {
   }
 }
 
-/** Builds the seeded 128x128 map with ore and rock patches. */
+/** Target node size for each distance band from the starting hub. */
+const ORE_BANDS = [
+  { size: 1, min: 14, max: 22, count: 18 },
+  { size: 2, min: 23, max: 29, count: 14 },
+  { size: 3, min: 30, max: 36, count: 11 },
+  { size: 4, min: 37, max: 43, count: 9 },
+  { size: 5, min: 44, max: 50, count: 7 },
+  { size: 6, min: 51, max: 57, count: 5 },
+  { size: 7, min: 58, max: 88, count: 6 },
+] as const;
+const ORE_KIND_ORDER = [IRON, COPPER, COAL] as const;
+const START_YARD_RADIUS = 13;
+
+/** Node size for a distance from the hub, in tile units. */
+export function oreNodeSize(distance: number): number {
+  const whole = Math.floor(distance);
+  for (const band of ORE_BANDS) {
+    if (whole <= band.max) {
+      return band.size;
+    }
+  }
+  return 7;
+}
+
+/** Builds the seeded 128x128 map with ore nodes and rock patches. */
 export function generateTerrain(seed: number): Terrain {
   const rng = mulberry32(seed);
   const terrain = new Terrain(MAP_W, MAP_H);
   const cx = Math.floor(MAP_W / 2);
   const cy = Math.floor(MAP_H / 2);
 
-  // Ore is placed relative to the base so the first factory has something to
-  // work with; rocks are scattered and become the first blocking terrain.
-  oreBlob(terrain, rng, cx + 18, cy - 4, 4, IRON);
-  oreBlob(terrain, rng, cx + 28, cy + 18, 3, IRON);
-  oreBlob(terrain, rng, cx - 12, cy + 20, 3, COPPER);
-  oreBlob(terrain, rng, cx - 26, cy - 10, 3, COPPER);
-  oreBlob(terrain, rng, cx - 4, cy - 22, 3, COAL);
-  oreBlob(terrain, rng, cx + 8, cy + 28, 2, COAL);
-
+  // Rocks first, so ore nodes can grow around them without being overwritten.
   for (let i = 0; i < 9; i += 1) {
     rockBlob(
       terrain,
@@ -221,26 +238,182 @@ export function generateTerrain(seed: number): Terrain {
 
   // A clear starting yard keeps the first 200 robots out of the rocks and ore.
   terrain.clearRect(cx - 12, cy - 12, 24, 24);
+
+  // Keep one stable iron node beside the opening yard. It is the drill site the
+  // tutorial and smoke tests use, and it is deliberately a single hex.
+  const startX = cx + 15;
+  const startY = cy - 2;
+  for (const tile of [
+    { x: startX, y: startY },
+    ...hexNeighbors(startX, startY),
+  ]) {
+    terrain.set(tile.x, tile.y, GRASS);
+  }
+  terrain.set(startX, startY, IRON);
+
+  let nodeIndex = 1;
+  for (let bandIndex = 0; bandIndex < ORE_BANDS.length; bandIndex += 1) {
+    const band = ORE_BANDS[bandIndex];
+    const first = bandIndex === 0 ? 1 : 0;
+    for (let index = first; index < band.count; index += 1) {
+      const kind = ORE_KIND_ORDER[nodeIndex % ORE_KIND_ORDER.length];
+      placeOreNode(terrain, rng, cx, cy, band, index, kind);
+      nodeIndex += 1;
+    }
+  }
+
   return terrain;
 }
 
-/** Paints a circular ore patch. */
-function oreBlob(
+/** True when a tile belongs to the clear starting yard. */
+function inStartingYard(
+  x: number,
+  y: number,
+  cx: number,
+  cy: number
+): boolean {
+  return (
+    x >= cx - START_YARD_RADIUS &&
+    x <= cx + START_YARD_RADIUS &&
+    y >= cy - START_YARD_RADIUS &&
+    y <= cy + START_YARD_RADIUS
+  );
+}
+
+/** Packs a tile coordinate into an integer key. */
+function oreKey(x: number, y: number): number {
+  return y * MAP_W + x;
+}
+
+/** True when an ore tile may be added without touching another node. */
+function canPlaceOreTile(
+  terrain: Terrain,
+  x: number,
+  y: number,
+  cluster: ReadonlySet<number>,
+  cx: number,
+  cy: number
+): boolean {
+  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) {
+    return false;
+  }
+  if (inStartingYard(x, y, cx, cy)) {
+    return false;
+  }
+  if (terrain.get(x, y) !== GRASS) {
+    return false;
+  }
+  for (const neighbor of hexNeighbors(x, y)) {
+    if (!isOreKind(terrain.get(neighbor.x, neighbor.y))) {
+      continue;
+    }
+    if (!cluster.has(oreKey(neighbor.x, neighbor.y))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Adds free neighbours of a growing ore node to its frontier. */
+function addOreFrontier(
+  terrain: Terrain,
+  frontier: Map<number, { x: number; y: number }>,
+  cluster: ReadonlySet<number>,
+  x: number,
+  y: number,
+  cx: number,
+  cy: number
+): void {
+  for (const neighbor of hexNeighbors(x, y)) {
+    const key = oreKey(neighbor.x, neighbor.y);
+    if (cluster.has(key) || frontier.has(key)) {
+      continue;
+    }
+    if (!canPlaceOreTile(terrain, neighbor.x, neighbor.y, cluster, cx, cy)) {
+      continue;
+    }
+    frontier.set(key, neighbor);
+  }
+}
+
+/** Grows one compact, connected ore node of the requested size. */
+function growOreNode(
+  terrain: Terrain,
+  rng: () => number,
+  startX: number,
+  startY: number,
+  target: number,
+  kind: number,
+  cx: number,
+  cy: number
+): boolean {
+  const empty = new Set<number>();
+  if (!canPlaceOreTile(terrain, startX, startY, empty, cx, cy)) {
+    return false;
+  }
+
+  const cluster = new Set<number>([oreKey(startX, startY)]);
+  terrain.set(startX, startY, kind);
+  const frontier = new Map<number, { x: number; y: number }>();
+  addOreFrontier(terrain, frontier, cluster, startX, startY, cx, cy);
+
+  while (cluster.size < target && frontier.size > 0) {
+    let bestKey = -1;
+    let bestScore = -1;
+    let bestRoll = -1;
+    for (const [key, tile] of frontier) {
+      let score = 0;
+      for (const neighbor of hexNeighbors(tile.x, tile.y)) {
+        if (cluster.has(oreKey(neighbor.x, neighbor.y))) {
+          score += 1;
+        }
+      }
+      const roll = rng();
+      if (score > bestScore || (score === bestScore && roll > bestRoll)) {
+        bestScore = score;
+        bestKey = key;
+        bestRoll = roll;
+      }
+    }
+    const tile = frontier.get(bestKey);
+    if (tile === undefined) {
+      break;
+    }
+    frontier.delete(bestKey);
+    terrain.set(tile.x, tile.y, kind);
+    cluster.add(bestKey);
+    addOreFrontier(terrain, frontier, cluster, tile.x, tile.y, cx, cy);
+  }
+
+  if (cluster.size < target) {
+    for (const key of cluster) {
+      const x = key % MAP_W;
+      const y = (key - x) / MAP_W;
+      terrain.set(x, y, GRASS);
+    }
+    return false;
+  }
+  return true;
+}
+
+/** Places one node in a distance band, retrying a few nearby starts. */
+function placeOreNode(
   terrain: Terrain,
   rng: () => number,
   cx: number,
   cy: number,
-  baseRadius: number,
+  band: (typeof ORE_BANDS)[number],
+  index: number,
   kind: number
 ): void {
-  const radius = baseRadius + Math.floor(rng() * 3);
-  for (let y = cy - radius; y <= cy + radius; y += 1) {
-    for (let x = cx - radius; x <= cx + radius; x += 1) {
-      const dx = x - cx;
-      const dy = y - cy;
-      if (dx * dx + dy * dy <= radius * radius) {
-        terrain.set(x, y, kind);
-      }
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const angle =
+      ((index + rng() * 0.8) / band.count) * Math.PI * 2 + band.size * 0.9;
+    const distance = band.min + rng() * (band.max - band.min);
+    const x = Math.round(cx + Math.cos(angle) * distance);
+    const y = Math.round(cy + Math.sin(angle) * distance);
+    if (growOreNode(terrain, rng, x, y, band.size, kind, cx, cy)) {
+      return;
     }
   }
 }

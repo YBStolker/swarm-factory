@@ -87,7 +87,9 @@ capacity instead of processing state.
   inventory and no ground storage.
 - **Resources.** Iron, copper, and coal form 1-7 hex structures that block
   movement and most building placement; drills are the exception and sit on the
-  vein. Each hex adds 200 capacity. A vein starts full, regenerates slowly while
+  vein. Node size scales with distance from the starting hub: single-hex nodes
+  nearby, growing to seven-hex nodes at the map edge. Each hex adds 200
+  capacity. A vein starts full, regenerates slowly while
   it still has ore, and disappears forever when depleted. Drills mine the vein
   under them and stop when it is exhausted. Robots mine from an entirely free
   hex beside the vein.

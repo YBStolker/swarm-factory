@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hashWorld } from "../../src/sim/hash";
 import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
 import { ITEM_INDEX, ITEM_KINDS, STARTING_KIT } from "../../src/content";
-import { ROCK } from "../../src/sim/terrain";
+import { ROCK, oreNodeSize } from "../../src/sim/terrain";
 import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
 
@@ -113,6 +113,67 @@ describe("world", () => {
       );
       expect(touchesHub).toBe(true);
     }
+  });
+
+  it("scales ore node size from one hex to seven at the map edge", () => {
+    expect(oreNodeSize(0)).toBe(1);
+    expect(oreNodeSize(14)).toBe(1);
+    expect(oreNodeSize(22)).toBe(1);
+    expect(oreNodeSize(23)).toBe(2);
+    expect(oreNodeSize(29)).toBe(2);
+    expect(oreNodeSize(30)).toBe(3);
+    expect(oreNodeSize(36)).toBe(3);
+    expect(oreNodeSize(37)).toBe(4);
+    expect(oreNodeSize(43)).toBe(4);
+    expect(oreNodeSize(44)).toBe(5);
+    expect(oreNodeSize(50)).toBe(5);
+    expect(oreNodeSize(51)).toBe(6);
+    expect(oreNodeSize(57)).toBe(6);
+    expect(oreNodeSize(58)).toBe(7);
+    expect(oreNodeSize(64)).toBe(7);
+    expect(oreNodeSize(90)).toBe(7);
+  });
+
+  it("places small ore nodes near the hub and seven-hex nodes at the edge", () => {
+    const world = createWorld(1234, 1);
+    const hubX = Math.floor(world.terrain.width / 2);
+    const hubY = Math.floor(world.terrain.height / 2);
+    const sizes = new Set<number>();
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    let nearestSize = 0;
+    let farthestDistance = 0;
+    let farthestSize = 0;
+    let totalTiles = 0;
+
+    for (const ore of world.ores) {
+      sizes.add(ore.tiles.length);
+      totalTiles += ore.tiles.length;
+      let sumDistance = 0;
+      for (const tile of ore.tiles) {
+        const dx = tile.x - hubX;
+        const dy = tile.y - hubY;
+        sumDistance += Math.sqrt(dx * dx + dy * dy);
+      }
+      const centerDistance = sumDistance / ore.tiles.length;
+      if (centerDistance < nearestDistance) {
+        nearestDistance = centerDistance;
+        nearestSize = ore.tiles.length;
+      }
+      if (centerDistance > farthestDistance) {
+        farthestDistance = centerDistance;
+        farthestSize = ore.tiles.length;
+      }
+    }
+
+    expect(nearestSize).toBe(1);
+    expect(farthestSize).toBe(7);
+    expect([...sizes].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(totalTiles).toBeLessThan(300);
+    expect(world.ores.length).toBeGreaterThan(40);
+
+    const opening = world.oreAt.get(62 * world.terrain.width + 79);
+    expect(opening?.kind).toBe("iron_vein");
+    expect(opening?.tiles).toHaveLength(1);
   });
 
   it("keeps robots inside the map and out of rocks", () => {
