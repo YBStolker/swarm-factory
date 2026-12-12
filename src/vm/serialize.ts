@@ -1,8 +1,12 @@
 import {
   ScriptArray,
+  ScriptFunction,
+  ScriptIntent,
   ScriptMap,
+  ScriptNative,
   ScriptObject,
   ScriptSet,
+  toStringValue,
   type ScriptValue,
 } from "./value";
 
@@ -105,6 +109,47 @@ export function serializedSize(value: ScriptValue): number {
 export function stringifyValue(value: ScriptValue): string {
   const plain = toPlain(value);
   return JSON.stringify(plain) ?? "null";
+}
+
+/**
+ * Formats any sandbox value for ctx.log. Strings and primitives print directly;
+ * composites print as indented JSON. Unprintable values never halt the script.
+ */
+export function formatLogValue(value: ScriptValue): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value === null || value === undefined) {
+    return String(value);
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (
+    value instanceof ScriptFunction ||
+    value instanceof ScriptNative ||
+    value instanceof ScriptIntent
+  ) {
+    return toStringValue(value);
+  }
+  try {
+    const plain = toPlain(value);
+    return JSON.stringify(plain, null, 2) ?? toStringValue(value);
+  } catch {
+    if (value instanceof ScriptObject) {
+      return "[object Object]";
+    }
+    if (value instanceof ScriptArray) {
+      return "[array]";
+    }
+    if (value instanceof ScriptMap) {
+      return "[object Map]";
+    }
+    if (value instanceof ScriptSet) {
+      return "[object Set]";
+    }
+    return "[unprintable]";
+  }
 }
 
 /** JSON.parse into sandbox wrappers, never exposing host objects. */

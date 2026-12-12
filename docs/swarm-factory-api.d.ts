@@ -543,8 +543,11 @@ interface RobotContext {
    */
   memory: Record<string, unknown>;
 
-  /** Appends to this robot's log panel. Rate-limited to 20 lines per second. */
-  log(message: string): void;
+  /**
+   * Appends to this robot's log panel. Strings print as-is; other values print
+   * as indented JSON. Rate-limited to 20 lines per second.
+   */
+  log(value: unknown): void;
 
   /** Seeded PRNG. The same save always produces the same sequence. */
   random(): number;

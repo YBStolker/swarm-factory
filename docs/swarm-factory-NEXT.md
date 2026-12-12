@@ -118,6 +118,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — `ctx.log` accepts any value. Strings print verbatim, primitives
+  print directly, and objects, arrays, maps, and sets print as indented JSON.
+  Functions and intents use their string form. Values that cannot be serialized,
+  including circular objects, fall back to a safe label instead of halting the
+  robot.
 - 2026-12-11 — The select, mine, take, put, and deconstruct tool buttons were
   removed. Right-click is now contextual: ore walks into range and mines; a
   storage structure walks into range and unloads all carried items when the

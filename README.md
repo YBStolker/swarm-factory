@@ -178,7 +178,8 @@ The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 `check`, `wait`, `log`,
 `random`, `time`, and `memory`. `build` accepts structures and `"robot"`. The
 script chooses targets and timing; the executor runs one intent per robot and
-preserves progress when the same intent is returned again.
+preserves progress when the same intent is returned again. `ctx.log(value)`
+accepts any value: strings print as-is and other values print as indented JSON.
 
 Only a Running script is polled for intents. Run starts polling the selected
 robot's file, and Stop halts it. A manual move or tool order sets that robot to

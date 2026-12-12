@@ -461,6 +461,39 @@ describe("sandbox boundaries", () => {
     expect(topLevel.outcome.error?.message).toMatch(/Top-level state/);
   });
 
+  it("formats any logged value", () => {
+    const logs: string[] = [];
+    const { outcome } = run(
+      `
+      export function main(ctx: RobotContext): Intent | null {
+        ctx.log("plain");
+        ctx.log(42);
+        ctx.log(true);
+        ctx.log(null);
+        ctx.log(undefined);
+        ctx.log({ a: 1, b: [true, null] });
+        ctx.log([1, 2]);
+        return null;
+      }
+    `,
+      {
+        host: {
+          log: (message) => logs.push(message),
+        },
+      }
+    );
+    expect(outcome.error).toBeNull();
+    expect(logs).toEqual([
+      "plain",
+      "42",
+      "true",
+      "null",
+      "undefined",
+      JSON.stringify({ a: 1, b: [true, null] }, null, 2),
+      JSON.stringify([1, 2], null, 2),
+    ]);
+  });
+
   it("rate-limits logs to twenty per second", () => {
     const logs: string[] = [];
     const { outcome } = run(

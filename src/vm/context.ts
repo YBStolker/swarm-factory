@@ -10,6 +10,7 @@ import {
   type RecipeId,
   type StructureKind,
 } from "../content";
+import { formatLogValue } from "./serialize";
 import {
   ScriptArray,
   ScriptIntent,
@@ -95,8 +96,8 @@ export function createContext(host: ScriptHost): ScriptObject {
     const tile = tileArg(interpreter, args[0], "distanceTo");
     return host.distanceTo(tile.x, tile.y);
   }));
-  context.props.set("log", new ScriptNative("log", (interpreter, args) => {
-    host.log(interpreter.string(args[0], "log"));
+  context.props.set("log", new ScriptNative("log", (_interpreter, args) => {
+    host.log(formatLogValue(args[0]));
     return undefined;
   }));
   context.props.set("random", new ScriptNative("random", () => host.random()));
