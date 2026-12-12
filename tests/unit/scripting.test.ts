@@ -14,7 +14,7 @@ import {
 
 const MINE_AND_DELIVER = `
   export function main(ctx: RobotContext): Intent | null {
-    if (ctx.carrying("iron_ore") >= 1) {
+    if (ctx.carrying() === "iron_ore") {
       return deliver(ctx);
     }
     return mineNearest(ctx);
@@ -280,7 +280,7 @@ describe("scripting runtime", () => {
 
     const inlinedSource = `
       export function main(ctx: RobotContext): Intent | null {
-        if (ctx.carrying("iron_ore") >= 1) {
+        if (ctx.carrying() === "iron_ore") {
           const furnaces = ctx.scan("furnace");
           if (furnaces.length === 0) { return null; }
           const furnace = furnaces[0];
@@ -665,6 +665,37 @@ describe("scripting runtime", () => {
     expect(world.script.states([1])[0].memory).toMatchObject({ second: true });
   });
 
+  it("carrying returns the held item while has counts inventory", () => {
+    const world = createWorld(116, 1);
+    world.robots.clearAllCargo();
+    const source = `export function main(ctx: RobotContext): Intent | null {
+      ctx.memory.held = ctx.carrying();
+      ctx.memory.ore = ctx.has("iron_ore", 1);
+      return null;
+    }`;
+    world.script.deploy([0], source, "carrier", world.seed);
+    step(world);
+    expect(world.script.states([0])[0].memory).toEqual({
+      held: null,
+      ore: false,
+    });
+
+    world.robots.addCargo(0, "iron_ore", 1);
+    step(world);
+    expect(world.script.states([0])[0].memory).toEqual({
+      held: "iron_ore",
+      ore: true,
+    });
+
+    grantInventory(world, 0, 1);
+    world.robots.addCargo(0, "coal", 1);
+    step(world);
+    expect(world.script.states([0])[0].memory).toEqual({
+      held: "coal",
+      ore: true,
+    });
+  });
+
   it("stops a running script when its source is edited", () => {
     const world = createWorld(116, 1);
     const source = `export function main(ctx: RobotContext): Intent | null {
@@ -875,7 +906,7 @@ describe("scripting runtime", () => {
           ctx.log("tick " + ctx.memory.ticks);
         }
         const veins = ctx.scan("iron_vein");
-        if (veins.length > 0 && ctx.carrying("iron_ore") < 3) {
+        if (veins.length > 0 && !ctx.has("iron_ore", 3)) {
           return ctx.moveTo(veins[0].pos);
         }
         return null;

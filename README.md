@@ -206,10 +206,11 @@ Each robot owns one file named `<robot name>.ts` with exactly one exported
 hoisted, may recurse, and close over per-robot top-level state. Each robot gets
 its own module instance; two robots running the same source never share state.
 
-The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
-`distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `construct`, `craft`,
-`check`, `wait`, `log`,
-`random`, `busy`, `time`, and `memory`. `moveTo` and scan positions are exact
+The API is deliberately primitive: `scan(kind)`, `carrying()`, `has(item, n)`,
+`isInRange`, `distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `construct`,
+`craft`, `check`, `wait`, `log`, `random`, `busy`, `time`, and `memory`.
+`ctx.carrying()` returns the item in the holding slot or null; `ctx.has` counts
+the holding slot plus inventory. `moveTo` and scan positions are exact
 points; robots stop anywhere. `isInRange` means an entirely free neighbouring
 hex within one hex step of the object's nearest hex centre, and
 `build` uses the hex containing its point argument. `ctx.busy` and each scan

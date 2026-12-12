@@ -291,7 +291,7 @@ describe("economy", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        if (ctx.carrying("iron_plate") > 0) { return null; }
+        if (ctx.carrying() === "iron_plate") { return null; }
         return ctx.craft("iron_plate");
       }`,
       "crafter",

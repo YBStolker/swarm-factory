@@ -465,7 +465,8 @@ export class ScriptRuntime {
           `[${(world.time / 1000).toFixed(1)}s] ${message}`,
           world.tick
         ),
-      carrying: (item: ItemKind) => robots.carried(id, item),
+      heldItem: () => robots.heldItem(id),
+      count: (item: ItemKind) => robots.carried(id, item),
       scan: (kind: string) => scanWorld(world, id, kind, tileBusy),
       structureTile: (targetId: number) => {
         const structure = structureById(world, targetId);

@@ -184,6 +184,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   view. It is shown only when nothing is selected; robot selections show robot
   and script details, and structure/ore selections show target details instead.
   The world view now contains only the canvas, minimap, and notices.
+- 2026-12-12 — `ctx.carrying` is now parameterless and returns the item in the
+  robot's holding slot, or null when its hands are empty. `ctx.has(item, n)`
+  still counts the holding slot plus the separate inventory. The old
+  `carrying(item): number` query is removed, and the examples use `carrying()`
+  for the held item and `has()` for counts.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

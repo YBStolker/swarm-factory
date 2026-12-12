@@ -48,7 +48,10 @@ export interface ScriptHost {
   memory: ScriptObject;
   random(): number;
   log(message: string): void;
-  carrying(item: ItemKind): number;
+  /** The item in the robot's holding slot, or null when hands are empty. */
+  heldItem(): ItemKind | null;
+  /** Total units of one item across the holding slot and inventory. */
+  count(item: ItemKind): number;
   scan(kind: string): ScriptArray;
   structureTile(id: number): TilePoint | null;
   resourceTile(id: number): TilePoint | null;
@@ -76,14 +79,11 @@ export function createContext(host: ScriptHost): ScriptObject {
   context.props.set("time", host.time);
   context.props.set("memory", host.memory);
   context.props.set("action", host.action());
-  context.props.set("carrying", new ScriptNative("carrying", (interpreter, args) => {
-    const item = itemArg(interpreter, args[0], "carrying");
-    return host.carrying(item);
-  }));
+  context.props.set("carrying", new ScriptNative("carrying", () => host.heldItem()));
   context.props.set("has", new ScriptNative("has", (interpreter, args) => {
     const item = itemArg(interpreter, args[0], "has");
     const count = interpreter.number(args[1] ?? 0, "has");
-    return host.carrying(item) >= count;
+    return host.count(item) >= count;
   }));
   context.props.set("scan", new ScriptNative("scan", (interpreter, args) => {
     const kind = interpreter.string(args[0], "scan");

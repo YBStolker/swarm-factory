@@ -28,7 +28,8 @@ function makeHost(options: RunOptions = {}): ScriptHost {
     memory,
     random: () => 0.5,
     log: () => {},
-    carrying: () => 0,
+    heldItem: () => null,
+    count: () => 0,
     scan: () => new ScriptArray(),
     structureTile: () => null,
     resourceTile: () => null,
@@ -66,7 +67,7 @@ describe("script validator", () => {
   it("accepts the documented mine-and-deliver shape", () => {
     const compiled = compileProgram(`
       export function main(ctx: RobotContext): Intent | null {
-        if (ctx.carrying("iron_ore") > 0) {
+        if (ctx.carrying() === "iron_ore") {
           return deliver(ctx);
         }
         return mineNearest(ctx);
@@ -315,7 +316,7 @@ describe("interpreter", () => {
       `
       export function main(ctx: RobotContext): Intent | null {
         ctx.memory.action = ctx.action?.kind;
-        ctx.memory.carried = ctx.carrying("iron_ore");
+        ctx.memory.carried = ctx.carrying();
         ctx.memory.range = ctx.isInRange(3);
         return null;
       }
@@ -323,13 +324,13 @@ describe("interpreter", () => {
       {
         host: {
           action: () => action,
-          carrying: (item) => (item === "iron_ore" ? 5 : 0),
+          heldItem: () => "iron_ore",
           isInRange: () => true,
         },
       }
     );
     expect(outcome.error).toBeNull();
-    expect(instance.serializeMemory()).toEqual({ action: "mine", carried: 5, range: true });
+    expect(instance.serializeMemory()).toEqual({ action: "mine", carried: "iron_ore", range: true });
   });
 
   it("check returns feasibility for null and intents", () => {
@@ -406,18 +407,18 @@ describe("sandbox boundaries", () => {
         ctx.memory.pos = ctx.pos.x;
         ctx.memory.amount = hit.data.amount;
         ctx.memory.calls = 0;
-        ctx.memory.callsTotal = ctx.carrying("iron_ore");
+        ctx.memory.held = ctx.carrying();
         return null;
       }
     `,
-      { host: { scan: () => hits, carrying: () => 3 } }
+      { host: { scan: () => hits, heldItem: () => "iron_ore" } }
     );
     expect(outcome.error).toBeNull();
     expect(instance.serializeMemory()).toEqual({
       pos: 10.5,
       amount: 10,
       calls: 0,
-      callsTotal: 3,
+      held: "iron_ore",
     });
   });
 

@@ -3,7 +3,7 @@ export const DEFAULT_SCRIPT = `
 // One robot: mine iron, carry it to the nearest furnace, repeat.
 // Helpers are ordinary functions and are hoisted, so order does not matter.
 export function main(ctx: RobotContext): Intent | null {
-  if (ctx.carrying("iron_ore") >= 1) {
+  if (ctx.carrying() === "iron_ore") {
     return deliver(ctx);
   }
   return mineNearest(ctx);
@@ -38,7 +38,7 @@ function deliver(ctx: RobotContext): Intent | null {
 const CRAFTER = `
 // Craft one iron plate from storage in range, then stop holding it.
 export function main(ctx: RobotContext): Intent | null {
-  if (ctx.carrying("iron_plate") > 0) {
+  if (ctx.carrying() === "iron_plate") {
     return null;
   }
   return ctx.craft("iron_plate");
@@ -53,7 +53,7 @@ let last = -1000;
 export function main(ctx: RobotContext): Intent | null {
   if (ctx.time - last >= 1000) {
     last = ctx.time;
-    ctx.log("t=" + ctx.time + " cargo=" + ctx.carrying("iron_ore"));
+    ctx.log("t=" + ctx.time + " carrying=" + ctx.carrying());
   }
   return null;
 }

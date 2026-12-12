@@ -14,7 +14,7 @@
  * and may define any number of helper functions:
  *
  *   export function main(ctx: RobotContext): Intent | null {
- *     if (ctx.carrying("iron_ore") > 0) {
+ *     if (ctx.carrying() === "iron_ore") {
  *       return deliver(ctx);
  *     }
  *     return mineNearest(ctx);
@@ -488,7 +488,8 @@ interface PlanData {
 interface RobotData {
   /**
    * Snapshot of that robot's holding slot plus separate inventory. Plain frozen
-   * data, so it is a record here even though ctx.carrying is a query.
+   * data, so it is a record here; ctx.carrying() returns only the held item and
+   * ctx.has() counts the totals.
    */
   readonly carrying: Readonly<Record<ItemKind, number>>;
   /** Holding slot plus inventory spaces from installed modules. */
@@ -594,15 +595,11 @@ interface RobotContext {
   readonly busy: boolean;
 
   /**
-   * How many of the item the robot is carrying, including the holding slot.
-   * Returns 0 when it carries none, so every read is total: no undefined, no
-   * `?? 0`.
-   *
-   * A method rather than a property because it is a question with a subject,
-   * like has() and scan(). Properties on this context are scalars with no
-   * argument: pos, capacity, scanRadius.
+   * The item in the robot's holding slot, or null when its hands are empty.
+   * This is the single item shown in the held-item pip. Use has() to count the
+   * holding slot plus the separate inventory.
    */
-  carrying(item: ItemKind): number;
+  carrying(): ItemKind | null;
 
   /**
    * Maximum total items the robot can carry: one holding slot plus inventory
@@ -652,7 +649,7 @@ interface RobotContext {
   /** Seeded PRNG. The same save always produces the same sequence. */
   random(): number;
 
-  /** True when the robot carries at least n of the item. */
+  /** True when the holding slot plus inventory hold at least n of the item. */
   has(item: ItemKind, n: number): boolean;
 
   /**
