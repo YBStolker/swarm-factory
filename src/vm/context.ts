@@ -88,7 +88,7 @@ export function createContext(host: ScriptHost): ScriptObject {
   context.props.set("scan", new ScriptNative("scan", (interpreter, args) => {
     const kind = interpreter.string(args[0], "scan");
     if (!isWorldKind(kind)) {
-      interpreter.halt(`scan cannot find \`${kind}\`; pass a structure, robot, or resource kind`);
+      interpreter.halt(`scan cannot find \`${kind}\`; pass a structure, plan, robot, or resource kind`);
     }
     return host.scan(kind);
   }));
@@ -277,9 +277,10 @@ function pointArg(
   };
 }
 
-/** True for the three object families that scan can return. */
+/** True for the object families that scan can return. */
 function isWorldKind(kind: string): boolean {
   return (
+    kind === "plan" ||
     kind === "robot" ||
     STRUCTURE_KINDS.includes(kind as StructureKind) ||
     (RESOURCE_KINDS as readonly string[]).includes(kind)

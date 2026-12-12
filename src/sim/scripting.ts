@@ -687,7 +687,32 @@ function scanWorld(
   const robots = world.robots;
   const ranges = scanRanges(world, id);
 
-  if (kind === "robot") {
+  if (kind === "plan") {
+    for (const structure of world.structures) {
+      if (!structure.plan) {
+        continue;
+      }
+      const hit = scannedTile(
+        world,
+        id,
+        nearestStructureTile(world, id, structure),
+        ranges
+      );
+      if (hit === null) {
+        continue;
+      }
+      hits.push({
+        id: structure.id,
+        kind,
+        point: hit.point,
+        distance: hit.distance,
+        data: planData(
+          structure,
+          tileBusy(world, hit.tile.x, hit.tile.y)
+        ),
+      });
+    }
+  } else if (kind === "robot") {
     for (let other = 0; other < robots.count; other += 1) {
       if (other === id) {
         continue;
@@ -781,6 +806,22 @@ function requiredInventory(kind: StructureKind): number[] {
     required[ITEM_INDEX[item]] = cost[item] ?? 0;
   }
   return required;
+}
+
+/** Builds the frozen `data` object for a construction-plan hit. */
+function planData(structure: Structure, busy: boolean): ScriptObject {
+  const required = requiredInventory(structure.kind);
+  const complete = ITEM_KINDS.every(
+    (item) =>
+      structure.input[ITEM_INDEX[item]] >= required[ITEM_INDEX[item]]
+  );
+  return frozenObject([
+    ["kind", structure.kind],
+    ["required", inventoryObject(required)],
+    ["stored", inventoryObject(structure.input)],
+    ["complete", complete],
+    ["busy", busy],
+  ]);
 }
 
 /** Builds the frozen `data` object for a structure hit. */

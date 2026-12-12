@@ -223,7 +223,9 @@ returns one hit per ore structure; `data.amount` is the current ore and
 `data.max` is its capacity, while `pos` is the nearest vein hex. The hub
 projects a 40-tile scan field: while a robot stands inside it, scan also
 returns everything in that field, and when the robot's own 16-tile disc is
-wholly inside it the hub field alone is queried.
+wholly inside it the hub field alone is queried. `ctx.scan("plan")` returns
+construction plans; `data.kind` names the planned building, and `data.required`
+/ `data.stored` show the exact build cost and the materials delivered so far.
 
 Only a Running script is polled for intents. Run starts polling the selected
 robot's file, and Stop halts it. Editing the file stops a running script

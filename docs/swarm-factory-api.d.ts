@@ -152,6 +152,13 @@
  * `pos` is likewise the nearest covered hex centre; a robot's `pos` is its
  * exact position. `moveTo(hit.pos)` therefore walks to the object.
  *
+ * `scan("plan")` returns only construction plans. A plan hit's `kind` is
+ * "plan"; `data.kind` says which building it will become, `data.required` is
+ * the exact build cost, and `data.stored` is what has been delivered so far.
+ * `data.complete` is true when the plan can be constructed. Scanning a
+ * structure kind such as "drill" also returns drill plans, with `data.plan`
+ * true; use "plan" when you want plans of every kind.
+ *
  * Every hit carries a `data` object with the details of that kind of thing:
  * ore left in a vein, buffers and progress in a structure, cargo in a robot.
  * `data` is typed from the kind you asked for, so the editor knows exactly
@@ -395,7 +402,7 @@ type ResourceKind = "iron_vein" | "copper_vein" | "coal_vein";
 type ObjectKind = ItemKind | StructureKind | EntityKind | ResourceKind;
 
 /** Objects that exist at a position in the world. What scan() can find. */
-type WorldKind = StructureKind | EntityKind | ResourceKind;
+type WorldKind = StructureKind | EntityKind | ResourceKind | "plan";
 
 /** A stable handle to one object in the world. */
 type ObjectId = number;
@@ -463,6 +470,20 @@ interface StorageData {
   readonly stored: Readonly<Record<ItemKind, number>>;
 }
 
+/** Details of a construction plan. */
+interface PlanData {
+  /** The structure this plan will become. */
+  readonly kind: StructureKind;
+  /** Exact build-cost requirements. */
+  readonly required: Readonly<Record<ItemKind, number>>;
+  /** Items currently delivered to the plan. */
+  readonly stored: Readonly<Record<ItemKind, number>>;
+  /** True when every required item has been delivered. */
+  readonly complete: boolean;
+  /** True while another robot is interacting with the nearest covered hex. */
+  readonly busy: boolean;
+}
+
 /** Details of another robot. */
 interface RobotData {
   /**
@@ -486,6 +507,7 @@ interface ObjectDataMap {
   furnace: StructureData;
   assembler: StructureData;
   chest: StorageData;
+  plan: PlanData;
   robot: RobotData;
 }
 
@@ -637,7 +659,8 @@ interface RobotContext {
    * Every object of the given kind within ctx.scanRadius or, while the robot
    * is inside the hub's 40-tile field, anywhere in that field; nearest first.
    * Takes a WorldKind, so item kinds are rejected at compile time. The kind
-   * argument also decides the shape of each hit's `data`.
+   * argument also decides the shape of each hit's `data`. `scan("plan")`
+   * returns only plans, with the planned building in `data.kind`.
    * Empty array when nothing is in range. Excludes the scanning robot.
    */
   scan<K extends WorldKind>(kind: K): ScanHit<K>[];

@@ -796,6 +796,36 @@ describe("scripting runtime", () => {
     expect(plan?.plan).toBe(true);
     expect(plan?.kind).toBe("chest");
 
+    const scanSource = `export function main(ctx: RobotContext): Intent | null {
+      const plans = ctx.scan("plan");
+      ctx.memory.planCount = plans.length;
+      const plan = plans[0];
+      if (plan !== undefined) {
+        ctx.memory.kind = plan.data.kind;
+        ctx.memory.required = plan.data.required;
+        ctx.memory.stored = plan.data.stored;
+        ctx.memory.complete = plan.data.complete;
+        ctx.memory.id = plan.id;
+      }
+      return null;
+    }`;
+    world.script.deploy([0], scanSource, "plan-scanner", world.seed);
+    step(world);
+    const scan = world.script.states([0])[0].memory as {
+      planCount: number;
+      kind: string;
+      required: Record<string, number>;
+      stored: Record<string, number>;
+      complete: boolean;
+      id: number;
+    };
+    expect(scan.planCount).toBe(1);
+    expect(scan.kind).toBe("chest");
+    expect(scan.required.iron_plate).toBe(4);
+    expect(scan.stored.iron_plate).toBe(0);
+    expect(scan.complete).toBe(false);
+    expect(scan.id).toBe(plan?.id);
+
     grantInventory(world, 0, 10);
     world.robots.addCargo(0, "iron_plate", 4);
     queueOrder(world, {
@@ -809,10 +839,20 @@ describe("scripting runtime", () => {
     applyOrders(world);
     expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(4);
 
+    world.script.deploy([0], scanSource, "plan-scanner", world.seed);
+    step(world);
+    const after = world.script.states([0])[0].memory as {
+      stored: Record<string, number>;
+      complete: boolean;
+    };
+    expect(after.stored.iron_plate).toBe(4);
+    expect(after.complete).toBe(true);
+
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.construct(${plan?.id ?? 0});
+        const plan = ctx.scan("plan")[0];
+        return plan === undefined ? null : ctx.construct(plan.id);
       }`,
       "builder",
       world.seed

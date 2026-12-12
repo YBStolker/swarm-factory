@@ -173,6 +173,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   immediately, using the same control release as Stop: the current action and
   movement are cleared and the status becomes Stopped. The edited source is kept
   as a draft; Run recompiles and starts it.
+- 2026-12-12 — `ctx.scan("plan")` returns construction plans as their own scan
+  kind. Each plan hit has `kind: "plan"` and `data` with the planned structure
+  (`kind`), exact `required` build cost, currently `stored` materials,
+  `complete`, and `busy`. The hit id works with `ctx.construct`. Scanning a
+  structure kind such as `"drill"` still returns drill plans with `data.plan`
+  true.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the
