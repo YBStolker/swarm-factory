@@ -12,7 +12,7 @@ import {
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -22,6 +22,8 @@ export interface RobotSave {
   speed: number;
   state: number;
   working: number;
+  busy: number;
+  busyTile: number | null;
   wander: number;
   pinned: number;
   goalX: number;
@@ -293,6 +295,9 @@ function isRobotSave(value: unknown): value is RobotSave {
     !isNumber(value.speed) ||
     !isNonNegativeInt(value.state) ||
     !isNonNegativeInt(value.working) ||
+    (value.busy !== 0 && value.busy !== 1) ||
+    !(value.busyTile === null || isNonNegativeInt(value.busyTile)) ||
+    (value.busy === 1 && value.busyTile === null) ||
     !isNonNegativeInt(value.wander) ||
     !isNonNegativeInt(value.pinned) ||
     !isNumber(value.goalX) ||

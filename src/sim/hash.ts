@@ -34,6 +34,8 @@ export function hashWorld(world: World): number {
     mixHashValue(robots.destActive[id]);
     mixHashValue(robots.state[id]);
     mixHashValue(robots.working[id]);
+    mixHashValue(robots.busy[id]);
+    mixHashValue(robots.busyTile[id]);
     mixHashValue(robots.pinned[id]);
     mixHashValue(robots.wander[id]);
     mixHashValue(robots.goalX[id]);

@@ -158,6 +158,17 @@ describe("save and load", () => {
     expect(restored.script.nameOf(2)).toBe("Bella");
   });
 
+  it("round-trips busy flags", () => {
+    const world = createWorld(406, 1);
+    world.robots.busy[0] = 1;
+    world.robots.busyTile[0] = 1234;
+
+    const restored = restoreWorld(saveWorld(world));
+    expect(restored.robots.busy[0]).toBe(1);
+    expect(restored.robots.busyTile[0]).toBe(1234);
+    expect(hashWorld(restored)).toBe(hashWorld(world));
+  });
+
   it("rejects malformed saves before restoring anything", () => {
     expect(parseSave("not json").save).toBeNull();
     expect(parseSave("{}").save).toBeNull();

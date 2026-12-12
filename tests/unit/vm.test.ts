@@ -22,6 +22,7 @@ function makeHost(options: RunOptions = {}): ScriptHost {
     id: 7,
     x: 10.5,
     y: 10.5,
+    busy: false,
     capacity: 50,
     time: 0,
     memory,
@@ -286,6 +287,19 @@ describe("interpreter", () => {
       }
     `);
     expect(instance.serializeMemory()).toEqual({ radius: HEX_STEP });
+  });
+
+  it("exposes the robot busy flag", () => {
+    const { instance } = run(
+      `
+      export function main(ctx: RobotContext): Intent | null {
+        ctx.memory.busy = ctx.busy;
+        return null;
+      }
+    `,
+      { host: { busy: true } }
+    );
+    expect(instance.serializeMemory()).toEqual({ busy: true });
   });
 
   it("reports action state and carries from the host", () => {

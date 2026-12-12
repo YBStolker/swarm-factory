@@ -310,7 +310,8 @@ export class ScriptRuntime {
   evaluate(
     world: World,
     checkIntent: (id: number, intent: IntentOp) => CheckResult,
-    inRange: (world: World, id: number, x: number, y: number) => boolean
+    inRange: (world: World, id: number, x: number, y: number) => boolean,
+    tileBusy: (world: World, x: number, y: number) => boolean
   ): Array<{ id: number; intent: ScriptIntent }> {
     const intents: Array<{ id: number; intent: ScriptIntent }> = [];
     for (let id = 0; id < world.robots.count; id += 1) {
@@ -328,7 +329,8 @@ export class ScriptRuntime {
         id,
         script.instance,
         checkIntent,
-        inRange
+        inRange,
+        tileBusy
       );
       const context = createContext(host);
       const outcome = script.instance.run(context);
@@ -437,13 +439,15 @@ export class ScriptRuntime {
     id: number,
     instance: ModuleInstance,
     checkIntent: (id: number, intent: IntentOp) => CheckResult,
-    inRange: (world: World, id: number, x: number, y: number) => boolean
+    inRange: (world: World, id: number, x: number, y: number) => boolean,
+    tileBusy: (world: World, x: number, y: number) => boolean
   ): ScriptHost {
     const robots = world.robots;
     return {
       id,
       x: robots.x[id],
       y: robots.y[id],
+      busy: robots.busy[id] === 1,
       capacity: robots.capacity(id),
       time: world.time,
       memory: instance.memory,
@@ -454,7 +458,7 @@ export class ScriptRuntime {
           world.tick
         ),
       carrying: (item: ItemKind) => robots.carried(id, item),
-      scan: (kind: string) => scanWorld(world, id, kind),
+      scan: (kind: string) => scanWorld(world, id, kind, tileBusy),
       structureTile: (targetId: number) => {
         const structure = structureById(world, targetId);
         return structure === null ? null : { x: structure.x, y: structure.y };
@@ -565,7 +569,12 @@ function distanceToPoint(world: World, id: number, x: number, y: number): number
 }
 
 /** Scans robots, structures, and resource tiles within the robot's radius. */
-function scanWorld(world: World, id: number, kind: string): ScriptArray {
+function scanWorld(
+  world: World,
+  id: number,
+  kind: string,
+  tileBusy: (world: World, x: number, y: number) => boolean
+): ScriptArray {
   const hits: Array<{
     id: number;
     kind: string;
@@ -612,6 +621,7 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
         data: frozenObject([
           ["amount", ore.amount],
           ["max", ore.max],
+          ["busy", tileBusy(world, tile.x, tile.y)],
         ]),
       });
     }
@@ -631,7 +641,10 @@ function scanWorld(world: World, id: number, kind: string): ScriptArray {
         kind,
         point,
         distance,
-        data: structureData(structure),
+        data: structureData(
+          structure,
+          tileBusy(world, tile.x, tile.y)
+        ),
       });
     }
   }
@@ -662,7 +675,7 @@ function requiredInventory(kind: StructureKind): number[] {
 }
 
 /** Builds the frozen `data` object for a structure hit. */
-function structureData(structure: Structure): ScriptObject {
+function structureData(structure: Structure, busy: boolean): ScriptObject {
   const required = requiredInventory(structure.kind);
   const complete =
     !structure.plan ||
@@ -680,6 +693,7 @@ function structureData(structure: Structure): ScriptObject {
     return frozenObject([
       ["contents", inventoryObject(structure.input)],
       ["capacity", STRUCTURE_DEFS_BY_KIND[structure.kind].capacity],
+      ["busy", busy],
       ...planFields,
     ]);
   }
@@ -689,6 +703,7 @@ function structureData(structure: Structure): ScriptObject {
     ["fuel", structure.fuel],
     ["progress", structure.progress],
     ["recipe", structure.recipe],
+    ["busy", busy],
     ...planFields,
   ]);
 }
@@ -700,6 +715,7 @@ function robotData(world: World, id: number): ScriptObject {
   return frozenObject([
     ["carrying", inventoryObject(carrying)],
     ["capacity", robots.capacity(id)],
+    ["busy", robots.busy[id] === 1],
   ]);
 }
 

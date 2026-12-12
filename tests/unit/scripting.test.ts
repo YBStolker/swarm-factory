@@ -532,6 +532,48 @@ describe("scripting runtime", () => {
     ).toBe(true);
   });
 
+  it("scan reports busy structure and robot flags", () => {
+    const world = createWorld(119, 2);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("no hub");
+    }
+    let hubTile = hub.tiles[0];
+    let best = Number.POSITIVE_INFINITY;
+    for (const tile of hub.tiles) {
+      const center = hexCenter(tile.x, tile.y);
+      const dx = world.robots.x[0] - center.x;
+      const dy = world.robots.y[0] - center.y;
+      const distance = dx * dx + dy * dy;
+      if (distance < best) {
+        best = distance;
+        hubTile = tile;
+      }
+    }
+    world.robots.busy[1] = 1;
+    world.robots.busyTile[1] =
+      hubTile.y * world.terrain.width + hubTile.x;
+
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        const hub = ctx.scan("hub")[0];
+        const robot = ctx.scan("robot")[0];
+        ctx.memory.hubBusy = hub?.data.busy ?? false;
+        ctx.memory.robotBusy = robot?.data.busy ?? false;
+        return null;
+      }`,
+      world.seed
+    );
+    step(world);
+    const memory = world.script.states([0])[0].memory as {
+      hubBusy: boolean;
+      robotBusy: boolean;
+    };
+    expect(memory.hubBusy).toBe(true);
+    expect(memory.robotBusy).toBe(true);
+  });
+
   it("prefixes every log line with simulation time", () => {
     const world = createWorld(116, 1);
     world.script.run(

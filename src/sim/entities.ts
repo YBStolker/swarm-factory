@@ -43,6 +43,10 @@ export class Robots {
   readonly pathLength = new Uint16Array(MAX_ROBOTS);
   readonly state = new Uint8Array(MAX_ROBOTS);
   readonly working = new Uint8Array(MAX_ROBOTS);
+  /** True while the robot is in the work phase of a timed action. */
+  readonly busy = new Uint8Array(MAX_ROBOTS);
+  /** Tile key of the structure/ore hex this robot has locked, or -1. */
+  readonly busyTile = new Int32Array(MAX_ROBOTS);
   readonly wander = new Uint8Array(MAX_ROBOTS);
   readonly pending = new Uint8Array(MAX_ROBOTS);
   readonly waitTicks = new Uint16Array(MAX_ROBOTS);
@@ -94,6 +98,8 @@ export class Robots {
     this.pathLength[id] = 0;
     this.state[id] = STATE_IDLE;
     this.working[id] = 0;
+    this.busy[id] = 0;
+    this.busyTile[id] = -1;
     this.wander[id] = 1;
     this.pending[id] = 0;
     this.waitTicks[id] = 0;
@@ -240,6 +246,8 @@ export class Robots {
     this.actionItem[id] = 255;
     this.actionStartTick[id] = 0;
     this.actionCount[id] = 0;
+    this.busy[id] = 0;
+    this.busyTile[id] = -1;
     if (this.pinned[id] === 0) {
       this.working[id] = 0;
     }

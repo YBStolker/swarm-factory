@@ -77,8 +77,29 @@ export const COAL_FUEL = 10;
  */
 export const ROBOT_CAPACITY = 1;
 export const SCAN_RADIUS = 16;
-export const MINE_TICKS = 10;
-export const TRANSFER_TICKS = 10;
+/** One second at the fixed 20 ticks per second. */
+export const BASE_INTERACTION_TICKS = 20;
+/** Interaction time never drops below 0.2 seconds. */
+export const MIN_INTERACTION_TICKS = 4;
+/** Scales the base interaction time and applies the 0.2s floor. */
+export function interactionTicks(multiplier: number): number {
+  return Math.max(
+    MIN_INTERACTION_TICKS,
+    Math.round(BASE_INTERACTION_TICKS * multiplier)
+  );
+}
+/** Mining one unit takes three interaction periods. */
+export const MINE_TICKS = interactionTicks(3);
+/** Taking from storage takes two interaction periods. */
+export const TAKE_TICKS = interactionTicks(2);
+/** Putting into storage takes one interaction period. */
+export const PUT_TICKS = interactionTicks(1);
+/** Finishing a construction plan takes two interaction periods. */
+export const CONSTRUCT_TICKS = interactionTicks(2);
+/** Placing a plan or building a robot takes one interaction period. */
+export const BUILD_TICKS = interactionTicks(1);
+/** Reserved for robot-to-robot interaction. */
+export const ROBOT_INTERACTION_TICKS = interactionTicks(2);
 
 /** Everything the build tool and `ctx.build` can create; the hub is fixed. */
 export type BuildKind = Exclude<StructureKind, "hub"> | "robot";

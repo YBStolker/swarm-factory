@@ -874,6 +874,8 @@ function actionFailureHelp(reason: number): string {
       return "Hands busy. Free or stow the held item; it must be a recipe input to craft.";
     case 9:
       return "Plan incomplete. Deliver every required material before building.";
+    case 10:
+      return "Busy. Another robot is interacting with that hex.";
     default:
       return "The last action failed. Check the target and try again.";
   }

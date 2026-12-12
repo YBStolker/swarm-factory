@@ -38,6 +38,7 @@ export interface ScriptHost {
   id: number;
   x: number;
   y: number;
+  busy: boolean;
   capacity: number;
   time: number;
   memory: ScriptObject;
@@ -64,6 +65,7 @@ export function createContext(host: ScriptHost): ScriptObject {
   const context = new ScriptObject();
   context.props.set("id", host.id);
   context.props.set("pos", frozenObject([["x", host.x], ["y", host.y]]));
+  context.props.set("busy", host.busy);
   context.props.set("capacity", host.capacity);
   context.props.set("scanRadius", SCAN_RADIUS);
   context.props.set("interactRadius", HEX_STEP);

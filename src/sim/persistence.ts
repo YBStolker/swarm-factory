@@ -28,6 +28,11 @@ export function saveWorld(world: World): SaveGame {
       speed: world.robots.speed[id],
       state: world.robots.state[id],
       working: world.robots.working[id],
+      busy: world.robots.busy[id],
+      busyTile:
+        world.robots.busyTile[id] < 0
+          ? null
+          : world.robots.busyTile[id],
       wander: world.robots.wander[id],
       pinned: world.robots.pinned[id],
       goalX: world.robots.goalX[id],
@@ -124,6 +129,8 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
     robots.speed[id] = entry.speed;
     robots.state[id] = entry.state;
     robots.working[id] = entry.working;
+    robots.busy[id] = entry.busy;
+    robots.busyTile[id] = entry.busyTile ?? -1;
     robots.wander[id] = entry.wander;
     robots.pinned[id] = entry.pinned;
     robots.goalX[id] = entry.goalX;

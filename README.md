@@ -97,10 +97,16 @@ capacity instead of processing state.
   pathfinding and robot movement; the hub cannot be built or deconstructed. A
   robot uses a structure from an entirely free neighbouring hex within one hex
   step of its nearest hex centre, so a
-  single-hex structure serves at most six robots at once. Multi-hex structures
+  single-hex structure has six approach hexes, but its one busy flag allows
+  only one robot to interact at a time; the others wait. Multi-hex structures
   are one selectable object: clicking any covered hex targets the structure,
   and the hub is drawn as a single larger turned hexagon with no internal grid
   lines.
+- **Busy and interaction time.** Each structure or ore hex has its own busy
+  flag. One robot interacts at a time; other robots wait or use another hex of
+  the same multi-hex structure. Mining takes 3s, taking 2s, putting 1s,
+  constructing 2s, and building 1s, with a 0.2s floor. Robots expose `ctx.busy`
+  and scan hits expose `data.busy`.
 - **Construction plans.** Placing a structure creates a plan, not a finished
   building. Plans occupy their tile, block other plans, and accept only the
   exact build-cost items up to their recipe amounts. Once every material is
@@ -178,7 +184,8 @@ first.
 
 Manual right-click orders are contextual: storage is loaded or unloaded, other
 structures are approached, ore is mined, and empty ground is a move. Context
-actions walk to a free adjacent hex first and then finish the task. Working
+actions walk to a free adjacent hex first and then finish the task; if the
+target hex is busy, the robot waits for it to free up. Working
 robots are immovable, and actions are visible in the info view.
 
 ## Scripting
@@ -191,10 +198,11 @@ its own module instance; two robots running the same source never share state.
 The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 `distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `construct`, `craft`,
 `check`, `wait`, `log`,
-`random`, `time`, and `memory`. `moveTo` and scan positions are exact points;
-robots stop anywhere. `isInRange` means an entirely free neighbouring hex
-within one hex step of the object's nearest hex centre, and
-`build` uses the hex containing its point argument. `build` accepts structures
+`random`, `busy`, `time`, and `memory`. `moveTo` and scan positions are exact
+points; robots stop anywhere. `isInRange` means an entirely free neighbouring
+hex within one hex step of the object's nearest hex centre, and
+`build` uses the hex containing its point argument. `ctx.busy` and each scan
+hit's `data.busy` show interaction locks. `build` accepts structures
 and `"robot"`. The
 script chooses targets and timing; the executor runs one intent per robot and
 preserves progress when the same intent is returned again. `ctx.log(value)`

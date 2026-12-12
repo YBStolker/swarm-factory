@@ -117,10 +117,11 @@
  *
  * Interaction is hex-based even though movement is not. To use a structure or
  * mine a vein, the robot must stand in an entirely free hex next to it and
- * within one hex step of its nearest covered hex centre. A
- * single-hex structure has six neighbouring hexes, so at most six robots can
- * use it at once, each from its own hex. ctx.pos is the robot's exact position;
- * scan hits carry exact positions too, so moveTo(hit.pos) walks to the object.
+ * within one hex step of its nearest covered hex centre. A single-hex structure
+ * has six neighbouring approach hexes, but only one busy flag: one robot
+ * interacts at a time and the others wait. ctx.pos is the robot's exact
+ * position; scan hits carry exact positions too, so moveTo(hit.pos) walks to
+ * the object.
  *
  * ===========================================================================
  * SCANNING
@@ -238,9 +239,11 @@
  * exactly one hex step: the distance between adjacent hex centres. A robot can
  * only act on a structure or vein when it stands in an entirely free hex next
  * to it and its centre is within ctx.interactRadius of the nearest covered hex
- * centre. The six hexes around a single-hex structure are six slots, one robot
- * each, so at most six robots can use it at once. A hex is free when it has no
- * other robot in it (or walking into it) and no blocking terrain or structure.
+ * centre. The six hexes around a single-hex structure are six approach slots,
+ * one robot each. Each structure hex has its own busy flag, so only one robot
+ * may interact with a given hex at a time; the others wait or use another hex
+ * of the same structure. A hex is free when it has no other robot in it (or
+ * walking into it) and no blocking terrain or structure.
  *
  * mine(), put(), take(), and construct() refuse to act when the robot is not in
  * such a hex, and fail with "out of range". They do not walk for you.
@@ -262,6 +265,26 @@
  * That is not boilerplate to be hidden. It is the central habit the game
  * teaches: look at the world, decide what to do right now, let the simulation
  * carry it out. Once that clicks, every later behaviour is a variation on it.
+ *
+ * ===========================================================================
+ * BUSY HEXES AND INTERACTION TIME
+ *
+ * A structure or ore hex is busy while a robot is interacting with it. Scan
+ * hits expose data.busy for the hit's nearest covered hex. A robot's own
+ * ctx.busy is true while it is in the work phase. Only one robot may interact
+ * with a given hex at a time. Other robots wait for it to free up, or choose a
+ * different hex of the same multi-hex structure.
+ *
+ * Interaction time starts at 1 second and scales by the action:
+ *
+ *   mining          3x   3.0s
+ *   taking          2x   2.0s
+ *   putting         1x   1.0s
+ *   constructing    2x   2.0s
+ *   building        1x   1.0s
+ *   robot-to-robot  2x   2.0s (reserved for a future command)
+ *
+ * The final time never drops below 0.2 seconds.
  *
  * ===========================================================================
  * THE DESIGN RULE: THE API ANSWERS "HOW", THE SCRIPT ANSWERS "WHAT"
@@ -392,6 +415,8 @@ interface ResourceData {
   readonly amount: number;
   /** Capacity the deposit regenerates toward. */
   readonly max: number;
+  /** True while another robot is interacting with the nearest ore hex. */
+  readonly busy: boolean;
 }
 
 /** Details of a drill, furnace, or assembler. */
@@ -406,6 +431,8 @@ interface StructureData {
   readonly progress: number;
   /** What an assembler was built to make; null for drills and furnaces. */
   readonly recipe: RecipeId | null;
+  /** True while another robot is interacting with the nearest covered hex. */
+  readonly busy: boolean;
   /** True when this hit is still a construction plan. */
   readonly plan: boolean;
   /** True for completed buildings; plans are false until fully supplied. */
@@ -420,6 +447,8 @@ interface StructureData {
 interface StorageData {
   readonly contents: Readonly<Record<ItemKind, number>>;
   readonly capacity: number;
+  /** True while another robot is interacting with the nearest covered hex. */
+  readonly busy: boolean;
   /** True when this hit is still a construction plan. */
   readonly plan: boolean;
   readonly complete: boolean;
@@ -436,6 +465,8 @@ interface RobotData {
   readonly carrying: Readonly<Record<ItemKind, number>>;
   /** Holding slot plus inventory spaces from installed modules. */
   readonly capacity: number;
+  /** True while the robot is in the work phase of a timed action. */
+  readonly busy: boolean;
 }
 
 /** The shape of `data` for each kind of object. */
@@ -524,6 +555,9 @@ interface RobotContext {
   /** The robot's exact position in world tile units. Frozen. */
   readonly pos: Point;
 
+  /** True while this robot is in the work phase of a timed action. */
+  readonly busy: boolean;
+
   /**
    * How many of the item the robot is carrying, including the holding slot.
    * Returns 0 when it carries none, so every read is total: no undefined, no
@@ -597,10 +631,11 @@ interface RobotContext {
    * True when the robot stands in an entirely free hex adjacent to the object
    * and its centre is within ctx.interactRadius (one hex step) of the object's
    * nearest covered hex centre. That is the same test the executor applies
-   * before mine(), put(), take(), or construct() will run. A single-hex
-   * structure has six such hexes, so at most six robots can use it at once.
-   * Returns false for ids that no longer exist, so a stale hit is never treated
-   * as reachable.
+   * before mine(), put(), take(), or construct() will run. It does not test
+   * whether the target hex is busy; inspect the scan hit's data.busy for that.
+   * A single-hex structure has six approach hexes but only one busy flag, so
+   * one robot interacts at a time. Returns false for ids that no longer exist,
+   * so a stale hit is never treated as reachable.
    */
   isInRange(id: ObjectId): boolean;
 

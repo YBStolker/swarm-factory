@@ -1,16 +1,19 @@
 import {
+  BUILD_TICKS,
   COAL_FUEL,
+  CONSTRUCT_TICKS,
   ITEM_COUNT,
   ITEM_INDEX,
   ITEM_KINDS,
   MINE_TICKS,
+  PUT_TICKS,
   RECIPES_BY_ID,
   RESOURCE_ITEM,
   ROBOT_CAPACITY,
   STARTING_KIT,
   STRUCTURE_DEFS,
   STRUCTURE_DEFS_BY_KIND,
-  TRANSFER_TICKS,
+  TAKE_TICKS,
   buildCost,
   canAfford,
   emptyInventory,
@@ -44,6 +47,7 @@ import {
   PHASE_DONE,
   PHASE_FAILED,
   PHASE_WORK,
+  REASON_BUSY,
   REASON_EMPTY,
   REASON_FULL,
   REASON_HANDS_BUSY,
@@ -701,6 +705,11 @@ export function checkIntent(
     if (!inRangeAt(world, id, intent.x, intent.y)) {
       return failedCheck(REASON_OUT_OF_RANGE);
     }
+    if (
+      interactionTile(world, id, ACTION_MINE, intent.x, intent.y) === null
+    ) {
+      return failedCheck(REASON_BUSY);
+    }
     return world.robots.cargoSpace(id) > 0
       ? possibleResult
       : failedCheck(REASON_FULL);
@@ -752,6 +761,17 @@ export function checkIntent(
     if (!inRangeAt(world, id, intent.x, intent.y)) {
       return failedCheck(REASON_OUT_OF_RANGE);
     }
+    if (
+      interactionTile(
+        world,
+        id,
+        ACTION_CONSTRUCT,
+        intent.x,
+        intent.y
+      ) === null
+    ) {
+      return failedCheck(REASON_BUSY);
+    }
     return possibleResult;
   }
 
@@ -761,6 +781,17 @@ export function checkIntent(
   }
   if (!inRangeAt(world, id, intent.x, intent.y)) {
     return failedCheck(REASON_OUT_OF_RANGE);
+  }
+  if (
+    interactionTile(
+      world,
+      id,
+      intent.kind === "put" ? ACTION_PUT : ACTION_TAKE,
+      intent.x,
+      intent.y
+    ) === null
+  ) {
+    return failedCheck(REASON_BUSY);
   }
   const requestedItem =
     intent.item === null ? null : (intent.item as ItemKind);
@@ -911,17 +942,38 @@ function setAction(
     setDestinationTile(world, id, slot.x, slot.y, claimed);
     return;
   }
-  startWork(world, id);
+  if (!startWork(world, id)) {
+    return;
+  }
 }
 
 /** Switches an action into its in-range work phase. */
-function startWork(world: World, id: number): void {
+function startWork(world: World, id: number): boolean {
   const robots = world.robots;
+  const action = robots.action[id];
+  const tile = interactionTile(
+    world,
+    id,
+    action,
+    robots.actionTargetX[id],
+    robots.actionTargetY[id]
+  );
+  if (actionNeedsTile(action) && tile === null) {
+    // Wait in place for the busy hex to free up. Pinning the robot keeps its
+    // approach slot from being pushed away by the crowd.
+    robots.working[id] = 1;
+    robots.state[id] = STATE_WORKING;
+    return false;
+  }
+  robots.busy[id] = 1;
+  robots.busyTile[id] =
+    tile === null ? -1 : tileKey(world, tile.x, tile.y);
   robots.actionPhase[id] = PHASE_WORK;
   robots.actionProgress[id] = 0;
   robots.working[id] = 1;
   robots.state[id] = STATE_WORKING;
   robots.clearPath(id);
+  return true;
 }
 
 /** Marks an action done or failed and releases the robot. */
@@ -931,6 +983,8 @@ function finishAction(world: World, id: number, failed: boolean, reason: number)
   robots.actionReason[id] = reason;
   robots.actionProgress[id] = failed ? 0 : 1;
   robots.working[id] = 0;
+  robots.busy[id] = 0;
+  robots.busyTile[id] = -1;
   robots.state[id] = STATE_IDLE;
 }
 
@@ -986,7 +1040,8 @@ function runScripts(world: World): void {
   const intents = world.script.evaluate(
     world,
     (id, intent) => checkIntent(world, id, intent),
-    inRangeAt
+    inRangeAt,
+    isTileBusy
   );
   const acted = new Set<number>();
   for (const entry of intents) {
@@ -1214,8 +1269,11 @@ function updateActions(world: World): void {
           robots.actionTargetY[id]
         )
       ) {
-        startWork(world, id);
+        if (!startWork(world, id)) {
+          continue;
+        }
       } else {
+        robots.working[id] = 0;
         const slot = approachSlot(
           world,
           id,
@@ -1306,7 +1364,7 @@ function runActionWork(world: World, id: number): void {
   }
 
   if (action === ACTION_BUILD) {
-    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    robots.actionProgress[id] += 1 / BUILD_TICKS;
     if (robots.actionProgress[id] < 1) {
       return;
     }
@@ -1350,7 +1408,7 @@ function runActionWork(world: World, id: number): void {
   }
 
   if (action === ACTION_CONSTRUCT) {
-    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    robots.actionProgress[id] += 1 / CONSTRUCT_TICKS;
     if (robots.actionProgress[id] < 1) {
       return;
     }
@@ -1379,7 +1437,7 @@ function runActionWork(world: World, id: number): void {
   }
 
   if (action === ACTION_PUT) {
-    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    robots.actionProgress[id] += 1 / PUT_TICKS;
     if (robots.actionProgress[id] < 1) {
       return;
     }
@@ -1419,7 +1477,7 @@ function runActionWork(world: World, id: number): void {
   }
 
   if (action === ACTION_TAKE) {
-    robots.actionProgress[id] += 1 / TRANSFER_TICKS;
+    robots.actionProgress[id] += 1 / TAKE_TICKS;
     if (robots.actionProgress[id] < 1) {
       return;
     }
@@ -2572,6 +2630,26 @@ function isAdjacentToTiles(
   return false;
 }
 
+/** True when two tiles share an edge. */
+function isAdjacentTile(
+  a: { x: number; y: number },
+  b: { x: number; y: number }
+): boolean {
+  return hexNeighbors(a.x, a.y).some(
+    (neighbor) => neighbor.x === b.x && neighbor.y === b.y
+  );
+}
+
+/** True for actions that lock one target structure or ore hex. */
+function actionNeedsTile(action: number): boolean {
+  return (
+    action === ACTION_MINE ||
+    action === ACTION_PUT ||
+    action === ACTION_TAKE ||
+    action === ACTION_CONSTRUCT
+  );
+}
+
 /**
  * True when the robot centre is within exactly one hex step of the nearest
  * covered tile centre. This is the interaction range; adjacency alone would
@@ -2594,6 +2672,64 @@ function withinInteractionRange(
     }
   }
   return best <= INTERACT_RANGE_SQ;
+}
+
+/**
+ * Picks the free structure or ore hex a robot will interact with. Mining uses
+ * the exact target ore tile; storage and construct actions use the nearest
+ * covered tile adjacent to the robot that is not already busy.
+ */
+function interactionTile(
+  world: World,
+  id: number,
+  action: number,
+  targetX: number,
+  targetY: number
+): { x: number; y: number } | null {
+  if (action === ACTION_MINE) {
+    const owner = tileBusyRobot(world, targetX, targetY);
+    return owner !== null && owner !== id
+      ? null
+      : { x: targetX, y: targetY };
+  }
+  if (
+    action !== ACTION_PUT &&
+    action !== ACTION_TAKE &&
+    action !== ACTION_CONSTRUCT
+  ) {
+    return null;
+  }
+
+  const robots = world.robots;
+  const robotTile = hexTileAt(robots.x[id], robots.y[id]);
+  let best: { x: number; y: number } | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const tile of targetTiles(world, targetX, targetY)) {
+    if (!isAdjacentTile(robotTile, tile)) {
+      continue;
+    }
+    if (!withinInteractionRange(world, id, [tile])) {
+      continue;
+    }
+    const owner = tileBusyRobot(world, tile.x, tile.y);
+    if (owner !== null && owner !== id) {
+      continue;
+    }
+    const center = hexCenter(tile.x, tile.y);
+    const dx = robots.x[id] - center.x;
+    const dy = robots.y[id] - center.y;
+    const distance = dx * dx + dy * dy;
+    if (
+      distance < bestDistance ||
+      (distance === bestDistance &&
+        (tile.y < (best?.y ?? Infinity) ||
+          (tile.y === best?.y && tile.x < (best?.x ?? Infinity))))
+    ) {
+      best = tile;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 /**
@@ -2623,6 +2759,33 @@ function occupiedByOther(
     }
   }
   return false;
+}
+
+/** Robot currently busy on one tile, or null when the hex is free. */
+function tileBusyRobot(
+  world: World,
+  x: number,
+  y: number
+): number | null {
+  const key = tileKey(world, x, y);
+  const robots = world.robots;
+  for (let id = 0; id < robots.count; id += 1) {
+    if (robots.busy[id] === 1 && robots.busyTile[id] === key) {
+      return id;
+    }
+  }
+  return null;
+}
+
+/** True when another robot is interacting with the given hex. */
+export function isTileBusy(
+  world: World,
+  x: number,
+  y: number,
+  exceptId = -1
+): boolean {
+  const owner = tileBusyRobot(world, x, y);
+  return owner !== null && owner !== exceptId;
 }
 
 /**

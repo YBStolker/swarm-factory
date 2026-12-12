@@ -118,6 +118,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Structures and robots now have busy flags. Each structure or ore
+  hex locks independently while a robot interacts with it, so a multi-hex
+  structure can serve different hexes concurrently but only one robot per hex.
+  Robots wait in place for a busy hex instead of failing. Interaction time is
+  `max(0.2s, 1s × multiplier)`: mining 3x, taking 2x, putting 1x, constructing
+  2x, building 1x, and robot-to-robot 2x reserved. `ctx.busy` exposes the
+  robot's own state and scan hits expose `data.busy`; save schema is version 10.
 - 2026-12-12 — Multi-hex structures are one selectable object. Clicking any
   covered hex targets the structure anchor, and the selection outline covers the
   whole footprint. A full hexagonal footprint (the 7-hex hub) renders as one

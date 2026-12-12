@@ -19,6 +19,7 @@ function makeHost(): ScriptHost {
     id: 1,
     x: 5.5,
     y: 5.5,
+    busy: false,
     capacity: 50,
     time: 0,
     memory: new ScriptObject(),

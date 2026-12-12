@@ -46,6 +46,7 @@ export const REASON_INVALID_TILE = 6;
 export const REASON_UNREACHABLE = 7;
 export const REASON_HANDS_BUSY = 8;
 export const REASON_PLAN_INCOMPLETE = 9;
+export const REASON_BUSY = 10;
 
 /**
  * Snapshot rows: x, y, kind, id, state, speed, pathIndex, pathLength, goalX,
@@ -282,6 +283,8 @@ export function reasonLabel(reason: number): string {
       return "Hands busy";
     case REASON_PLAN_INCOMPLETE:
       return "Plan incomplete";
+    case REASON_BUSY:
+      return "Busy";
     default:
       return "Failed";
   }

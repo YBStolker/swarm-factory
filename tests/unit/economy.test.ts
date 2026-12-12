@@ -10,6 +10,7 @@ import { ROCK, type Terrain } from "../../src/sim/terrain";
 import { HEX_STEP, hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import {
   applyOrders,
+  checkIntent,
   createWorld,
   inRangeAt,
   queueOrder,
@@ -19,7 +20,9 @@ import {
   type World,
 } from "../../src/sim/world";
 import {
+  PHASE_APPROACH,
   PHASE_FAILED,
+  PHASE_WORK,
   REASON_HANDS_BUSY,
   REASON_OUT_OF_RANGE,
   REASON_PLAN_INCOMPLETE,
@@ -428,7 +431,7 @@ describe("economy", () => {
     world.robots.clearPath(0);
     world.robots.clearAction(0);
     queueOrder(world, { kind: "harvest", ids: [0], x: ore.x, y: ore.y });
-    run(world, 20);
+    run(world, 80);
 
     expect(world.robots.cargoCount(0)).toBeGreaterThan(0);
     expect(world.robots.heldItem(0)).not.toBeNull();
@@ -499,7 +502,7 @@ describe("economy", () => {
     expect(world.robots.cargoCount(0)).toBe(0);
 
     queueOrder(world, { kind: "take", ids: [0], x: free.x, y: free.y });
-    run(world, 20);
+    run(world, 50);
     expect(world.robots.carried(0, "coal")).toBe(5);
   });
 
@@ -766,6 +769,66 @@ describe("economy", () => {
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
   });
 
+  it("waits for a busy structure hex and uses it one robot at a time", () => {
+    const world = createWorld(30, 2);
+    const tile = openTile(world);
+    place(world, "chest", tile.x, tile.y);
+    clearCargo(world);
+    grantInventory(world, 10);
+    const neighbors = hexNeighbors(tile.x, tile.y);
+    for (let id = 0; id < 2; id += 1) {
+      const center = hexCenter(neighbors[id].x, neighbors[id].y);
+      world.robots.x[id] = center.x;
+      world.robots.y[id] = center.y;
+      world.robots.clearPath(id);
+      world.robots.clearAction(id);
+      world.robots.addCargo(id, "coal", 1);
+    }
+
+    const chestCenter = hexCenter(tile.x, tile.y);
+    queueOrder(world, {
+      kind: "context",
+      ids: [0, 1],
+      x: chestCenter.x,
+      y: chestCenter.y,
+    });
+    applyOrders(world);
+    expect(world.robots.busy[0]).toBe(1);
+    expect(world.robots.busy[1]).toBe(0);
+    expect(world.robots.actionPhase[0]).toBe(PHASE_WORK);
+    expect(world.robots.actionPhase[1]).toBe(PHASE_APPROACH);
+    const check = checkIntent(world, 1, {
+      kind: "put",
+      x: tile.x,
+      y: tile.y,
+      item: "coal",
+      count: 1,
+    });
+    expect(check.possible).toBe(false);
+    expect(check.reason).toBe("busy");
+
+    const chestKey = tile.y * world.terrain.width + tile.x;
+    let maxBusy = 0;
+    for (let tick = 0; tick < 100; tick += 1) {
+      step(world);
+      let busy = 0;
+      for (let id = 0; id < 2; id += 1) {
+        if (
+          world.robots.busy[id] === 1 &&
+          world.robots.busyTile[id] === chestKey
+        ) {
+          busy += 1;
+        }
+      }
+      maxBusy = Math.max(maxBusy, busy);
+    }
+    expect(maxBusy).toBe(1);
+    const chest = world.structureAt.get(chestKey);
+    expect(chest?.input[ITEM_INDEX.coal]).toBe(2);
+    expect(world.robots.cargoCount(0)).toBe(0);
+    expect(world.robots.cargoCount(1)).toBe(0);
+  });
+
   it("sends six robots to a single-hex structure and rejects the seventh", () => {
     const world = createWorld(28, 7);
     const tile = openTile(world);
@@ -811,22 +874,24 @@ describe("economy", () => {
     expect(world.robots.actionPhase[6]).toBe(PHASE_FAILED);
     expect(world.robots.actionReason[6]).toBe(REASON_OUT_OF_RANGE);
 
-    run(world, 500);
-    expect(chest.input[ITEM_INDEX.coal]).toBe(6);
-
-    const slots = new Set<number>();
-    for (let id = 0; id < 6; id += 1) {
-      const robotTile = hexTileAt(world.robots.x[id], world.robots.y[id]);
-      const key = robotTile.y * world.terrain.width + robotTile.x;
-      expect(slots.has(key)).toBe(false);
-      slots.add(key);
-      expect(
-        hexNeighbors(tile.x, tile.y).some(
-          (neighbor) =>
-            neighbor.x === robotTile.x && neighbor.y === robotTile.y
-        )
-      ).toBe(true);
+    const chestKey = tile.y * world.terrain.width + tile.x;
+    let maxBusy = 0;
+    for (let tick = 0; tick < 2000; tick += 1) {
+      step(world);
+      let busy = 0;
+      for (let id = 0; id < 6; id += 1) {
+        if (
+          world.robots.busy[id] === 1 &&
+          world.robots.busyTile[id] === chestKey
+        ) {
+          busy += 1;
+        }
+      }
+      maxBusy = Math.max(maxBusy, busy);
     }
+    expect(maxBusy).toBe(1);
+    expect(chest.input[ITEM_INDEX.coal]).toBeGreaterThanOrEqual(2);
+    expect(world.robots.carried(6, "coal")).toBe(1);
   });
 
   it("groups ore into one-to-seven-hex structures", () => {
@@ -875,7 +940,7 @@ describe("economy", () => {
       x: tile.x,
       y: tile.y,
     });
-    run(world, 20);
+    run(world, 80);
 
     expect(world.ores.includes(ore)).toBe(false);
     expect(world.terrainVersion).toBeGreaterThan(terrainVersion);

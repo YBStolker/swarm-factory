@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+  BASE_INTERACTION_TICKS,
   BUILD_KINDS,
+  BUILD_TICKS,
+  CONSTRUCT_TICKS,
   FEMALE_ROBOT_NAMES,
   ITEM_INDEX,
   ITEM_KINDS,
   MALE_ROBOT_NAMES,
+  MIN_INTERACTION_TICKS,
+  MINE_TICKS,
+  PUT_TICKS,
   RECIPES,
   RECIPES_BY_ID,
+  ROBOT_INTERACTION_TICKS,
   STARTING_KIT,
   STRUCTURE_DEFS,
   STRUCTURE_DEFS_BY_KIND,
+  TAKE_TICKS,
   addItem,
   canAfford,
+  interactionTicks,
   inventoryFrom,
   itemCount,
   nextRobotName,
@@ -111,5 +120,21 @@ describe("content", () => {
     expect(take()).toBe("Alice (1)");
     used.delete("Alice");
     expect(nextRobotName(used)).toBe("Alice");
+  });
+
+  it("scales interaction time with the 0.2s floor", () => {
+    expect(BASE_INTERACTION_TICKS).toBe(20);
+    expect(MIN_INTERACTION_TICKS).toBe(4);
+    expect(interactionTicks(3)).toBe(60);
+    expect(interactionTicks(2)).toBe(40);
+    expect(interactionTicks(1)).toBe(20);
+    expect(interactionTicks(0.2)).toBe(4);
+    expect(interactionTicks(0)).toBe(4);
+    expect(MINE_TICKS).toBe(60);
+    expect(TAKE_TICKS).toBe(40);
+    expect(PUT_TICKS).toBe(20);
+    expect(CONSTRUCT_TICKS).toBe(40);
+    expect(BUILD_TICKS).toBe(20);
+    expect(ROBOT_INTERACTION_TICKS).toBe(40);
   });
 });
