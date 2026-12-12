@@ -10,6 +10,7 @@ import type {
 export interface LangClient {
   check(source: string): Promise<{ diagnostics: LangDiagnostic[]; outline: LangOutlineEntry[] }>;
   complete(source: string, position: number): Promise<LangCompletion[]>;
+  format(source: string): Promise<string>;
   destroy(): void;
 }
 
@@ -45,6 +46,7 @@ export function createLangClient(): LangClient {
     message:
       | { type: "check"; source: string }
       | { type: "complete"; source: string; position: number }
+      | { type: "format"; source: string }
   ): Promise<LangReply> =>
     new Promise((resolve) => {
       const id = nextId;
@@ -66,6 +68,11 @@ export function createLangClient(): LangClient {
     async complete(source: string, position: number) {
       const reply = await sendRequest({ type: "complete", source, position });
       return reply.type === "completed" ? reply.entries : [];
+    },
+    /** Formats a source file with the language service's document formatter. */
+    async format(source: string) {
+      const reply = await sendRequest({ type: "format", source });
+      return reply.type === "formatted" ? reply.source : source;
     },
     /** Terminates the language worker and drops pending requests. */
     destroy(): void {

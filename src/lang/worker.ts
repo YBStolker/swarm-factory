@@ -198,6 +198,34 @@ function complete(source: string, position: number): LangCompletion[] {
   });
 }
 
+/** Applies formatter text changes from the end so earlier spans stay valid. */
+function applyTextChanges(
+  source: string,
+  changes: readonly ts.TextChange[]
+): string {
+  let result = source;
+  for (const change of [...changes].sort(
+    (a, b) => b.span.start - a.span.start
+  )) {
+    result =
+      result.slice(0, change.span.start) +
+      change.newText +
+      result.slice(change.span.start + change.span.length);
+  }
+  return result;
+}
+
+/** Formats the current player module with two-space indentation. */
+function format(source: string): string {
+  setSource(source);
+  const settings = ts.getDefaultFormatCodeSettings("\n");
+  settings.indentSize = 2;
+  settings.tabSize = 2;
+  settings.convertTabsToSpaces = true;
+  const edits = service.getFormattingEditsForDocument(SCRIPT_FILE, settings);
+  return applyTextChanges(source, edits);
+}
+
 /** Dispatches one language-worker request and posts the matching reply id. */
 function handleLanguageRequest(event: MessageEvent<LangRequest>): void {
   const request = event.data;
@@ -210,11 +238,17 @@ function handleLanguageRequest(event: MessageEvent<LangRequest>): void {
       diagnostics: result.diagnostics,
       outline: result.outline,
     };
-  } else {
+  } else if (request.type === "complete") {
     reply = {
       id: request.id,
       type: "completed",
       entries: complete(request.source, request.position),
+    };
+  } else {
+    reply = {
+      id: request.id,
+      type: "formatted",
+      source: format(request.source),
     };
   }
   scope.postMessage(reply);

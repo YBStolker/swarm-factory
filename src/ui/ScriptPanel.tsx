@@ -97,6 +97,26 @@ export function ScriptPanel({
     clientRef.current?.runScript(id, program.source);
   };
 
+  /** Formats the whole buffer through the language service. */
+  const formatProgram = async (): Promise<void> => {
+    const view = viewRef.current;
+    const langClient = langRef.current;
+    const id = selectedIdRef.current;
+    if (view === null || langClient === null || id === null) {
+      return;
+    }
+    const source = view.state.doc.toString();
+    const formatted = await langClient.format(source);
+    if (selectedIdRef.current !== id || view.state.doc.toString() !== source) {
+      return;
+    }
+    if (formatted !== source) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: formatted },
+      });
+    }
+  };
+
   /** Persists the current buffer under the robot's file name. */
   const saveProgramToLibrary = (): void => {
     const programName = file.endsWith(".ts") ? file.slice(0, -3) : file;
@@ -330,6 +350,14 @@ export function ScriptPanel({
           onClick={toggleScript}
         >
           {status === "running" ? "Stop" : "Run"}
+        </button>
+        <button
+          type="button"
+          data-testid="script-format"
+          disabled={selectedId === null}
+          onClick={() => void formatProgram()}
+        >
+          format
         </button>
         <button
           type="button"

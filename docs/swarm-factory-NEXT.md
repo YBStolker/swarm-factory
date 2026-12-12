@@ -189,6 +189,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   still counts the holding slot plus the separate inventory. The old
   `carrying(item): number` query is removed, and the examples use `carrying()`
   for the held item and `has()` for counts.
+- 2026-12-12 — The script editor header has a Format button between Run and
+  Save. It formats the buffer through the TypeScript language service's document
+  formatter with two-space indentation and tabs converted to spaces, then
+  applies the result as one undoable editor change. Formatting a changed buffer
+  stops a running script through the normal editor-change path.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

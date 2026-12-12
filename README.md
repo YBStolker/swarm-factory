@@ -231,12 +231,13 @@ construction plans; `data.kind` names the planned building, and `data.required`
 / `data.stored` show the exact build cost and the materials delivered so far.
 
 Only a Running script is polled for intents. Run starts polling the selected
-robot's file, and Stop halts it. Editing the file stops a running script
-immediately, releasing its current action; press Run to compile and start the
-edited source. A manual move or tool order sets that robot to Controlled and
-stops the script; when the order finishes the robot becomes Stopped. It does not
-resume automatically. The status dot is green while Running, red while Stopped,
-and yellow while Controlled.
+robot's file, and Stop halts it. The header's Format button rewrites the current
+buffer through the TypeScript document formatter with two-space indentation.
+Editing the file stops a running script immediately, releasing its current
+action; press Run to compile and start the edited source. A manual move or tool
+order sets that robot to Controlled and stops the script; when the order finishes
+the robot becomes Stopped. It does not resume automatically. The status dot is
+green while Running, red while Stopped, and yellow while Controlled.
 
 `ctx.check(intent)` returns `{ ok, possible, reason }` using the same range,
 material, hand, capacity, target-busy, and plan rules as the executor, without

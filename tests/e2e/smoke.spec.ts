@@ -229,6 +229,31 @@ test("inserts a tab character in the editor instead of moving focus", async ({
   expect(text).toContain("a\tb");
 });
 
+test("formats the script from the editor header", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(
+    "export function main(ctx:RobotContext):Intent|null{return null}"
+  );
+
+  const format = page.getByTestId("script-format");
+  await expect(format).toBeVisible();
+  await format.click();
+
+  await expect
+    .poll(async () => await editor.evaluate((element) => element.textContent ?? ""))
+    .toContain("ctx: RobotContext");
+
+  const text = await editor.evaluate((element) => element.textContent ?? "");
+  expect(text).toContain("ctx: RobotContext");
+  expect(text).toContain("Intent | null");
+});
+
 test("autocompletes ctx members after a dot", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
