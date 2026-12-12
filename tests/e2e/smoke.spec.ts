@@ -174,6 +174,16 @@ test("keeps the info view docked and runs or stops a script", async ({
   await expect(run).toHaveText("Stop");
   await expect(page.getByTestId("script-status")).toContainText("Running");
 
+  // Editing the buffer stops the running script immediately.
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.type(" ");
+  await expect(state).toHaveAttribute("data-status", "stopped");
+  await expect(state).toContainText("Stopped");
+  await expect(run).toHaveText("Run");
+
+  await run.click();
+  await expect(state).toHaveAttribute("data-status", "running");
   await run.click();
   await expect(state).toHaveAttribute("data-status", "stopped");
   await expect(state).toContainText("Stopped");

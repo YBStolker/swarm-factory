@@ -169,6 +169,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   is `"Ok"` or a specific blocker such as `"out of range"`, `"target busy"`,
   `"target storage full"`, `"robot full"`, or `"target empty"`. The executor's
   own failure labels are unchanged.
+- 2026-12-12 — Editing a robot's script in the editor stops a running script
+  immediately, using the same control release as Stop: the current action and
+  movement are cleared and the status becomes Stopped. The edited source is kept
+  as a draft; Run recompiles and starts it.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

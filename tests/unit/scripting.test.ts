@@ -665,6 +665,25 @@ describe("scripting runtime", () => {
     expect(world.script.states([1])[0].memory).toMatchObject({ second: true });
   });
 
+  it("stops a running script when its source is edited", () => {
+    const world = createWorld(116, 1);
+    const source = `export function main(ctx: RobotContext): Intent | null {
+      ctx.memory.n = 1;
+      return null;
+    }`;
+    world.script.run(0, source, world.seed);
+    expect(world.script.statusOf(0)).toBe("running");
+
+    expect(world.script.write(0, `${source}\n// edited`)).toBe(true);
+    expect(world.script.statusOf(0)).toBe("stopped");
+    expect(world.script.sourceOf(0)).toContain("// edited");
+
+    step(world);
+    expect(world.script.states([0])[0].memory).toEqual({});
+    expect(world.script.write(0, world.script.sourceOf(0))).toBe(false);
+    expect(world.script.statusOf(0)).toBe("stopped");
+  });
+
   it("check reports atomic action feasibility without moving", () => {
     const world = createWorld(112, 1);
     const site = findMineSite(world);

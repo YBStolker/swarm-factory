@@ -226,10 +226,12 @@ returns everything in that field, and when the robot's own 16-tile disc is
 wholly inside it the hub field alone is queried.
 
 Only a Running script is polled for intents. Run starts polling the selected
-robot's file, and Stop halts it. A manual move or tool order sets that robot to
-Controlled and stops the script; when the order finishes the robot becomes
-Stopped. It does not resume automatically. The status dot is green while
-Running, red while Stopped, and yellow while Controlled.
+robot's file, and Stop halts it. Editing the file stops a running script
+immediately, releasing its current action; press Run to compile and start the
+edited source. A manual move or tool order sets that robot to Controlled and
+stops the script; when the order finishes the robot becomes Stopped. It does not
+resume automatically. The status dot is green while Running, red while Stopped,
+and yellow while Controlled.
 
 `ctx.check(intent)` returns `{ ok, possible, reason }` using the same range,
 material, hand, capacity, target-busy, and plan rules as the executor, without

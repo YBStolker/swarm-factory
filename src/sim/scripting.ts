@@ -194,17 +194,24 @@ export class ScriptRuntime {
     this.ensure(id).status = "controlled";
   }
 
-  /** Stores an edited draft without recompiling or changing run state. */
-  write(id: number, source: string): void {
+  /**
+   * Stores an edited draft. A running script stops immediately so the new code
+   * is not polled until the player presses Run again. Returns true when an edit
+   * stopped a running script.
+   */
+  write(id: number, source: string): boolean {
     const script = this.ensure(id);
     if (script.source === source) {
-      return;
+      return false;
     }
     script.source = source;
-    if (script.status !== "running") {
-      script.error = null;
-      script.line = 0;
+    if (script.status === "running") {
+      script.status = "stopped";
+      return true;
     }
+    script.error = null;
+    script.line = 0;
+    return false;
   }
 
   /** True when a robot is actively polling its script. */

@@ -101,7 +101,12 @@ function handleMessage(event: MessageEvent<ToWorker>): void {
   }
 
   if (message.type === "write") {
-    world.script.write(message.id, message.source);
+    if (world.script.write(message.id, message.source)) {
+      clearRobotControl(message.id);
+      postSnapshot();
+      postState();
+      postScripts();
+    }
     return;
   }
 
