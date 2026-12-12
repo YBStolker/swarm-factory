@@ -144,6 +144,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   larger pointy-top hexagon whose corners touch the outer sides of the
   surrounding grid hexes. Other multi-hex footprints fill as one connected mass
   with no internal strokes.
+- 2026-12-12 — Multi-hex ore veins follow the same rule as structures. The
+  client receives one resource entry per vein with its full tile list, clicking
+  any covered hex highlights the whole vein, and ore is drawn above the terrain
+  as one shape. Full hexagonal veins render as one larger turned hexagon; other
+  compact veins render as a connected mass with only an outer outline. The baked
+  terrain keeps grass under ore so no internal grid lines show through.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

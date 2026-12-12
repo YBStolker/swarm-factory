@@ -18,6 +18,7 @@ import {
   type BuildKind,
   type ItemKind,
   type RecipeId,
+  type ResourceKind,
   type StructureKind,
 } from "../content";
 import type {
@@ -179,6 +180,13 @@ const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
   chest: 0xb08968,
 };
 
+/** Ore colors matching the baked terrain palette. */
+const RESOURCE_COLORS: Readonly<Record<ResourceKind, number>> = {
+  iron_vein: 0x7a4e30,
+  copper_vein: 0xb06234,
+  coal_vein: 0x30363e,
+};
+
 /** Tint of the small held-item pip shown beside each robot. */
 const HELD_ITEM_COLORS: Readonly<Record<ItemKind, number>> = {
   iron_ore: 0x9ca3af,
@@ -300,6 +308,7 @@ export async function createScene(
 
   const worldLayer = new Container();
   const terrainLayer = new Container();
+  const resourceLayer = new Graphics();
   const scanRangeLayer = new Container();
   const structureLayer = new Container();
   const buildLayer = new Graphics();
@@ -309,6 +318,7 @@ export async function createScene(
   const overlayLayer = new Graphics();
   worldLayer.addChild(
     terrainLayer,
+    resourceLayer,
     scanRangeLayer,
     structureLayer,
     buildLayer,
@@ -389,7 +399,7 @@ export async function createScene(
 
   }
 
-  /** Stores economy state and redraws structures. */
+  /** Stores economy state and redraws structures and ore shapes. */
   function setWorldState(message: WorldStateMessage): void {
     worldState = message;
     structureTiles.clear();
@@ -397,14 +407,17 @@ export async function createScene(
 
     for (const structure of message.structures) {
       for (const tile of structure.tiles) {
-        structureTiles.set(tile.y * terrainWidth + tile.x, structure);
+        structureTiles.set(tileKey(tile.x, tile.y), structure);
       }
     }
     for (const resource of message.resources) {
-      resourceTiles.set(resource.y * terrainWidth + resource.x, resource);
+      for (const tile of resource.tiles) {
+        resourceTiles.set(tileKey(tile.x, tile.y), resource);
+      }
     }
 
     redrawStructures();
+    redrawResources();
   }
 
   /** Stores a new robot snapshot and interpolates against the previous one. */
@@ -435,18 +448,18 @@ export async function createScene(
   }
 
   /**
-   * Returns the centre and ring radius when the footprint is a full hexagon of
+   * Returns the centre and ring radius when a tile group is a full hexagon of
    * hexes, or null for any other shape.
    */
   function hexagonCluster(
-    structure: StructureState
+    tiles: ReadonlyArray<{ x: number; y: number }>
   ): { x: number; y: number; radius: number } | null {
-    if (structure.tiles.length <= 1) {
+    if (tiles.length <= 1) {
       return null;
     }
-    for (const candidate of structure.tiles) {
+    for (const candidate of tiles) {
       let maxDistance = 0;
-      for (const tile of structure.tiles) {
+      for (const tile of tiles) {
         const distance = hexDistance(
           candidate.x,
           candidate.y,
@@ -458,7 +471,7 @@ export async function createScene(
         }
       }
       const expected = 3 * maxDistance * (maxDistance + 1) + 1;
-      if (maxDistance >= 1 && structure.tiles.length === expected) {
+      if (maxDistance >= 1 && tiles.length === expected) {
         return { x: candidate.x, y: candidate.y, radius: maxDistance };
       }
     }
@@ -476,13 +489,89 @@ export async function createScene(
     }
   }
 
+  /** Rebuilds ore graphics from world state. */
+  function redrawResources(): void {
+    resourceLayer.clear();
+    for (const resource of worldState?.resources ?? []) {
+      drawResource(resourceLayer, resource);
+    }
+  }
+
+  /** Draws one ore vein as a single connected shape. */
+  function drawResource(graphic: Graphics, resource: ResourceState): void {
+    const color = RESOURCE_COLORS[resource.kind];
+    const hexagon = hexagonCluster(resource.tiles);
+    if (hexagon !== null) {
+      // A full hexagonal vein becomes one larger pointy-top hexagon, matching
+      // the hub. Its corners touch the outer sides of the confining hexes.
+      addTurnedHexPath(
+        graphic,
+        hexPixelX(hexagon.x),
+        hexPixelY(hexagon.x, hexagon.y),
+        (hexagon.radius + 0.5) * HEX_STEP * TILE
+      );
+      graphic
+        .fill({ color, alpha: 1 })
+        .stroke({ width: 1, color: 0x0b0e13, alpha: 0.35 });
+      return;
+    }
+    for (const tile of resource.tiles) {
+      addHexPath(
+        graphic,
+        hexPixelX(tile.x),
+        hexPixelY(tile.x, tile.y),
+        TILE * 1.01
+      );
+    }
+    graphic.fill({ color, alpha: 1 });
+    addTilesOutline(graphic, resource.tiles, TILE * 1.01);
+    graphic.stroke({ width: 1, color: 0x0b0e13, alpha: 0.35 });
+  }
+
+  /** Adds only the outer edges of a group of flat-top hexes. */
+  function addTilesOutline(
+    graphic: Graphics,
+    tiles: ReadonlyArray<{ x: number; y: number }>,
+    radius: number
+  ): void {
+    const inside = new Set<number>();
+    for (const tile of tiles) {
+      inside.add(tileKey(tile.x, tile.y));
+    }
+    for (const tile of tiles) {
+      const cx = hexPixelX(tile.x);
+      const cy = hexPixelY(tile.x, tile.y);
+      const corners = hexCornerOffsets(radius);
+      for (let index = 0; index < 6; index += 1) {
+        const a = corners[index];
+        const b = corners[(index + 1) % 6];
+        const midX = cx + (a.x + b.x) / 2;
+        const midY = cy + (a.y + b.y) / 2;
+        const neighbor = hexTileAt(
+          (midX + (midX - cx) * 0.01) / TILE - HEX_RENDER_ORIGIN_X,
+          (midY + (midY - cy) * 0.01) / TILE - HEX_RENDER_ORIGIN_Y
+        );
+        if (
+          neighbor.x >= 0 &&
+          neighbor.y >= 0 &&
+          neighbor.x < terrainWidth &&
+          neighbor.y < terrainHeight &&
+          inside.has(tileKey(neighbor.x, neighbor.y))
+        ) {
+          continue;
+        }
+        graphic.moveTo(cx + a.x, cy + a.y).lineTo(cx + b.x, cy + b.y);
+      }
+    }
+  }
+
   /** Draws one structure marker, buffer arc, and fuel tint. */
   function drawStructure(graphic: Graphics, structure: StructureState): void {
     const color = STRUCTURE_COLORS[structure.kind];
     const plan = structure.plan;
     const centerX = hexPixelX(structure.x);
     const centerY = hexPixelY(structure.x, structure.y);
-    const hexagon = hexagonCluster(structure);
+    const hexagon = hexagonCluster(structure.tiles);
     const multi = structure.tiles.length > 1;
 
     if (hexagon !== null) {
@@ -590,7 +679,7 @@ export async function createScene(
     color: number,
     alpha: number
   ): void {
-    const hexagon = hexagonCluster(structure);
+    const hexagon = hexagonCluster(structure.tiles);
     if (hexagon !== null) {
       addTurnedHexPath(
         graphic,
@@ -610,7 +699,9 @@ export async function createScene(
           TILE
         );
       }
-      graphic.fill({ color, alpha: alpha * 0.25 });
+      graphic.fill({ color, alpha: alpha * 0.2 });
+      addTilesOutline(graphic, structure.tiles, TILE);
+      graphic.stroke({ width: 2, color, alpha });
       return;
     }
     const tile = structure.tiles[0] ?? { x: structure.x, y: structure.y };
@@ -620,6 +711,32 @@ export async function createScene(
       hexPixelY(tile.x, tile.y),
       TILE * 0.92
     );
+    graphic.stroke({ width: 2, color, alpha });
+  }
+
+  /** Highlights every hex of an ore vein as one selection. */
+  function addResourceHighlight(
+    graphic: Graphics,
+    resource: ResourceState,
+    color: number,
+    alpha: number
+  ): void {
+    const hexagon = hexagonCluster(resource.tiles);
+    if (hexagon !== null) {
+      addTurnedHexPath(
+        graphic,
+        hexPixelX(hexagon.x),
+        hexPixelY(hexagon.x, hexagon.y),
+        (hexagon.radius + 0.5) * HEX_STEP * TILE
+      );
+      graphic.stroke({ width: 2, color, alpha });
+      return;
+    }
+    for (const tile of resource.tiles) {
+      addHexPath(graphic, hexPixelX(tile.x), hexPixelY(tile.x, tile.y), TILE);
+    }
+    graphic.fill({ color, alpha: alpha * 0.2 });
+    addTilesOutline(graphic, resource.tiles, TILE);
     graphic.stroke({ width: 2, color, alpha });
   }
 
@@ -664,7 +781,7 @@ export async function createScene(
       return byTile;
     }
     for (const structure of worldState?.structures ?? []) {
-      const hexagon = hexagonCluster(structure);
+      const hexagon = hexagonCluster(structure.tiles);
       if (hexagon === null) {
         continue;
       }
@@ -907,17 +1024,22 @@ export async function createScene(
       if (structure !== null) {
         addStructureHighlight(buildLayer, structure, selectedColor, 0.9);
       } else {
-        addHexPath(
-          buildLayer,
-          hexPixelX(selectedTile.x),
-          hexPixelY(selectedTile.x, selectedTile.y),
-          TILE * 0.92
-        );
-        buildLayer.stroke({
-          width: 2,
-          color: selectedColor,
-          alpha: 0.9,
-        });
+        const resource = resourceAtTile(selectedTile.x, selectedTile.y);
+        if (resource !== null) {
+          addResourceHighlight(buildLayer, resource, selectedColor, 0.9);
+        } else {
+          addHexPath(
+            buildLayer,
+            hexPixelX(selectedTile.x),
+            hexPixelY(selectedTile.x, selectedTile.y),
+            TILE * 0.92
+          );
+          buildLayer.stroke({
+            width: 2,
+            color: selectedColor,
+            alpha: 0.9,
+          });
+        }
       }
     }
     if (tool === "build" && buildSpec !== null && hoverTile !== null) {
@@ -1498,16 +1620,9 @@ function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
   for (let ly = 0; ly < chunk.size; ly += 1) {
     for (let lx = 0; lx < chunk.size; lx += 1) {
       const kind = tiles[ly * chunk.size + lx];
-      const color =
-        kind === IRON
-          ? COLORS.iron
-          : kind === COPPER
-            ? COLORS.copper
-            : kind === COAL
-              ? COLORS.coal
-              : kind === ROCK
-                ? COLORS.rock
-                : COLORS.grass;
+      // Ore is drawn above the terrain as one vein shape, so the baked tile
+      // underneath stays grass. Rocks and grass remain part of the texture.
+      const color = kind === ROCK ? COLORS.rock : COLORS.grass;
       const col = colStart + lx;
       const row = rowStart + ly;
       const cx = (hexPixelX(col) - x) * TERRAIN_SCALE;

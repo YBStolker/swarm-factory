@@ -188,11 +188,16 @@ export interface StructureState {
 }
 
 export interface ResourceState {
+  /** Vein id, shared by every covered hex. */
+  id: number;
+  /** Anchor tile used for targeting. */
   x: number;
   y: number;
   kind: ResourceKind;
   amount: number;
   max: number;
+  /** Every hex covered by the vein. */
+  tiles: Array<{ x: number; y: number }>;
 }
 
 export interface WorldStateMessage {

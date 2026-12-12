@@ -441,15 +441,16 @@ function postSnapshot(): void {
 function postState(): void {
   const resources: ResourceState[] = [];
   for (const ore of world.ores) {
-    for (const tile of ore.tiles) {
-      resources.push({
-        x: tile.x,
-        y: tile.y,
-        kind: ore.kind,
-        amount: ore.amount,
-        max: ore.max,
-      });
-    }
+    const anchor = ore.tiles[0] ?? { x: 0, y: 0 };
+    resources.push({
+      id: ore.id,
+      x: anchor.x,
+      y: anchor.y,
+      kind: ore.kind,
+      amount: ore.amount,
+      max: ore.max,
+      tiles: ore.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
+    });
   }
 
   const message: FromWorker = {

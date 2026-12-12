@@ -378,7 +378,9 @@ function resolveTarget(
     ) ?? null;
   const resource =
     world.resources.find(
-      (entry) => entry.x === tile.x && entry.y === tile.y
+      (entry) =>
+        (entry.x === tile.x && entry.y === tile.y) ||
+        entry.tiles.some((hex) => hex.x === tile.x && hex.y === tile.y)
     ) ?? null;
   if (structure === null && resource === null) {
     return null;

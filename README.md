@@ -85,14 +85,16 @@ show their shared storage capacity instead of processing state.
   copper wire, circuit. Every item lives in a robot's holding slot, its separate
   inventory, or a structure's input, output, or fuel buffer. There is no player
   inventory and no ground storage.
-- **Resources.** Iron, copper, and coal form 1-7 hex structures that block
-  movement and most building placement; drills are the exception and sit on the
-  vein. Node size scales with distance from the starting hub: single-hex nodes
-  nearby, growing to seven-hex nodes at the map edge. Each hex adds 200
-  capacity. A vein starts full, regenerates slowly while
-  it still has ore, and disappears forever when depleted. Drills mine the vein
-  under them and stop when it is exhausted. Robots mine from an entirely free
-  hex beside the vein.
+- **Resources.** Iron, copper, and coal form 1-7 hex veins that block movement
+  and most building placement; drills are the exception and sit on the vein.
+  Node size scales with distance from the starting hub: single-hex nodes nearby,
+  growing to seven-hex nodes at the map edge. Each hex adds 200 capacity. A vein
+  starts full, regenerates slowly while it still has ore, and disappears forever
+  when depleted. Drills mine the vein under them and stop when it is exhausted.
+  Robots mine from an entirely free hex beside the vein. A multi-hex vein is one
+  selectable object: clicking any covered hex highlights the whole vein. Full
+  hexagonal veins render as one larger turned hexagon; other shapes render as
+  one connected mass with no internal grid lines.
 - **Structures.** The fixed starting hub (7 hexes, 600 storage), drill (3 iron
   plate), furnace (6 iron plate), assembler (8 iron plate + 4 iron gear +
   2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
@@ -101,9 +103,9 @@ show their shared storage capacity instead of processing state.
   step of its nearest hex centre, so a
   single-hex structure has six approach hexes, but its one busy flag allows
   only one robot to interact at a time; the others wait. Multi-hex structures
-  are one selectable object: clicking any covered hex targets the structure,
-  and the hub is drawn as a single larger turned hexagon with no internal grid
-  lines.
+  are one selectable object: clicking any covered hex targets the structure.
+  A full hexagonal footprint renders as one larger turned hexagon with no
+  internal grid lines; other footprints render as one connected mass.
 - **Busy and interaction time.** Each structure or ore hex has its own busy
   flag. One robot interacts at a time; other robots wait or use another hex of
   the same multi-hex structure. Mining takes 3s, taking 2s, putting 1s,
