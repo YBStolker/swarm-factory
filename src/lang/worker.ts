@@ -188,11 +188,14 @@ function complete(source: string, position: number): LangCompletion[] {
   if (info === undefined) {
     return [];
   }
-  return info.entries.slice(0, 100).map((entry) => ({
-    label: entry.name,
-    kind: entry.kind,
-    detail: entry.kindModifiers ?? "",
-  }));
+  return info.entries.slice(0, 100).map((entry) => {
+    const modifiers = entry.kindModifiers ?? "";
+    return {
+      label: entry.name,
+      kind: entry.kind,
+      detail: modifiers === "declare" ? "" : modifiers,
+    };
+  });
 }
 
 /** Dispatches one language-worker request and posts the matching reply id. */

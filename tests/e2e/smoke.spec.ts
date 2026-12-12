@@ -182,6 +182,24 @@ test("gives each robot its own editable script file", async ({ page }) => {
   await expect(editor).toContainText("ctx.craft");
 });
 
+test("autocompletes ctx members after a dot", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(
+    "export function main(ctx: RobotContext): Intent | null {\n  ctx."
+  );
+
+  const tooltip = page.locator(".cm-tooltip-autocomplete");
+  await expect(tooltip).toBeVisible({ timeout: 10_000 });
+  await expect(tooltip).toContainText("scan");
+  await expect(tooltip).toContainText("moveTo");
+});
+
 test("marks a manual order as controlled until it finishes", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");

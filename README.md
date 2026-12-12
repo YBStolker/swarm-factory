@@ -195,7 +195,8 @@ material, hand, capacity, and plan rules as the executor, without issuing the
 intent. Scripts use it to decide whether to move first or choose another task.
 
 The editor shows TypeScript diagnostics (syntax, types, and missing API names),
-completions from the API contract, and a function outline. Run compiles the
+completions from the API contract (including `ctx.` members), and a function
+outline. Run compiles the
 buffer, resets top-level state, preserves memory, and starts it. Saved programs
 live in a local library and can be loaded into the editor or run directly on the
 selected robot. The info view shows the file name, run status, error line, recent

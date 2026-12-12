@@ -200,8 +200,14 @@ export function ScriptPanel({
                 if (clientRef === null) {
                   return null;
                 }
-                const word = context.matchBefore(/[\w.$]*/);
-                if (word === null || (word.from === word.to && !context.explicit)) {
+                const word = context.matchBefore(/[\w$]*/);
+                const afterDot =
+                  context.pos > 0 &&
+                  context.state.doc.sliceString(context.pos - 1, context.pos) === ".";
+                if (
+                  word === null ||
+                  (word.from === word.to && !context.explicit && !afterDot)
+                ) {
                   return null;
                 }
                 const entries = await clientRef.complete(

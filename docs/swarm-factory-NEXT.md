@@ -118,6 +118,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Editor autocomplete now triggers immediately after a dot and
+  asks the TypeScript language service for member completions. The completion
+  token stops before the dot, so the query prefix is the member name rather than
+  `ctx.`.
 - 2026-12-12 — Every script-visible game object now has an informative
   `toString()`: object properties and arrays render as compact JSON, maps and
   sets include their sizes, intents name their command and target, functions
