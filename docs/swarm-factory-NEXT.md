@@ -118,6 +118,8 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Every `ctx.log` line is prefixed with `[<seconds>s]` using the
+  deterministic simulation clock, so logs stay replay-stable.
 - 2026-12-12 — `ctx.log` accepts any value. Strings print verbatim, primitives
   print directly, and objects, arrays, maps, and sets print as indented JSON.
   Functions and intents use their string form. Values that cannot be serialized,

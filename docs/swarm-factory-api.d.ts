@@ -544,8 +544,9 @@ interface RobotContext {
   memory: Record<string, unknown>;
 
   /**
-   * Appends to this robot's log panel. Strings print as-is; other values print
-   * as indented JSON. Rate-limited to 20 lines per second.
+   * Appends to this robot's log panel with a simulation-time prefix. Strings
+   * print as-is; other values print as indented JSON. Rate-limited to 20 lines
+   * per second.
    */
   log(value: unknown): void;
 

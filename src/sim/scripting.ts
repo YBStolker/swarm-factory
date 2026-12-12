@@ -422,7 +422,11 @@ export class ScriptRuntime {
       time: world.time,
       memory: instance.memory,
       random: () => instance.nextRandom(),
-      log: (message: string) => instance.pushLog(message, world.tick),
+      log: (message: string) =>
+        instance.pushLog(
+          `[${(world.time / 1000).toFixed(1)}s] ${message}`,
+          world.tick
+        ),
       carrying: (item: ItemKind) => robots.carried(id, item),
       scan: (kind: string) => scanWorld(world, id, kind),
       structureTile: (targetId: number) => {

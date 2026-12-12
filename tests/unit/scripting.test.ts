@@ -450,6 +450,20 @@ describe("scripting runtime", () => {
     expect(world.script.states([0])[0].memory).toMatchObject({ n: 2 });
   });
 
+  it("prefixes every log line with simulation time", () => {
+    const world = createWorld(116, 1);
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        ctx.log("hello");
+        return null;
+      }`,
+      world.seed
+    );
+    step(world);
+    expect(world.script.states([0])[0].logs).toEqual(["[0.1s] hello"]);
+  });
+
   it("keeps a separate source and run state per robot", () => {
     const world = createWorld(115, 2);
     const first = `export function main(ctx: RobotContext): Intent | null {
