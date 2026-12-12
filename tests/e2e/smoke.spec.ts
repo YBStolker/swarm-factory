@@ -227,6 +227,12 @@ test("autocompletes ctx members after a dot", async ({ page }) => {
   await expect(tooltip).toBeVisible({ timeout: 10_000 });
   await expect(tooltip).toContainText("scan");
   await expect(tooltip).toContainText("moveTo");
+
+  // The active option uses the brighter panel accent, not one-dark's dim row.
+  await expect(tooltip.locator('li[aria-selected="true"]').first()).toHaveCSS(
+    "background-color",
+    "rgb(47, 110, 168)"
+  );
 });
 
 test("marks a manual order as controlled until it finishes", async ({ page }) => {

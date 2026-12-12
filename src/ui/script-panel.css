@@ -139,6 +139,13 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* The one-dark theme paints the selected completion darker than the popup.
+   Use the panel's brighter accent so the active row stands out. */
+.script-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: #2f6ea8;
+  color: #f5f9ff;
+}
+
 .script-side {
   overflow-y: auto;
   padding: 10px 12px;
