@@ -9,7 +9,7 @@ import { hexTileAt } from "../sim/hex";
 
 const COLORS = {
   grass: [22, 30, 26] as const,
-  iron: [122, 78, 48] as const,
+  iron: [70, 92, 122] as const,
   copper: [176, 98, 52] as const,
   coal: [48, 54, 62] as const,
   rock: [58, 66, 78] as const,

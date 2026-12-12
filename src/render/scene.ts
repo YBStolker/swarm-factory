@@ -143,7 +143,7 @@ function addTurnedHexPath(
 
 const COLORS = {
   grass: [22, 30, 26] as const,
-  iron: [122, 78, 48] as const,
+  iron: [70, 92, 122] as const,
   copper: [176, 98, 52] as const,
   coal: [48, 54, 62] as const,
   rock: [58, 66, 78] as const,
@@ -183,14 +183,14 @@ const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
 
 /** Ore colors matching the baked terrain palette. */
 const RESOURCE_COLORS: Readonly<Record<ResourceKind, number>> = {
-  iron_vein: 0x7a4e30,
+  iron_vein: 0x465c7a,
   copper_vein: 0xb06234,
   coal_vein: 0x30363e,
 };
 
 /** Tint of the small held-item pip shown beside each robot. */
 const HELD_ITEM_COLORS: Readonly<Record<ItemKind, number>> = {
-  iron_ore: 0x9ca3af,
+  iron_ore: 0x465c7a,
   copper_ore: 0xc2703d,
   coal: 0x64748b,
   iron_plate: 0xdbe4ee,
