@@ -76,6 +76,7 @@ import {
   type Terrain,
 } from "./terrain";
 import {
+  HEX_STEP,
   hexCenter,
   hexNeighbors,
   hexTileAt,
@@ -92,6 +93,8 @@ const CROWD_SLOW = 1.1;
 const SQUISH_SMOOTHING = 0.55;
 const WANDER_RETRY_TICKS = 30;
 const ARRIVE_EPSILON = 0.0001;
+/** One hex step, with a tiny tolerance for floating-point centre distances. */
+const INTERACT_RANGE_SQ = HEX_STEP * HEX_STEP + 1e-6;
 const ORE_PER_TILE = 200;
 const ORE_REGEN_TICKS = 100;
 const MAX_ORE_TILES = 7;
@@ -1531,6 +1534,7 @@ function moveRobots(world: World): void {
     const stepLength = (speed * TICK_MS) / 1000;
     let desiredX = 0;
     let desiredY = 0;
+    let arrived = false;
 
     const hasPath = robots.pathIndex[id] < robots.pathLength[id];
     const destActive = robots.destActive[id] === 1;
@@ -1590,11 +1594,19 @@ function moveRobots(world: World): void {
           robots.y[id] = targetY;
           robots.pathIndex[id] = robots.pathLength[id];
           robots.destActive[id] = 0;
+          arrived = true;
         } else if (distance > 0) {
           desiredX = (dx / distance) * stepLength;
           desiredY = (dy / distance) * stepLength;
         }
       }
+    }
+
+    // Stop cleanly on the arrival tick. Otherwise a crowd push can move the
+    // robot out of interaction range before the executor starts its action.
+    if (arrived) {
+      robots.state[id] = STATE_IDLE;
+      continue;
     }
 
     const separationState = separation(
@@ -2203,7 +2215,8 @@ function craftContainers(world: World, id: number): Structure[] {
       (structure) =>
         !structure.plan &&
         isStorageKind(structure.kind) &&
-        isAdjacentToTiles(tile, structure.tiles)
+        isAdjacentToTiles(tile, structure.tiles) &&
+        withinInteractionRange(world, id, structure.tiles)
     )
     .sort((a, b) => a.id - b.id);
 }
@@ -2560,6 +2573,30 @@ function isAdjacentToTiles(
 }
 
 /**
+ * True when the robot centre is within exactly one hex step of the nearest
+ * covered tile centre. This is the interaction range; adjacency alone would
+ * also allow the far edge of a neighbouring hex.
+ */
+function withinInteractionRange(
+  world: World,
+  id: number,
+  tiles: ReadonlyArray<{ x: number; y: number }>
+): boolean {
+  const robots = world.robots;
+  let best = Number.POSITIVE_INFINITY;
+  for (const tile of tiles) {
+    const center = hexCenter(tile.x, tile.y);
+    const dx = robots.x[id] - center.x;
+    const dy = robots.y[id] - center.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < best) {
+      best = distance;
+    }
+  }
+  return best <= INTERACT_RANGE_SQ;
+}
+
+/**
  * True when another robot is in the hex or is already walking to it. A hex
  * used to reach a structure belongs to exactly one robot at a time.
  */
@@ -2731,7 +2768,11 @@ export function inRangeAt(
   if (occupiedByOther(world, id, robotTile)) {
     return false;
   }
-  return isAdjacentToTiles(robotTile, targetTiles(world, x, y));
+  const tiles = targetTiles(world, x, y);
+  return (
+    isAdjacentToTiles(robotTile, tiles) &&
+    withinInteractionRange(world, id, tiles)
+  );
 }
 
 /** Returns a placement failure code or null. */

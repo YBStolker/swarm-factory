@@ -8,6 +8,8 @@ export interface HexTile {
 export const HEX_WIDTH = 1.5;
 /** Vertical distance between rows in one column, in tile units. */
 export const HEX_HEIGHT = Math.sqrt(3);
+/** Centre-to-centre distance between adjacent flat-top hexes, in tile units. */
+export const HEX_STEP = HEX_HEIGHT;
 /** Conversion constants for the inverse flat-top transform. */
 const SQRT3 = Math.sqrt(3);
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HEX_STEP } from "../../src/sim/hex";
 import { createContext, type ScriptHost } from "../../src/vm/context";
 import { ModuleInstance } from "../../src/vm/interpreter";
 import { compileProgram } from "../../src/vm/validate";
@@ -275,6 +276,16 @@ describe("interpreter", () => {
       expect(outcome.error).toBeNull();
       expect(outcome.intent?.op).toEqual(expected);
     }
+  });
+
+  it("exposes an interaction radius of exactly one hex step", () => {
+    const { instance } = run(`
+      export function main(ctx: RobotContext): Intent | null {
+        ctx.memory.radius = ctx.interactRadius;
+        return null;
+      }
+    `);
+    expect(instance.serializeMemory()).toEqual({ radius: HEX_STEP });
   });
 
   it("reports action state and carries from the host", () => {

@@ -116,7 +116,8 @@
  * shoved off its hex, so a crowd will flow around it rather than through it.
  *
  * Interaction is hex-based even though movement is not. To use a structure or
- * mine a vein, the robot must stand in an entirely free hex next to it. A
+ * mine a vein, the robot must stand in an entirely free hex next to it and
+ * within one hex step of its nearest covered hex centre. A
  * single-hex structure has six neighbouring hexes, so at most six robots can
  * use it at once, each from its own hex. ctx.pos is the robot's exact position;
  * scan hits carry exact positions too, so moveTo(hit.pos) walks to the object.
@@ -228,16 +229,18 @@
  * ===========================================================================
  * RANGE: SEEING VERSUS TOUCHING
  *
- * One range is a property of the robot, and one rule is spatial.
+ * Two ranges are properties of the robot, and one rule is spatial.
  *
- *   ctx.scanRadius   how far it can see (scan)
+ *   ctx.scanRadius      how far it can see (scan)
+ *   ctx.interactRadius  exactly one hex step, centre to centre
  *
- * Scanning is a circle measured from the robot's centre. Interaction is not a
- * radius: a robot can only act on a structure or vein from an entirely free hex
- * next to it. The six hexes around a single-hex structure are six slots, one
- * robot each, so at most six robots can use it at once. A hex is free when it
- * has no other robot in it (or walking into it) and no blocking terrain or
- * structure.
+ * Scanning is a circle measured from the robot's centre. Interaction range is
+ * exactly one hex step: the distance between adjacent hex centres. A robot can
+ * only act on a structure or vein when it stands in an entirely free hex next
+ * to it and its centre is within ctx.interactRadius of the nearest covered hex
+ * centre. The six hexes around a single-hex structure are six slots, one robot
+ * each, so at most six robots can use it at once. A hex is free when it has no
+ * other robot in it (or walking into it) and no blocking terrain or structure.
  *
  * mine(), put(), take(), and construct() refuse to act when the robot is not in
  * such a hex, and fail with "out of range". They do not walk for you.
@@ -544,6 +547,14 @@ interface RobotContext {
    */
   readonly scanRadius: number;
 
+  /**
+   * How far this robot can act from, in tiles, centre to centre. This is
+   * exactly one hex step - the distance between adjacent hex centres.
+   * Interaction also requires a free adjacent hex; the range is a cap, not a
+   * replacement for the slot rule.
+   */
+  readonly interactRadius: number;
+
   /** null when idle. */
   readonly action: RunningAction | null;
 
@@ -583,11 +594,13 @@ interface RobotContext {
   scan<K extends WorldKind>(kind: K): ScanHit<K>[];
 
   /**
-   * True when the robot stands in an entirely free hex adjacent to the object.
-   * That is the same test the executor applies before mine(), put(), take(), or
-   * construct() will run. A single-hex structure has six such hexes, so at most
-   * six robots can use it at once. Returns false for ids that no longer exist,
-   * so a stale hit is never treated as reachable.
+   * True when the robot stands in an entirely free hex adjacent to the object
+   * and its centre is within ctx.interactRadius (one hex step) of the object's
+   * nearest covered hex centre. That is the same test the executor applies
+   * before mine(), put(), take(), or construct() will run. A single-hex
+   * structure has six such hexes, so at most six robots can use it at once.
+   * Returns false for ids that no longer exist, so a stale hit is never treated
+   * as reachable.
    */
   isInRange(id: ObjectId): boolean;
 
@@ -621,7 +634,8 @@ interface RobotContext {
 
   /**
    * Mine a resource you are already in range of. Requires the robot to stand in
-   * an entirely free hex adjacent to the vein; otherwise it fails with "out of
+   * an entirely free hex adjacent to the vein and within one hex step of its
+   * nearest covered hex centre; otherwise it fails with "out of
    * range" and the robot does not move. Use isInRange to check first. Extracts
    * as much as fits in the holding slot and inventory. Fails if the robot is
    * full or the resource is exhausted.
@@ -648,15 +662,16 @@ interface RobotContext {
 
   /**
    * Finish a fully supplied construction plan in interaction range. Requires a
-   * free adjacent hex; fails while the plan is missing materials or the robot
-   * is out of range.
+   * free adjacent hex within one hex step of the plan; fails while the plan is
+   * missing materials or the robot is out of range.
    */
   construct(id: ObjectId): Intent;
 
   /**
    * Hand-craft a recipe. The robot must reach every input through its holding
-   * slot, its inventory, or storage containers adjacent to its free hex. Its
-   * hands must be empty or holding one of the recipe inputs. The finished
+   * slot, its inventory, or storage containers adjacent to its free hex and
+   * within one hex step. Its hands must be empty or holding one of the recipe
+   * inputs. The finished
    * product ends up in the holding slot; multi-unit output overflows into free
    * inventory space. Hand-crafting ignores station and fuel requirements;
    * assemblers remain the automated option.

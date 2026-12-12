@@ -95,7 +95,8 @@ capacity instead of processing state.
   plate), furnace (6 iron plate), assembler (8 iron plate + 4 iron gear +
   2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
   pathfinding and robot movement; the hub cannot be built or deconstructed. A
-  robot uses a structure from an entirely free neighbouring hex, so a
+  robot uses a structure from an entirely free neighbouring hex within one hex
+  step of its nearest hex centre, so a
   single-hex structure serves at most six robots at once.
 - **Construction plans.** Placing a structure creates a plan, not a finished
   building. Plans occupy their tile, block other plans, and accept only the
@@ -168,7 +169,8 @@ Robot orders carry a target identity, progress, and done/failed reason. A
 different target preempts the current action; re-issuing the same target
 preserves progress. Script intents are atomic: they never walk toward their
 target. If the robot is not standing in an entirely free hex next to the
-target, the intent fails immediately with "out of range"; the script must move
+target and within one hex step of its nearest hex centre, the intent fails
+immediately with "out of range"; the script must move
 first.
 
 Manual right-click orders are contextual: storage is loaded or unloaded, other
@@ -187,7 +189,8 @@ The API is deliberately primitive: `scan(kind)`, `carrying`, `isInRange`,
 `distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `construct`, `craft`,
 `check`, `wait`, `log`,
 `random`, `time`, and `memory`. `moveTo` and scan positions are exact points;
-robots stop anywhere. `isInRange` means an entirely free neighbouring hex, and
+robots stop anywhere. `isInRange` means an entirely free neighbouring hex
+within one hex step of the object's nearest hex centre, and
 `build` uses the hex containing its point argument. `build` accepts structures
 and `"robot"`. The
 script chooses targets and timing; the executor runs one intent per robot and

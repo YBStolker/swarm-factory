@@ -7,7 +7,7 @@ import {
   type StructureKind,
 } from "../../src/content";
 import { ROCK, type Terrain } from "../../src/sim/terrain";
-import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
+import { HEX_STEP, hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import {
   applyOrders,
   createWorld,
@@ -728,6 +728,41 @@ describe("economy", () => {
     world.robots.x[7] = shared.x + 0.1;
     world.robots.y[7] = shared.y;
     expect(inRangeAt(world, 7, tile.x, tile.y)).toBe(false);
+    expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
+  });
+
+  it("limits interaction to one hex step from the target centre", () => {
+    const world = createWorld(29, 1);
+    const tile = openTile(world);
+    place(world, "chest", tile.x, tile.y);
+    const target = hexCenter(tile.x, tile.y);
+    const neighbor = hexNeighbors(tile.x, tile.y)[0];
+    const center = hexCenter(neighbor.x, neighbor.y);
+    const dx = center.x - target.x;
+    const dy = center.y - target.y;
+    const length = Math.sqrt(dx * dx + dy * dy);
+    expect(length).toBeCloseTo(HEX_STEP, 6);
+    const outX = dx / length;
+    const outY = dy / length;
+
+    const setRobot = (x: number, y: number): void => {
+      world.robots.x[0] = x;
+      world.robots.y[0] = y;
+      world.robots.clearPath(0);
+      world.robots.clearAction(0);
+    };
+
+    // At the neighbour centre the robot is exactly one hex step away.
+    setRobot(center.x, center.y);
+    expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(true);
+
+    // Moving toward the structure stays inside the range.
+    setRobot(center.x - outX * 0.4, center.y - outY * 0.4);
+    expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(true);
+
+    // The far edge of the same neighbour hex exceeds one hex step.
+    setRobot(center.x + outX * 0.6, center.y + outY * 0.6);
+    expect(hexTileAt(world.robots.x[0], world.robots.y[0])).toEqual(neighbor);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
   });
 

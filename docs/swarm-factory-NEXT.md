@@ -118,6 +118,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — Interaction range is now exactly one hex step, the distance
+  between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
+  to the nearest covered hex centre. The free adjacent-hex slot rule and the
+  six-robot limit still apply; the range only rejects robots standing near the
+  far edge of a neighbouring hex. `ctx.interactRadius` exposes the range again.
 - 2026-12-12 — New robots are auto-named from a fixed list of 156 human names:
   three female and three male names for every initial A-Z. Assignment walks the
   alphabet alternating female/male, then repeats with each initial's second
