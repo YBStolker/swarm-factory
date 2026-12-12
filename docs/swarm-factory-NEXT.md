@@ -118,6 +118,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## Decisions made (append-only)
 
+- 2026-12-12 — New robots are auto-named from a fixed list of 156 human names:
+  three female and three male names for every initial A-Z. Assignment walks the
+  alphabet alternating female/male, then repeats with each initial's second
+  name, then its third. After all 156 are taken it repeats the same order with
+  ` (1)`, then ` (2)`, and so on. Renaming a robot frees its old name; automatic
+  naming always picks the first name not currently used. Legacy `robot N` names
+  are upgraded on restore.
 - 2026-12-12 — Movement is now continuous and independent of the hex grid.
   Move orders and `ctx.moveTo` take exact points, robots stop there, and A*
   remains only an internal route planner around blocked hexes. Interaction is

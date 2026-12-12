@@ -168,6 +168,19 @@ function grantInventory(world: World, id: number, spaces: number): void {
 }
 
 describe("scripting runtime", () => {
+  it("gives new robots the first available human name", () => {
+    const world = createWorld(118, 53);
+    expect(world.script.nameOf(0)).toBe("Alice");
+    expect(world.script.nameOf(1)).toBe("Adam");
+    expect(world.script.nameOf(2)).toBe("Bella");
+    expect(world.script.nameOf(3)).toBe("Benjamin");
+    expect(world.script.nameOf(52)).toBe("Amelia");
+
+    world.script.setName(0, "Custom");
+    world.script.initRobot(53);
+    expect(world.script.nameOf(53)).toBe("Alice");
+  });
+
   it("deploys a helper script that mines and delivers unattended", () => {
     const world = createWorld(101, 1);
     const site = findMineSite(world);

@@ -146,6 +146,18 @@ describe("save and load", () => {
     expect(hashWorld(restored)).toBe(hashWorld(world));
   });
 
+  it("gives legacy default robot names a human name on restore", () => {
+    const world = createWorld(405, 3);
+    world.script.setName(0, "robot 0");
+    world.script.setName(1, "robot 1");
+    world.script.setName(2, "robot 2");
+
+    const restored = restoreWorld(saveWorld(world));
+    expect(restored.script.nameOf(0)).toBe("Alice");
+    expect(restored.script.nameOf(1)).toBe("Adam");
+    expect(restored.script.nameOf(2)).toBe("Bella");
+  });
+
   it("rejects malformed saves before restoring anything", () => {
     expect(parseSave("not json").save).toBeNull();
     expect(parseSave("{}").save).toBeNull();

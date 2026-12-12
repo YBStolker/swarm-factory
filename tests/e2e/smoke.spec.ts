@@ -29,7 +29,7 @@ async function selectStartingRobots(page: Page): Promise<void> {
 async function selectSingleStartingRobot(page: Page): Promise<void> {
   await selectStartingRobots(page);
   await expect(page.getByTestId("info-view")).toContainText("3 robots selected");
-  await expect(page.getByTestId("robot-list")).toContainText("robot 0");
+  await expect(page.getByTestId("robot-list")).toContainText("Alice");
   await expect(page.getByTestId("robot-list")).toContainText("idle");
   await expect(page.getByTestId("script-panel")).toBeHidden();
 
@@ -167,18 +167,18 @@ test("gives each robot its own editable script file", async ({ page }) => {
   await selectSingleStartingRobot(page);
 
   const editor = page.locator(".cm-content");
-  await expect(page.getByTestId("script-file")).toHaveText("robot 0.ts");
+  await expect(page.getByTestId("script-file")).toHaveText("Alice.ts");
   await page.getByRole("button", { name: "example: crafter" }).click();
   await expect(editor).toContainText("ctx.craft");
 
   await page.mouse.click(745, 227);
   await expect(page.getByTestId("selection-count")).toHaveText("1");
-  await expect(page.getByTestId("script-file")).toHaveText("robot 1.ts");
+  await expect(page.getByTestId("script-file")).toHaveText("Adam.ts");
   await expect(editor).toContainText("return null");
   await expect(editor).not.toContainText("ctx.craft");
 
   await page.mouse.click(665, 129);
-  await expect(page.getByTestId("script-file")).toHaveText("robot 0.ts");
+  await expect(page.getByTestId("script-file")).toHaveText("Alice.ts");
   await expect(editor).toContainText("ctx.craft");
 });
 

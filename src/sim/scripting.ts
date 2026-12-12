@@ -4,6 +4,7 @@ import {
   SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
   isStorageKind,
+  nextRobotName,
   type ItemKind,
   type RecipeId,
   type StructureKind,
@@ -93,11 +94,15 @@ export class ScriptRuntime {
     for (let id = 0; id < count; id += 1) {
       this.ensure(id);
     }
+    for (let id = 0; id < count; id += 1) {
+      this.assignName(id);
+    }
   }
 
   /** Creates a stopped default script for a newly built robot. */
   initRobot(id: number): void {
     this.ensure(id);
+    this.assignName(id);
   }
 
   /** Compiles and starts one program on the requested robots. */
@@ -266,6 +271,20 @@ export class ScriptRuntime {
     return this.names.get(id) ?? `robot ${id}`;
   }
 
+  /** Gives a new robot the first human name not used by another robot. */
+  private assignName(id: number): void {
+    if (this.names.has(id)) {
+      return;
+    }
+    const used = new Set<string>();
+    for (const otherId of this.robots.keys()) {
+      if (otherId !== id) {
+        used.add(this.nameOf(otherId));
+      }
+    }
+    this.names.set(id, nextRobotName(used));
+  }
+
   /** Creates a stopped default script entry for one robot when missing. */
   private ensure(id: number): RobotScript {
     let script = this.robots.get(id);
@@ -405,6 +424,10 @@ export class ScriptRuntime {
       script.instance = instance;
       script.error = instance.error;
       script.status = instance.error === null ? "running" : "stopped";
+    }
+    // Older saves used `robot N`; give those robots a human name too.
+    for (const entry of save.robots) {
+      this.assignName(entry.id);
     }
   }
 

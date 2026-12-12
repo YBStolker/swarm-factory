@@ -106,6 +106,94 @@ export function buildCost(
   return kind === "robot" ? ROBOT_COST : STRUCTURE_DEFS_BY_KIND[kind].cost;
 }
 
+/**
+ * Three female names for each initial, in alphabet order (A-Z). New robots
+ * take the first unused name in the alternating order defined by
+ * `nextRobotName`.
+ */
+export const FEMALE_ROBOT_NAMES: readonly (readonly [string, string, string])[] = [
+  ["Alice", "Amelia", "Ava"], // A
+  ["Bella", "Brooke", "Beatrice"], // B
+  ["Chloe", "Claire", "Charlotte"], // C
+  ["Daisy", "Diana", "Daphne"], // D
+  ["Emma", "Ella", "Evelyn"], // E
+  ["Fiona", "Freya", "Faith"], // F
+  ["Grace", "Gemma", "Gabriella"], // G
+  ["Hannah", "Hazel", "Harper"], // H
+  ["Isabella", "Iris", "Ivy"], // I
+  ["Julia", "Jasmine", "Josephine"], // J
+  ["Kate", "Katherine", "Kira"], // K
+  ["Lily", "Laura", "Leah"], // L
+  ["Mia", "Maya", "Madeline"], // M
+  ["Nora", "Natalie", "Nina"], // N
+  ["Olivia", "Olive", "Ophelia"], // O
+  ["Penelope", "Paige", "Phoebe"], // P
+  ["Quinn", "Quinta", "Queenie"], // Q
+  ["Rachel", "Rose", "Ruby"], // R
+  ["Sophia", "Stella", "Sarah"], // S
+  ["Tara", "Tessa", "Taylor"], // T
+  ["Uma", "Ursula", "Unity"], // U
+  ["Victoria", "Violet", "Valerie"], // V
+  ["Wendy", "Willow", "Wren"], // W
+  ["Ximena", "Xenia", "Xiomara"], // X
+  ["Yara", "Yvonne", "Yasmine"], // Y
+  ["Zoe", "Zara", "Zelda"], // Z
+];
+
+/** Three male names for each initial, in alphabet order (A-Z). */
+export const MALE_ROBOT_NAMES: readonly (readonly [string, string, string])[] = [
+  ["Adam", "Alexander", "Andrew"], // A
+  ["Benjamin", "Blake", "Brandon"], // B
+  ["Caleb", "Cameron", "Connor"], // C
+  ["Daniel", "David", "Dominic"], // D
+  ["Ethan", "Elijah", "Edward"], // E
+  ["Felix", "Finn", "Franklin"], // F
+  ["Gabriel", "George", "Gavin"], // G
+  ["Henry", "Harrison", "Hugo"], // H
+  ["Isaac", "Ian", "Ivan"], // I
+  ["James", "Jack", "Julian"], // J
+  ["Kevin", "Kyle", "Kenneth"], // K
+  ["Liam", "Lucas", "Logan"], // L
+  ["Michael", "Mason", "Matthew"], // M
+  ["Noah", "Nathan", "Nicholas"], // N
+  ["Oliver", "Owen", "Oscar"], // O
+  ["Peter", "Patrick", "Philip"], // P
+  ["Quentin", "Quincy", "Quinton"], // Q
+  ["Ryan", "Robert", "Richard"], // R
+  ["Samuel", "Sebastian", "Simon"], // S
+  ["Thomas", "Theodore", "Tyler"], // T
+  ["Ulysses", "Uriah", "Ulric"], // U
+  ["Victor", "Vincent", "Vaughn"], // V
+  ["William", "Walter", "Wesley"], // W
+  ["Xavier", "Xander", "Xerxes"], // X
+  ["Yuri", "Yusuf", "Yosef"], // Y
+  ["Zachary", "Zane", "Zeke"], // Z
+];
+
+/**
+ * Returns the first unused robot name. The order walks every initial A-Z,
+ * alternating female and male, then repeats with the second name of each
+ * initial, then the third. Once all 156 base names are taken, the same order
+ * repeats with " (1)", then " (2)", and so on.
+ */
+export function nextRobotName(used: ReadonlySet<string>): string {
+  for (let suffix = 0; ; suffix += 1) {
+    const tail = suffix === 0 ? "" : ` (${suffix})`;
+    for (let round = 0; round < 3; round += 1) {
+      for (let letter = 0; letter < FEMALE_ROBOT_NAMES.length; letter += 1) {
+        const female = `${FEMALE_ROBOT_NAMES[letter][round]}${tail}`;
+        if (!used.has(female)) {
+          return female;
+        }
+        const male = `${MALE_ROBOT_NAMES[letter][round]}${tail}`;
+        if (!used.has(male)) {
+          return male;
+        }
+      }
+    }
+  }
+}
+
 export const RESOURCE_KINDS = [
   "iron_vein",
   "copper_vein",

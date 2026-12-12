@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILD_KINDS,
+  FEMALE_ROBOT_NAMES,
   ITEM_INDEX,
   ITEM_KINDS,
+  MALE_ROBOT_NAMES,
   RECIPES,
   RECIPES_BY_ID,
   STARTING_KIT,
@@ -12,6 +14,7 @@ import {
   canAfford,
   inventoryFrom,
   itemCount,
+  nextRobotName,
   payCost,
   validateContent,
 } from "../../src/content";
@@ -65,5 +68,48 @@ describe("content", () => {
     const inventory = inventoryFrom({});
     addItem(inventory, "circuit", 4);
     expect(inventory[ITEM_INDEX.circuit]).toBe(4);
+  });
+
+  it("ships three female and three male names for every initial", () => {
+    expect(FEMALE_ROBOT_NAMES).toHaveLength(26);
+    expect(MALE_ROBOT_NAMES).toHaveLength(26);
+    for (let index = 0; index < 26; index += 1) {
+      const letter = String.fromCharCode(65 + index);
+      for (const name of FEMALE_ROBOT_NAMES[index]) {
+        expect(name.startsWith(letter)).toBe(true);
+      }
+      for (const name of MALE_ROBOT_NAMES[index]) {
+        expect(name.startsWith(letter)).toBe(true);
+      }
+    }
+  });
+
+  it("names robots in alternating letter order and reuses freed names", () => {
+    const used = new Set<string>();
+    const take = (): string => {
+      const name = nextRobotName(used);
+      used.add(name);
+      return name;
+    };
+
+    expect(take()).toBe("Alice");
+    expect(take()).toBe("Adam");
+    expect(take()).toBe("Bella");
+    expect(take()).toBe("Benjamin");
+    for (let index = 0; index < 48; index += 1) {
+      take();
+    }
+    expect(take()).toBe("Amelia");
+
+    while (used.size < 156) {
+      take();
+    }
+    expect(take()).toBe("Alice (1)");
+    expect(take()).toBe("Adam (1)");
+
+    used.delete("Alice (1)");
+    expect(take()).toBe("Alice (1)");
+    used.delete("Alice");
+    expect(nextRobotName(used)).toBe("Alice");
   });
 });

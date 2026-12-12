@@ -124,7 +124,9 @@ capacity instead of processing state.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
   2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
   "robot", point)` pays from the building robot's cargo. New robots start idle
-  with their own blank script, ready to be selected and programmed.
+  with their own blank script, ready to be selected and programmed. Each new
+  robot takes the first free human name from a fixed list (three female and
+  three male per initial); names can be changed in the inspector.
 - **Holding and inventory.** Every robot has one holding slot and a separate
   inventory. The base chassis has **zero inventory spaces**: inventory space is
   an upgrade module, not a base stat. Picking up a new item automatically stows
