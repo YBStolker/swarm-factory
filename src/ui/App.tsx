@@ -5,7 +5,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { createClient, type Client, type Stats } from "../client";
+import { createClient, type Client, type Stats, type TargetView } from "../client";
 import { createLangClient, type LangClient } from "../lang/client";
 import { parseSave, stringifySave } from "../save/schema";
 import { readAutosave, writeAutosave } from "../save/storage";
@@ -66,6 +66,7 @@ const EMPTY_STATS: Stats = {
   executor: null,
   world: null,
   target: null,
+  targets: [],
   scripts: {},
 };
 
@@ -390,6 +391,7 @@ export function App() {
   };
 
   const selection = stats.selection;
+  const targets = stats.targets;
   const selectedIds = selection.map((robot) => robot.id);
   const allWorking =
     selection.length > 0 && selection.every((robot) => robot.working);
@@ -497,7 +499,9 @@ export function App() {
                 <dt>robots</dt>
                 <dd data-testid="entities">{stats.entities}</dd>
                 <dt>selected</dt>
-                <dd data-testid="selection-count">{selection.length}</dd>
+                <dd data-testid="selection-count">
+                  {selection.length + stats.targets.length}
+                </dd>
                 <dt>hash</dt>
                 <dd data-testid="hash">
                   {stats.hash.toString(16).padStart(8, "0")}
@@ -641,40 +645,43 @@ export function App() {
               </div>
             )}
 
-            {stats.target !== null && (
+            {targets.length === 1 && (
               <div className="info-target">
                 <TargetDetails
-                  target={stats.target}
+                  target={targets[0]}
                   executor={stats.executor}
                   executorName={executorName}
                   onCollect={(item) =>
                     clientRef.current?.collect(
-                      stats.target?.x ?? 0,
-                      stats.target?.y ?? 0,
+                      targets[0].x,
+                      targets[0].y,
                       item
                     )
                   }
                   onDeconstruct={() =>
                     clientRef.current?.deconstruct(
-                      stats.target?.x ?? 0,
-                      stats.target?.y ?? 0
+                      targets[0].x,
+                      targets[0].y
                     )
                   }
                   onConstruct={() =>
-                    clientRef.current?.construct(
-                      stats.target?.x ?? 0,
-                      stats.target?.y ?? 0
-                    )
+                    clientRef.current?.construct(targets[0].x, targets[0].y)
                   }
                   onDeposit={(item) =>
                     clientRef.current?.deposit(
-                      stats.target?.x ?? 0,
-                      stats.target?.y ?? 0,
+                      targets[0].x,
+                      targets[0].y,
                       item,
                       10
                     )
                   }
                 />
+              </div>
+            )}
+
+            {targets.length > 1 && (
+              <div className="info-target">
+                <TargetList targets={targets} />
               </div>
             )}
           </div>
@@ -976,6 +983,33 @@ function SelectionActions({
         Cancel order
       </button>
     </div>
+  );
+}
+
+/** Renders a homogeneous list of selected structures or ore veins. */
+function TargetList({ targets }: { targets: readonly TargetView[] }) {
+  return (
+    <section className="target" data-testid="target">
+      <h2>targets</h2>
+      <p className="muted">{targets.length} selected</p>
+      <ul className="target-list" data-testid="target-list">
+        {targets.map((target) => {
+          const structure = target.structure;
+          const resource = target.resource;
+          return (
+            <li key={`${target.x},${target.y}`}>
+              tile {target.x}, {target.y}:{" "}
+              {structure !== null
+                ? `${structure.plan ? "plan " : ""}${structure.kind} #${structure.id}`
+                : resource !== null
+                  ? `${resource.kind} ${resource.amount} / ${resource.max}`
+                  : "unknown"}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted">Click a target on the map to act on it.</p>
+    </section>
   );
 }
 

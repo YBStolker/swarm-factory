@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/** Box-selects a starting robot in the middle of the canvas. */
+/** Box-selects the idle starting robots in the middle of the canvas. */
 async function selectStartingRobots(page: Page): Promise<void> {
   await expect
     .poll(async () => Number(await page.getByTestId("tick").textContent()), {
@@ -25,10 +25,16 @@ async function selectStartingRobots(page: Page): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-/** Selects exactly one starting robot. */
+/** Selects exactly one starting robot by narrowing a box selection. */
 async function selectSingleStartingRobot(page: Page): Promise<void> {
   await selectStartingRobots(page);
+  await expect(page.getByTestId("info-view")).toContainText("3 robots selected");
+  await expect(page.getByTestId("robot-list")).toContainText("Alice");
+  await expect(page.getByTestId("script-panel")).toBeHidden();
+
+  await page.mouse.click(665, 129);
   await expect(page.getByTestId("selection-count")).toHaveText("1");
+  await expect(page.getByTestId("robot-list")).toBeHidden();
   await expect(page.getByTestId("script-panel")).toBeVisible();
 }
 

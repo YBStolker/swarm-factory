@@ -150,6 +150,13 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   as one shape. Full hexagonal veins render as one larger turned hexagon; other
   compact veins render as a connected mass with only an outer outline. The baked
   terrain keeps grass under ore so no internal grid lines show through.
+- 2026-12-12 — Selection sets are now homogeneous by type. A box selects every
+  robot inside it and ignores buildings and ore; if it contains no robots it
+  selects every building structure and ignores ore; only when it contains
+  neither does it select ore veins. Click selection uses the same priority and
+  narrows to one object. Multiple structures or veins are listed in the target
+  panel, and target actions require a single target. This supersedes the earlier
+  one-object box selection rule.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

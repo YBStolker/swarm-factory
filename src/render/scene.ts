@@ -247,7 +247,7 @@ export interface Viewport {
 export interface SceneEvents {
   onSelection(ids: readonly number[]): void;
   onContextOrder(x: number, y: number): void;
-  onTarget(target: WorldTarget | null): void;
+  onTargets(targets: readonly WorldTarget[]): void;
   onPlace(
     kind: BuildKind,
     x: number,
@@ -359,7 +359,9 @@ export async function createScene(
   let buildSpec: BuildSpec | null = null;
   let colorblind = false;
   let hoverTile: WorldTarget | null = null;
-  let selectedTile: WorldTarget | null = null;
+  /** Selected structure or ore anchors; all entries share one type. */
+  let selectedTiles: WorldTarget[] = [];
+  let selectedTargetKind: "structure" | "resource" | null = null;
 
   const selected = new Set<number>();
   let selectedOrder: number[] = [];
@@ -413,6 +415,21 @@ export async function createScene(
     for (const resource of message.resources) {
       for (const tile of resource.tiles) {
         resourceTiles.set(tileKey(tile.x, tile.y), resource);
+      }
+    }
+
+    if (selectedTiles.length > 0 && selectedTargetKind !== null) {
+      const alive = selectedTiles.filter((target) =>
+        selectedTargetKind === "structure"
+          ? structureTiles.has(tileKey(target.x, target.y))
+          : resourceTiles.has(tileKey(target.x, target.y))
+      );
+      if (alive.length !== selectedTiles.length) {
+        selectedTiles = alive;
+        if (selectedTiles.length === 0) {
+          selectedTargetKind = null;
+        }
+        events.onTargets(selectedTiles);
       }
     }
 
@@ -1016,29 +1033,44 @@ export async function createScene(
     }
 
     buildLayer.clear();
-    if (selectedTile !== null) {
+    if (selectedTiles.length > 0) {
       const selectedColor = (
         colorblind ? COLORBLIND_ROBOT_COLORS : ROBOT_COLORS
       ).selected;
-      const structure = structureAtTile(selectedTile.x, selectedTile.y);
-      if (structure !== null) {
-        addStructureHighlight(buildLayer, structure, selectedColor, 0.9);
-      } else {
-        const resource = resourceAtTile(selectedTile.x, selectedTile.y);
-        if (resource !== null) {
-          addResourceHighlight(buildLayer, resource, selectedColor, 0.9);
+      for (const target of selectedTiles) {
+        if (selectedTargetKind === "structure") {
+          const structure = structureAtTile(target.x, target.y);
+          if (structure !== null) {
+            addStructureHighlight(buildLayer, structure, selectedColor, 0.9);
+          }
+        } else if (selectedTargetKind === "resource") {
+          const resource = resourceAtTile(target.x, target.y);
+          if (resource !== null) {
+            addResourceHighlight(buildLayer, resource, selectedColor, 0.9);
+          }
         } else {
-          addHexPath(
-            buildLayer,
-            hexPixelX(selectedTile.x),
-            hexPixelY(selectedTile.x, selectedTile.y),
-            TILE * 0.92
-          );
-          buildLayer.stroke({
-            width: 2,
-            color: selectedColor,
-            alpha: 0.9,
-          });
+          // Build placement target: show whatever occupies the tile.
+          const structure = structureAtTile(target.x, target.y);
+          if (structure !== null) {
+            addStructureHighlight(buildLayer, structure, selectedColor, 0.9);
+          } else {
+            const resource = resourceAtTile(target.x, target.y);
+            if (resource !== null) {
+              addResourceHighlight(buildLayer, resource, selectedColor, 0.9);
+            } else {
+              addHexPath(
+                buildLayer,
+                hexPixelX(target.x),
+                hexPixelY(target.x, target.y),
+                TILE * 0.92
+              );
+              buildLayer.stroke({
+                width: 2,
+                color: selectedColor,
+                alpha: 0.9,
+              });
+            }
+          }
         }
       }
     }
@@ -1162,20 +1194,35 @@ export async function createScene(
     return best;
   }
 
-  /** Selects at most one robot, replacing any previous selection. */
-  function select(ids: Iterable<number>): void {
+  /** Replaces the robot selection and clears any target selection. */
+  function selectRobots(ids: Iterable<number>): void {
     selected.clear();
-    let chosen: number | null = null;
     for (const id of ids) {
-      if (chosen === null || id < chosen) {
-        chosen = id;
-      }
-    }
-    if (chosen !== null) {
-      selected.add(chosen);
+      selected.add(id);
     }
     selectedOrder = Array.from(selected).sort((a, b) => a - b);
+    selectedTiles = [];
+    selectedTargetKind = null;
     events.onSelection(selectedOrder);
+    events.onTargets([]);
+  }
+
+  /** Replaces the structure/ore selection and clears the robot selection. */
+  function selectTargets(
+    kind: "structure" | "resource",
+    tiles: readonly WorldTarget[]
+  ): void {
+    selected.clear();
+    selectedOrder = [];
+    selectedTiles = tiles.map((tile) => ({ x: tile.x, y: tile.y }));
+    selectedTargetKind = selectedTiles.length === 0 ? null : kind;
+    events.onSelection([]);
+    events.onTargets(selectedTiles);
+  }
+
+  /** Clears both robot and target selections. */
+  function clearSelection(): void {
+    selectTargets("structure", []);
   }
 
   /** Switches input mode and clears stale target/build state. */
@@ -1184,9 +1231,10 @@ export async function createScene(
     buildSpec = build;
     marquee = null;
     dragMode = "none";
-    if (selectedTile !== null) {
-      selectedTile = null;
-      events.onTarget(null);
+    if (selectedTiles.length > 0) {
+      selectedTiles = [];
+      selectedTargetKind = null;
+      events.onTargets([]);
     }
     canvas.style.cursor = next === "build" ? "copy" : "";
   }
@@ -1377,23 +1425,65 @@ export async function createScene(
         const minY = marqueeStart.y / TILE - HEX_RENDER_ORIGIN_Y;
         const maxX = marqueeEnd.x / TILE - HEX_RENDER_ORIGIN_X;
         const maxY = marqueeEnd.y / TILE - HEX_RENDER_ORIGIN_Y;
-        const hits: number[] = [];
+        const robotHits: number[] = [];
         if (current !== null) {
           for (let i = 0; i < currentCount; i += 1) {
             const offset = i * ROBOT_STRIDE;
             const x = current[offset + R_X];
             const y = current[offset + R_Y];
             if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
-              hits.push(current[offset + R_ID]);
+              robotHits.push(current[offset + R_ID]);
             }
           }
         }
-        select(hits);
-        selectedTile = null;
-        events.onTarget(null);
+        if (robotHits.length > 0) {
+          selectRobots(robotHits);
+        } else {
+          const structureHits: WorldTarget[] = [];
+          for (const structure of worldState?.structures ?? []) {
+            if (
+              structure.tiles.some((tile) => {
+                const center = hexCenter(tile.x, tile.y);
+                return (
+                  center.x >= minX &&
+                  center.x <= maxX &&
+                  center.y >= minY &&
+                  center.y <= maxY
+                );
+              })
+            ) {
+              structureHits.push({ x: structure.x, y: structure.y });
+            }
+          }
+          if (structureHits.length > 0) {
+            selectTargets("structure", structureHits);
+          } else {
+            const resourceHits: WorldTarget[] = [];
+            for (const resource of worldState?.resources ?? []) {
+              if (
+                resource.tiles.some((tile) => {
+                  const center = hexCenter(tile.x, tile.y);
+                  return (
+                    center.x >= minX &&
+                    center.x <= maxX &&
+                    center.y >= minY &&
+                    center.y <= maxY
+                  );
+                })
+              ) {
+                resourceHits.push({ x: resource.x, y: resource.y });
+              }
+            }
+            if (resourceHits.length > 0) {
+              selectTargets("resource", resourceHits);
+            } else {
+              clearSelection();
+            }
+          }
+        }
       } else {
-        // A plain click prioritises robots, then a structure or resource. Empty
-        // ground clears both the robot selection and the target.
+        // A plain click prioritises robots, then buildings, then ore. Empty
+        // ground clears both the robot selection and the target selection.
         const world = camera.screenToWorld(
           point.x,
           point.y,
@@ -1402,33 +1492,27 @@ export async function createScene(
         );
         const hit = pickRobot(world.x, world.y);
         if (hit !== null) {
-          select([hit]);
-          selectedTile = null;
-          events.onTarget(null);
+          selectRobots([hit]);
         } else {
           const structure = structureAtPoint(world.x, world.y);
           const resource =
             structure === null ? resourceAtTile(tile.x, tile.y) : null;
           if (structure !== null) {
-            select([]);
-            const target = { x: structure.x, y: structure.y };
-            selectedTile = target;
-            events.onTarget(target);
+            selectTargets("structure", [
+              { x: structure.x, y: structure.y },
+            ]);
           } else if (resource !== null) {
-            select([]);
-            selectedTile = tile;
-            events.onTarget(tile);
+            selectTargets("resource", [{ x: resource.x, y: resource.y }]);
           } else {
-            select([]);
-            selectedTile = null;
-            events.onTarget(null);
+            clearSelection();
           }
         }
       }
     } else if (dragMode === "none" && dragButton === 0 && tool === "build") {
-      select([]);
-      selectedTile = tile;
-      events.onTarget(tile);
+      selectRobots([]);
+      selectedTiles = [tile];
+      selectedTargetKind = null;
+      events.onTargets(selectedTiles);
       if (buildSpec !== null && canPlaceHere(tile.x, tile.y, buildSpec)) {
         events.onPlace(
           buildSpec.kind,

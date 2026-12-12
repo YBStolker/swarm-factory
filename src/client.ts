@@ -35,7 +35,10 @@ export interface Stats {
   /** The robot used by target-panel actions when no robot is visibly selected. */
   executor: RobotView | null;
   world: WorldStateMessage | null;
+  /** The primary target, kept for single-target callers. */
   target: TargetView | null;
+  /** Every selected structure or ore vein; all share one type. */
+  targets: TargetView[];
   scripts: Readonly<Record<number, ScriptRobotState>>;
 }
 
@@ -76,7 +79,7 @@ export async function createClient(
   let selected = new Set<number>();
   let lastRobotId: number | null = null;
   let latestSnapshot: WorldStateMessage | null = null;
-  let targetTile: WorldTarget | null = null;
+  let targetTiles: WorldTarget[] = [];
   let scripts: Record<number, ScriptRobotState> = {};
   let nextRequestId = 1;
   const saveWaiters = new Map<number, (data: SaveGame) => void>();
@@ -91,6 +94,7 @@ export async function createClient(
       selected = new Set(ids);
       if (ids.length > 0) {
         lastRobotId = ids[0];
+        targetTiles = [];
       }
       worker.postMessage({ type: "watch", ids });
     },
@@ -101,9 +105,12 @@ export async function createClient(
         worker.postMessage({ type: "context", ids, x, y });
       }
     },
-    /** Stores the world tile selected in the scene. */
-    onTarget(target): void {
-      targetTile = target;
+    /** Stores the world tiles selected in the scene. */
+    onTargets(targets): void {
+      targetTiles = targets.slice();
+      if (targets.length > 0) {
+        selected = new Set();
+      }
     },
     /** Sends a player placement funded by the current selection. */
     onPlace(kind, x, y, rotation, recipe): void {
@@ -181,7 +188,7 @@ export async function createClient(
     if (message.type === "loaded") {
       if (message.ok) {
         lastRobotId = scene.selection[0] ?? null;
-        targetTile = null;
+        targetTiles = [];
       }
       loadWaiters.get(message.id)?.({ ok: message.ok, error: message.error });
       loadWaiters.delete(message.id);
@@ -231,6 +238,7 @@ export async function createClient(
         (lastRobotId === null
           ? null
           : scene.getRobotViews([lastRobotId])[0] ?? null);
+      const targets = resolveTargets(latestSnapshot, targetTiles);
       onStats({
         tick: scene.tick,
         time: scene.time,
@@ -241,7 +249,8 @@ export async function createClient(
         selection,
         executor,
         world: latestSnapshot,
-        target: resolveTarget(latestSnapshot, targetTile),
+        target: targets[0] ?? null,
+        targets,
         scripts,
       });
     }
@@ -362,6 +371,20 @@ export async function createClient(
       scene.destroy();
     },
   };
+}
+
+function resolveTargets(
+  world: WorldStateMessage | null,
+  tiles: readonly WorldTarget[]
+): TargetView[] {
+  const targets: TargetView[] = [];
+  for (const tile of tiles) {
+    const target = resolveTarget(world, tile);
+    if (target !== null) {
+      targets.push(target);
+    }
+  }
+  return targets;
 }
 
 /** Joins a tile with its current structure or resource. */

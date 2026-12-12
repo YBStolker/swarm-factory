@@ -48,7 +48,7 @@ port; install the browser matrix once with `npx playwright install`.
 | Input | Action |
 |---|---|
 | Left click | Select a robot or a world object; click empty ground to clear |
-| Left drag | Box select one robot |
+| Left drag | Box select all robots, else all buildings, else all ore in the box |
 | Middle drag | Pan the camera |
 | Right click | Ore: move and mine. Storage carrying items: move and unload. Storage empty-handed: move and take as much as fits. Other ground or structure: move. |
 | Wheel | Zoom |
@@ -63,21 +63,25 @@ port; install the browser matrix once with `npx playwright install`.
 
 The world view shows the map, buildings, and robots. The info view shows
 information about the current selection: world information and missions when
-nothing is selected, and robot details plus the code editor when a robot is
-selected. Both views share
+nothing is selected, robot details plus the code editor when robots are
+selected, and a target list when buildings or ore are selected. Both views share
 one workspace: the info view is always docked, a single draggable bar sets the
 split, and the editor header switches between a horizontal (stacked) and vertical
 (side-by-side) orientation. The chosen layout is remembered in localStorage.
 
-The selection panel pins the selected robot as working (it ignores separation) or
-resumes/stops wandering. It shows the held item, the separate inventory, and the
-current executor action. A selected robot displays its scan radius on
-the map. Selecting a structure or ore vein clears the robot selection; the
-target panel shows structure buffers, storage
-contents, fuel, progress, and recipe. Target actions use the active robot (the
-last robot selected): collect output, withdraw a chosen item from storage,
-deposit from its carried items, or send it to mine/take/put. Hubs and chests
-show their shared storage capacity instead of processing state.
+Selections are homogeneous by type. A box selects every robot inside it and
+ignores buildings and ore; if it contains no robots, it selects every building
+inside it and ignores ore; only when it contains neither does it select ore.
+Clicking a robot, building, or ore vein narrows the selection to that one
+object. The selection panel pins the selected robots as working (they ignore
+separation) or resumes/stops wandering. It shows the held item, the separate
+inventory, and the current executor action. A selected robot displays its scan
+radius on the map. Selecting buildings or ore clears the robot selection; the
+target panel shows structure buffers, storage contents, fuel, progress, and
+recipe, or a list when multiple targets are selected. Target actions use the
+active robot (the last robot selected): collect output, withdraw a chosen item
+from storage, deposit from its carried items, or send it to mine/take/put.
+Hubs and chests show their shared storage capacity instead of processing state.
 
 ## Economy
 
