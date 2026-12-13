@@ -56,7 +56,7 @@ export const REASON_NO_PATTERN = 11;
  * goalY, working, wandering, then inventory counts, action fields, the held
  * item code, and total capacity.
  */
-export const ROBOT_STRIDE = 12 + ITEM_COUNT + 10;
+export const ROBOT_STRIDE = 12 + ITEM_COUNT + 9;
 export const R_X = 0;
 export const R_Y = 1;
 export const R_KIND = 2;
@@ -73,20 +73,18 @@ export const R_CARGO = 12;
 export const R_ACTION = 12 + ITEM_COUNT;
 export const R_ACTION_PHASE = 13 + ITEM_COUNT;
 export const R_ACTION_PROGRESS = 14 + ITEM_COUNT;
-export const R_PINNED = 15 + ITEM_COUNT;
-export const R_ACTION_X = 16 + ITEM_COUNT;
-export const R_ACTION_Y = 17 + ITEM_COUNT;
-export const R_ACTION_REASON = 18 + ITEM_COUNT;
-export const R_ACTION_ITEM = 19 + ITEM_COUNT;
-export const R_HOLDING = 20 + ITEM_COUNT;
-export const R_CAPACITY = 21 + ITEM_COUNT;
+export const R_ACTION_X = 15 + ITEM_COUNT;
+export const R_ACTION_Y = 16 + ITEM_COUNT;
+export const R_ACTION_REASON = 17 + ITEM_COUNT;
+export const R_ACTION_ITEM = 18 + ITEM_COUNT;
+export const R_HOLDING = 19 + ITEM_COUNT;
+export const R_CAPACITY = 20 + ITEM_COUNT;
 
 export type ToWorker =
   | { type: "hello" }
   | { type: "speed"; speed: Speed }
   | { type: "move"; ids: readonly number[]; x: number; y: number }
   | { type: "context"; ids: readonly number[]; x: number; y: number }
-  | { type: "work"; ids: readonly number[]; working: boolean }
   | { type: "wander"; ids: readonly number[]; enabled: boolean }
   | { type: "mine"; ids: readonly number[]; x: number; y: number }
   | { type: "harvest"; ids: readonly number[]; x: number; y: number }

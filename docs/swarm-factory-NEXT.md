@@ -621,6 +621,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - 2026-11-27 — No belts in MVP; robots are the transport layer.
 - 2026-11-27 — No backend, no accounts, IndexedDB + JSON export.
 - 2026-11-27 — No `SharedArrayBuffer`; transferable snapshots only.
+- 2026-12-13 — The manual "Pin as working" / "Resume work" control is removed.
+  Robots are only immovable while a timed action is in its work phase. The
+  `work` order, `pinned` robot flag, snapshot slot, save field, and hash input
+  are removed. Old saves still load because extra fields are ignored.
 
 ## Blocked on
 

@@ -49,7 +49,6 @@ import {
   R_KIND,
   R_PATH_INDEX,
   R_PATH_LENGTH,
-  R_PINNED,
   R_SPEED,
   R_STATE,
   R_WANDER,
@@ -395,7 +394,6 @@ export interface RobotView {
   goalY: number;
   working: boolean;
   wandering: boolean;
-  pinned: boolean;
   action: number;
   actionPhase: number;
   actionProgress: number;
@@ -1616,7 +1614,6 @@ export async function createScene(
         goalY: current[offset + R_GOAL_Y],
         working: current[offset + R_WORKING] === 1,
         wandering: current[offset + R_WANDER] === 1,
-        pinned: current[offset + R_PINNED] === 1,
         action: current[offset + R_ACTION],
         actionPhase: current[offset + R_ACTION_PHASE],
         actionProgress: current[offset + R_ACTION_PROGRESS],

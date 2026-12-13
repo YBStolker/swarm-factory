@@ -58,7 +58,6 @@ export interface Client {
   startPlan(kind: BuildKind, recipe: RecipeId | null): void;
   /** Leaves plan placement and returns to selection. */
   cancelPlan(): void;
-  setWork(ids: readonly number[], working: boolean): void;
   setWander(ids: readonly number[], enabled: boolean): void;
   setColorblind(enabled: boolean): void;
   /** Centres the camera on one square tile. */
@@ -390,12 +389,6 @@ export async function createClient(
     /** Leaves plan placement and returns to selection. */
     cancelPlan(): void {
       scene.setTool("select");
-    },
-    /** Pins or resumes the selected robots. */
-    setWork(ids: readonly number[], working: boolean): void {
-      if (ids.length > 0) {
-        worker.postMessage({ type: "work", ids, working });
-      }
     },
     /** Enables or disables wandering for the selection. */
     setWander(ids: readonly number[], enabled: boolean): void {

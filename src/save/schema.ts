@@ -25,7 +25,6 @@ export interface RobotSave {
   busy: number;
   busyTile: number | null;
   wander: number;
-  pinned: number;
   goalX: number;
   goalY: number;
   /** Exact continuous destination, even when it is not a square centre. */
@@ -317,7 +316,6 @@ function isRobotSave(value: unknown): value is RobotSave {
     !(value.busyTile === null || isNonNegativeInt(value.busyTile)) ||
     (value.busy === 1 && value.busyTile === null) ||
     !isNonNegativeInt(value.wander) ||
-    !isNonNegativeInt(value.pinned) ||
     !isNumber(value.goalX) ||
     !isNumber(value.goalY) ||
     !isNumber(value.destX) ||

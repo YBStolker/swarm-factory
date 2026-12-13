@@ -515,8 +515,6 @@ export function App() {
   const selection = stats.selection;
   const targets = stats.targets;
   const selectedIds = selection.map((robot) => robot.id);
-  const allWorking =
-    selection.length > 0 && selection.every((robot) => robot.working);
   const allWandering =
     selection.length > 0 && selection.every((robot) => robot.wandering);
   const world = stats.world;
@@ -776,7 +774,6 @@ export function App() {
                     <SelectionActions
                       client={client}
                       ids={selectedIds}
-                      allWorking={allWorking}
                       allWandering={allWandering}
                     />
                   </>
@@ -804,7 +801,6 @@ export function App() {
                 <SelectionActions
                   client={client}
                   ids={selectedIds}
-                  allWorking={allWorking}
                   allWandering={allWandering}
                 />
               </div>
@@ -1024,8 +1020,6 @@ function RobotDetails({
         </dd>
         <dt>loop</dt>
         <dd>{robot.wandering ? "wandering" : "manual"}</dd>
-        <dt>pinned</dt>
-        <dd>{robot.pinned ? "yes" : "no"}</dd>
         <dt>action</dt>
         <dd>
           {actionName(robot)}
@@ -1243,23 +1237,18 @@ function MultiSelection({
   );
 }
 
-/** Renders the working, wandering, and cancel controls for a selection. */
+/** Renders the wandering and cancel controls for a selection. */
 function SelectionActions({
   client,
   ids,
-  allWorking,
   allWandering,
 }: {
   client: Client | null;
   ids: readonly number[];
-  allWorking: boolean;
   allWandering: boolean;
 }) {
   return (
     <div className="actions">
-      <button type="button" onClick={() => client?.setWork(ids, !allWorking)}>
-        {allWorking ? "Resume work" : "Pin as working"}
-      </button>
       <button type="button" onClick={() => client?.setWander(ids, !allWandering)}>
         {allWandering ? "Stop wandering" : "Resume wandering"}
       </button>

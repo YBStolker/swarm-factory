@@ -25,7 +25,6 @@ import {
   R_KIND,
   R_PATH_INDEX,
   R_PATH_LENGTH,
-  R_PINNED,
   R_SPEED,
   R_STATE,
   R_WANDER,
@@ -167,12 +166,6 @@ function toOrder(message: ToWorker): Order | null {
         x: message.x,
         y: message.y,
       };
-    case "work":
-      return {
-        kind: "work",
-        ids: message.ids,
-        working: message.working,
-      };
     case "wander":
       return {
         kind: "wander",
@@ -293,7 +286,6 @@ function loadWorld(data: unknown, activeScripts: boolean, requestId: number): vo
 function clearRobotControl(id: number): void {
   world.robots.clearPath(id);
   world.robots.clearAction(id);
-  world.robots.pinned[id] = 0;
   world.robots.working[id] = 0;
   world.robots.wander[id] = 0;
   world.robots.waitTicks[id] = 0;
@@ -431,7 +423,6 @@ function postSnapshot(): void {
     entities[offset + itemOffset] = robots.action[id];
     entities[offset + R_ACTION_PHASE] = robots.actionPhase[id];
     entities[offset + R_ACTION_PROGRESS] = robots.actionProgress[id];
-    entities[offset + R_PINNED] = robots.pinned[id];
     entities[offset + R_ACTION_X] = robots.actionTargetX[id];
     entities[offset + R_ACTION_Y] = robots.actionTargetY[id];
     entities[offset + R_ACTION_REASON] = robots.actionReason[id];

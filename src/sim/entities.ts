@@ -51,7 +51,6 @@ export class Robots {
   readonly pending = new Uint8Array(MAX_ROBOTS);
   readonly waitTicks = new Uint16Array(MAX_ROBOTS);
   readonly version = new Uint32Array(MAX_ROBOTS);
-  readonly pinned = new Uint8Array(MAX_ROBOTS);
   /** Smoothed separation velocity, so crowded robots do not flip direction. */
   readonly softX = new Float32Array(MAX_ROBOTS);
   readonly softY = new Float32Array(MAX_ROBOTS);
@@ -104,7 +103,6 @@ export class Robots {
     this.pending[id] = 0;
     this.waitTicks[id] = 0;
     this.version[id] = 0;
-    this.pinned[id] = 0;
     this.action[id] = 0;
     this.actionPhase[id] = 0;
     this.actionProgress[id] = 0;
@@ -237,7 +235,7 @@ export class Robots {
     this.holding.fill(0);
   }
 
-  /** Resets executor fields while preserving pinned work. */
+  /** Resets executor fields and the working state. */
   clearAction(id: number): void {
     this.action[id] = 0;
     this.actionPhase[id] = 0;
@@ -248,9 +246,7 @@ export class Robots {
     this.actionCount[id] = 0;
     this.busy[id] = 0;
     this.busyTile[id] = -1;
-    if (this.pinned[id] === 0) {
-      this.working[id] = 0;
-    }
+    this.working[id] = 0;
   }
 
   /** Copies a path into the robot's flat path slice. */

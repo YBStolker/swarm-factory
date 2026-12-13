@@ -1075,13 +1075,6 @@ test("box select fills the inspector and right-click moves the selection", async
   await expect(page.getByTestId("world-panel")).toBeHidden();
   await expect(page.getByTestId("inspector")).toBeVisible();
 
-  // Editor commands apply while paused, so the inspector updates immediately.
-  await page.getByRole("button", { name: "Pin as working" }).click();
-  await expect(
-    page.getByRole("button", { name: "Resume work" })
-  ).toBeVisible({ timeout: 5_000 });
-  await page.getByRole("button", { name: "Resume work" }).click();
-
   // Right-click is a move order; it is queued while paused and must not throw.
   await page.mouse.click(
     box.x + box.width * 0.6,

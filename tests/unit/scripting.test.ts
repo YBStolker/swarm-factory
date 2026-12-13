@@ -1289,10 +1289,10 @@ describe("scripting runtime", () => {
       "idle",
       world.seed
     );
-    queueOrder(world, { kind: "work", ids: [0], working: true });
+    queueOrder(world, { kind: "move", ids: [0], x: 8, y: 8 });
     applyOrders(world);
-    expect(world.robots.pinned[0]).toBe(1);
+    expect(world.robots.destActive[0]).toBe(1);
     step(world);
-    expect(world.robots.pinned[0]).toBe(1);
+    expect(world.robots.destActive[0]).toBe(1);
   });
 });

@@ -39,7 +39,6 @@ export function saveWorld(world: World): SaveGame {
           ? null
           : world.robots.busyTile[id],
       wander: world.robots.wander[id],
-      pinned: world.robots.pinned[id],
       goalX: world.robots.goalX[id],
       goalY: world.robots.goalY[id],
       destX: world.robots.destX[id],
@@ -137,7 +136,6 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
     robots.busy[id] = entry.busy;
     robots.busyTile[id] = entry.busyTile ?? -1;
     robots.wander[id] = entry.wander;
-    robots.pinned[id] = entry.pinned;
     robots.goalX[id] = entry.goalX;
     robots.goalY[id] = entry.goalY;
     robots.destX[id] = entry.destX;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashWorld } from "../../src/sim/hash";
-import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
+import { STATE_MOVING } from "../../src/sim/protocol";
 import { ROCK, oreNodeSize } from "../../src/sim/terrain";
 import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
@@ -203,26 +203,6 @@ describe("world", () => {
       expect(Number.isFinite(x)).toBe(true);
       expect(Number.isFinite(y)).toBe(true);
     }
-  });
-
-  it("pins working robots in place", () => {
-    const world = createWorld(3, 32);
-    for (let i = 0; i < 10; i += 1) {
-      step(world);
-    }
-
-    const id = 0;
-    const x = world.robots.x[id];
-    const y = world.robots.y[id];
-    queueOrder(world, { kind: "work", ids: [id], working: true });
-    for (let i = 0; i < 100; i += 1) {
-      step(world);
-    }
-
-    expect(world.robots.working[id]).toBe(1);
-    expect(world.robots.state[id]).toBe(STATE_WORKING);
-    expect(world.robots.x[id]).toBe(x);
-    expect(world.robots.y[id]).toBe(y);
   });
 
   it("accepts a move order and leaves wandering mode", () => {

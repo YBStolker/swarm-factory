@@ -118,7 +118,6 @@ const WORKBENCH_TICKS_PER_RESOURCE = 20;
 export type Order =
   | { kind: "move"; ids: readonly number[]; x: number; y: number }
   | { kind: "context"; ids: readonly number[]; x: number; y: number }
-  | { kind: "work"; ids: readonly number[]; working: boolean }
   | { kind: "wander"; ids: readonly number[]; enabled: boolean }
   | { kind: "mine"; ids: readonly number[]; x: number; y: number }
   | { kind: "harvest"; ids: readonly number[]; x: number; y: number }
@@ -480,22 +479,6 @@ export function applyOrders(world: World): void {
         moveRobotTo(world, id, order.x, order.y, claimed);
       } else if (order.kind === "context") {
         applyContextOrder(world, id, order.x, order.y, claimed);
-      } else if (order.kind === "work") {
-        robots.clearAction(id);
-        robots.pinned[id] = order.working ? 1 : 0;
-        robots.working[id] = order.working ? 1 : 0;
-        if (order.working) {
-          robots.clearPath(id);
-          robots.state[id] = STATE_WORKING;
-        } else {
-          robots.state[id] =
-            robots.pathIndex[id] < robots.pathLength[id]
-              ? STATE_MOVING
-              : STATE_IDLE;
-          if (robots.wander[id] === 1 && robots.pathLength[id] === 0) {
-            robots.waitTicks[id] = 0;
-          }
-        }
       } else if (order.kind === "wander") {
         robots.wander[id] = order.enabled ? 1 : 0;
         if (order.enabled && robots.pathLength[id] === 0) {
@@ -551,7 +534,6 @@ export function applyOrders(world: World): void {
       } else {
         robots.clearPath(id);
         robots.clearAction(id);
-        robots.pinned[id] = 0;
         robots.working[id] = 0;
         robots.wander[id] = 0;
         robots.state[id] = STATE_IDLE;
@@ -572,7 +554,6 @@ function moveRobotTo(
   robots.version[id] += 1;
   robots.clearPath(id);
   robots.clearAction(id);
-  robots.pinned[id] = 0;
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
@@ -980,7 +961,6 @@ function setAction(
   robots.actionItem[id] = itemIndex;
   robots.actionStartTick[id] = world.tick;
   robots.actionCount[id] = count;
-  robots.pinned[id] = 0;
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
@@ -1205,7 +1185,6 @@ function updateControlledRobots(world: World): void {
       robots.pending[id] !== 0 ||
       robots.pathIndex[id] < robots.pathLength[id] ||
       robots.destActive[id] === 1 ||
-      robots.pinned[id] === 1 ||
       robots.wander[id] === 1
     ) {
       continue;
@@ -1385,7 +1364,6 @@ function setScriptMove(world: World, id: number, x: number, y: number): void {
   robots.version[id] += 1;
   robots.clearPath(id);
   robots.clearAction(id);
-  robots.pinned[id] = 0;
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
@@ -1406,7 +1384,6 @@ function haltRobot(world: World, id: number): void {
   const robots = world.robots;
   robots.clearPath(id);
   robots.clearAction(id);
-  robots.pinned[id] = 0;
   robots.working[id] = 0;
   robots.wander[id] = 0;
   robots.waitTicks[id] = 0;
@@ -1461,10 +1438,6 @@ function updateActions(world: World): void {
 
     const phase = robots.actionPhase[id];
     if (phase === PHASE_DONE || phase === PHASE_FAILED) {
-      continue;
-    }
-
-    if (robots.pinned[id] === 1) {
       continue;
     }
 
@@ -2073,7 +2046,7 @@ function updateIdleRobots(world: World): void {
   const robots = world.robots;
 
   for (let id = 0; id < robots.count; id += 1) {
-    if (robots.working[id] === 1 || robots.pinned[id] === 1) {
+    if (robots.working[id] === 1) {
       robots.state[id] = STATE_WORKING;
       continue;
     }
