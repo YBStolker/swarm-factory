@@ -68,6 +68,7 @@ import {
   MAP_H,
   MAP_W,
   ROCK,
+  STONE,
 } from "../sim/terrain";
 import {
   HEX_RENDER_ORIGIN_X,
@@ -352,6 +353,7 @@ const RESOURCE_COLORS: Readonly<Record<ResourceKind, number>> = {
   iron_vein: 0x465c7a,
   copper_vein: 0xb06234,
   coal_vein: 0x30363e,
+  stone_vein: 0x8b929c,
 };
 
 /** Tint of the small held-item pip shown beside each robot. */
@@ -359,6 +361,7 @@ const HELD_ITEM_COLORS: Readonly<Record<ItemKind, number>> = {
   iron_ore: 0x465c7a,
   copper_ore: 0xc2703d,
   coal: 0x64748b,
+  stone: 0x9aa3ad,
   iron_plate: 0xdbe4ee,
   copper_plate: 0xe08b52,
   iron_gear: 0x94a3b8,
@@ -859,7 +862,8 @@ export async function createScene(
     if (
       terrainKind === IRON ||
       terrainKind === COPPER ||
-      terrainKind === COAL
+      terrainKind === COAL ||
+      terrainKind === STONE
     ) {
       return false;
     }

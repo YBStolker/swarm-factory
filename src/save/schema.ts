@@ -223,7 +223,8 @@ function isOreSave(value: unknown): value is OreSave {
     !isNonNegativeInt(value.id) ||
     (value.kind !== "iron_vein" &&
       value.kind !== "copper_vein" &&
-      value.kind !== "coal_vein") ||
+      value.kind !== "coal_vein" &&
+      value.kind !== "stone_vein") ||
     !isNonNegativeInt(value.amount) ||
     !isNonNegativeInt(value.max) ||
     value.amount > value.max ||

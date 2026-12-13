@@ -13,6 +13,8 @@ import {
   PUT_TICKS,
   RECIPES,
   RECIPES_BY_ID,
+  RESOURCE_ITEM,
+  RESOURCE_KINDS,
   STRUCTURE_DEFS,
   STRUCTURE_DEFS_BY_KIND,
   TAKE_TICKS,
@@ -31,9 +33,17 @@ import {
 describe("content", () => {
   it("validates the shipped item, recipe, and structure data", () => {
     expect(() => validateContent()).not.toThrow();
-    expect(ITEM_KINDS).toHaveLength(8);
+    expect(ITEM_KINDS).toHaveLength(9);
     expect(RECIPES).toHaveLength(5);
     expect(STRUCTURE_DEFS).toHaveLength(4);
+  });
+
+  it("maps every resource kind to a shipped item", () => {
+    expect(RESOURCE_KINDS).toContain("stone_vein");
+    for (const kind of RESOURCE_KINDS) {
+      expect(ITEM_KINDS).toContain(RESOURCE_ITEM[kind]);
+    }
+    expect(RESOURCE_ITEM.stone_vein).toBe("stone");
   });
 
   it("gives the fixed hub three chests of storage", () => {

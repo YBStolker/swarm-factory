@@ -8,6 +8,7 @@ export type ItemKind =
   | "iron_ore"
   | "copper_ore"
   | "coal"
+  | "stone"
   | "iron_plate"
   | "copper_plate"
   | "iron_gear"
@@ -219,6 +220,7 @@ export const RESOURCE_KINDS = [
   "iron_vein",
   "copper_vein",
   "coal_vein",
+  "stone_vein",
 ] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
@@ -227,6 +229,7 @@ export const RESOURCE_ITEM: Readonly<Record<ResourceKind, ItemKind>> =
     iron_vein: "iron_ore",
     copper_vein: "copper_ore",
     coal_vein: "coal",
+    stone_vein: "stone",
   });
 
 /** Items loaded into the starting hub; empty, so new games begin with nothing. */

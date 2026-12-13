@@ -754,7 +754,12 @@ function scanWorld(
         data: robotData(world, other),
       });
     }
-  } else if (kind === "iron_vein" || kind === "copper_vein" || kind === "coal_vein") {
+  } else if (
+    kind === "iron_vein" ||
+    kind === "copper_vein" ||
+    kind === "coal_vein" ||
+    kind === "stone_vein"
+  ) {
     for (const ore of world.ores) {
       if (ore.kind !== kind) {
         continue;

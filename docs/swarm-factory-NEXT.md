@@ -276,6 +276,9 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - 2026-12-13 — Ore veins no longer regenerate. Mining permanently lowers a
   vein's amount, and a depleted vein disappears for good. The per-vein `regen`
   timer is removed from the simulation, save shape, and hash.
+- 2026-12-13 — Stone is added as a fourth natural resource. Stone veins generate
+  with the other nodes, yield the `stone` item, appear in scans as
+  `stone_vein`, block movement and placement, and persist in saves.
 - 2026-12-13 — The no selection view has plan-placement buttons for every
   buildable structure: furnace, assembler, and chest. Selecting a button arms
   the map tool, clicking a free square places a free plan, and the assembler

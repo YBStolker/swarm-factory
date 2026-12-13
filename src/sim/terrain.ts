@@ -19,10 +19,11 @@ export const IRON = 1;
 export const COPPER = 2;
 export const COAL = 3;
 export const ROCK = 4;
+export const STONE = 5;
 
-/** True when a terrain tile contains one of the ore structures. */
+/** True when a terrain tile contains one of the resource structures. */
 export function isOreKind(kind: number): boolean {
-  return kind === IRON || kind === COPPER || kind === COAL;
+  return kind === IRON || kind === COPPER || kind === COAL || kind === STONE;
 }
 
 export interface Chunk {
@@ -203,7 +204,7 @@ const ORE_BANDS = [
   { size: 6, min: 51, max: 57, count: 5 },
   { size: 7, min: 58, max: 88, count: 6 },
 ] as const;
-const ORE_KIND_ORDER = [IRON, COPPER, COAL] as const;
+const ORE_KIND_ORDER = [IRON, COPPER, COAL, STONE] as const;
 const START_YARD_RADIUS = 13;
 
 /** Node size for a distance from the hub, in tile units. */
@@ -439,6 +440,9 @@ export function resourceKindAt(
   }
   if (tile === COAL) {
     return "coal_vein";
+  }
+  if (tile === STONE) {
+    return "stone_vein";
   }
   return null;
 }

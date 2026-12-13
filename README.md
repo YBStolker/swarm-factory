@@ -107,12 +107,12 @@ changes.
 
 ## Economy
 
-- **Items.** Iron ore, copper ore, coal, iron plate, copper plate, iron gear,
-  copper wire, circuit. Every item lives in a robot's holding slot, its separate
+- **Items.** Iron ore, copper ore, coal, stone, iron plate, copper plate, iron
+  gear, copper wire, circuit. Every item lives in a robot's holding slot, its separate
   inventory, or a structure's input, output, or fuel buffer. There is no player
   inventory and no ground storage.
-- **Resources.** Iron, copper, and coal form 1-7 tile veins that block movement
-  and building placement. Node size scales with distance from the starting hub:
+- **Resources.** Iron, copper, coal, and stone form 1-7 tile veins that block
+  movement and building placement. Node size scales with distance from the starting hub:
   single-tile nodes nearby, growing to seven-tile nodes at the map edge. Each
   tile adds 200 capacity. A vein starts full, never regenerates, and disappears
   forever when depleted. Robots mine from an entirely free square beside the

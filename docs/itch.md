@@ -8,7 +8,7 @@ placing belts. Mine, smelt, build, and scale a robot swarm in one browser tab.
 ## Long description
 
 Swarm Factory starts on a finite square map with an empty nine-tile (3×3) hub
-and three robots on the ring around it. Mine ore, hand-craft your first plates,
+and three robots on the ring around it. Mine ore and stone, hand-craft your first plates,
 build a furnace, smelt, build an assembler, and keep the line moving. Then open
 the information view and teach the robots to do it for you.
 
@@ -36,10 +36,10 @@ like. Each robot gets its own module instance, so top-level state and
 
 | Input | Action |
 |---|---|
-| Left click | Select a robot, structure, or ore tile |
+| Left click | Select a robot, structure, or resource tile |
 | Left drag | Box select |
 | Middle drag | Pan |
-| Right click | Mine ore, send selected robots to put carried items into a structure, open the take interaction view with one empty robot, or move selected robots |
+| Right click | Mine resources, send selected robots to put carried items into a structure, open the take interaction view with one empty robot, or move selected robots |
 | Wheel | Zoom |
 | `program` | Focus the information view's editor; `Mod+Enter` runs or stops |
 

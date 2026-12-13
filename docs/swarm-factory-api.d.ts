@@ -96,6 +96,7 @@
  *   iron_vein    -> iron_ore
  *   copper_vein  -> copper_ore
  *   coal_vein    -> coal
+ *   stone_vein   -> stone
  *
  * Nothing scans for "iron_ore". That is what ends up in your cargo after you
  * mine. The compiler enforces the distinction: scan("iron_ore") is a type
@@ -388,6 +389,7 @@ type ItemKind =
   | "iron_ore"
   | "copper_ore"
   | "coal"
+  | "stone"
   | "iron_plate"
   | "copper_plate"
   | "iron_gear"
@@ -400,8 +402,12 @@ type StructureKind = "hub" | "furnace" | "assembler" | "chest";
 /** Objects placed in the world that move and occupy no tile. */
 type EntityKind = "robot";
 
-/** Natural deposits. One or more tiles of the same ore. */
-type ResourceKind = "iron_vein" | "copper_vein" | "coal_vein";
+/** Natural deposits. One or more tiles of the same resource. */
+type ResourceKind =
+  | "iron_vein"
+  | "copper_vein"
+  | "coal_vein"
+  | "stone_vein";
 
 /** Every kind of object in the game. */
 type ObjectKind = ItemKind | StructureKind | EntityKind | ResourceKind;
@@ -514,6 +520,7 @@ interface ObjectDataMap {
   iron_vein: ResourceData;
   copper_vein: ResourceData;
   coal_vein: ResourceData;
+  stone_vein: ResourceData;
   hub: StorageData;
   furnace: StructureData;
   assembler: StructureData;

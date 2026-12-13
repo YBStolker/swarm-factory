@@ -3,7 +3,7 @@ import type {
   TerrainMessage,
 } from "../sim/protocol";
 import { STATE_MOVING, STATE_WORKING } from "../sim/protocol";
-import { COAL, COPPER, IRON, ROCK } from "../sim/terrain";
+import { COAL, COPPER, IRON, ROCK, STONE } from "../sim/terrain";
 import { HEX_ORIGIN_X, HEX_ORIGIN_Y, TILE, type RobotView, type Viewport } from "./scene";
 import { hexTileAt } from "../sim/hex";
 
@@ -12,6 +12,7 @@ const COLORS = {
   iron: [70, 92, 122] as const,
   copper: [176, 98, 52] as const,
   coal: [48, 54, 62] as const,
+  stone: [139, 146, 156] as const,
   rock: [58, 66, 78] as const,
   idle: "#718096",
   moving: "#4da3ff",
@@ -57,9 +58,11 @@ export class Minimap {
                 ? COLORS.copper
                 : kind === COAL
                   ? COLORS.coal
-                  : kind === ROCK
-                    ? COLORS.rock
-                    : COLORS.grass;
+                  : kind === STONE
+                    ? COLORS.stone
+                    : kind === ROCK
+                      ? COLORS.rock
+                      : COLORS.grass;
           const offset = (wy * message.width + wx) * 4;
           image.data[offset] = color[0];
           image.data[offset + 1] = color[1];

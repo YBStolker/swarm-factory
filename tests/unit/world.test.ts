@@ -171,6 +171,13 @@ describe("world", () => {
     expect(opening?.tiles).toHaveLength(1);
   });
 
+  it("generates stone veins alongside the other resources", () => {
+    const world = createWorld(1234, 1);
+    expect(new Set(world.ores.map((ore) => ore.kind))).toEqual(
+      new Set(["iron_vein", "copper_vein", "coal_vein", "stone_vein"])
+    );
+  });
+
   it("generates no rock obstacles", () => {
     const world = createWorld(7);
     for (let y = 0; y < world.terrain.height; y += 1) {

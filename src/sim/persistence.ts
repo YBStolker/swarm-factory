@@ -12,7 +12,7 @@ import type {
 } from "../save/schema";
 import { SAVE_VERSION } from "../save/schema";
 import { MAX_PATH, Robots } from "./entities";
-import { COAL, COPPER, GRASS, IRON, isOreKind } from "./terrain";
+import { COAL, COPPER, GRASS, IRON, STONE, isOreKind } from "./terrain";
 import {
   createWorld,
   restoreRobotPaths,
@@ -205,7 +205,9 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
         ? IRON
         : entry.kind === "copper_vein"
           ? COPPER
-          : COAL;
+          : entry.kind === "coal_vein"
+            ? COAL
+            : STONE;
     const tiles = entry.tiles.filter(
       (tile) =>
         tile.x >= 0 &&
