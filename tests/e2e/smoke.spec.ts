@@ -61,6 +61,13 @@ async function selectSingleStartingRobot(page: Page): Promise<void> {
   await expect(page.getByTestId("script-panel")).toBeVisible();
 }
 
+/** Enters the world through the opening menu as a fresh game. */
+async function startNewGame(page: Page): Promise<void> {
+  await expect(page.getByTestId("opening-menu")).toBeVisible();
+  await page.getByTestId("new-game").click();
+  await expect(page.getByTestId("opening-menu")).toBeHidden();
+}
+
 interface TestStack {
   item: string;
   count: number;
@@ -82,25 +89,30 @@ async function stockHub(page: Page, stacks: TestStack[]): Promise<void> {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const save = await new Promise<{
-      structures: Array<{
-        kind: string;
-        input: Array<{ item: string; count: number }>;
-      }>;
+    const record = await new Promise<{
+      savedAt: number;
+      save: {
+        structures: Array<{
+          kind: string;
+          input: Array<{ item: string; count: number }>;
+        }>;
+      };
     }>((resolve, reject) => {
       const transaction = db.transaction("saves", "readonly");
       const request = transaction.objectStore("saves").get("autosave");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const hub = save.structures.find((structure) => structure.kind === "hub");
+    const hub = record.save.structures.find(
+      (structure) => structure.kind === "hub"
+    );
     if (hub === undefined) {
       throw new Error("autosave has no hub");
     }
     hub.input = entries;
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction("saves", "readwrite");
-      transaction.objectStore("saves").put(save, "autosave");
+      transaction.objectStore("saves").put(record, "autosave");
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
@@ -126,8 +138,19 @@ async function panMap(page: Page, distance = 300): Promise<void> {
   await page.mouse.up({ button: "middle" });
 }
 
+test("opens with a menu and starts a new game", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("opening-menu")).toBeVisible();
+  await expect(page.getByTestId("menu-save")).toContainText("no local save");
+  await expect(page.getByTestId("load-game-menu")).toBeDisabled();
+
+  await startNewGame(page);
+  await expect(page.getByTestId("entities")).toHaveText("3");
+});
+
 test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
   await page.goto("/");
+  await startNewGame(page);
 
   const canvas = page.locator("canvas").first();
   await expect(canvas).toBeVisible();
@@ -158,6 +181,7 @@ test("boots, ticks at 20 UPS, and pauses", async ({ page }) => {
 
 test("4x advances four times as fast", async ({ page }) => {
   await page.goto("/");
+  await startNewGame(page);
   const tick = page.getByTestId("tick");
 
   await expect
@@ -178,6 +202,7 @@ test("selecting any tile of the hub selects the whole structure", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await expect(page.getByTestId("entities")).toHaveText("3");
 
   const box = await page.locator("canvas").first().boundingBox();
@@ -196,6 +221,7 @@ test("selecting any tile of the hub selects the whole structure", async ({
 test("names the selection view for the current selection", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await expect(page.getByTestId("entities")).toHaveText("3");
   const label = page.getByTestId("selection-view-label");
   await expect(label).toHaveText("no selection view");
@@ -219,6 +245,7 @@ test("robots craft from storage in range and hold the product", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await expect(page.getByTestId("entities")).toHaveText("3");
   await stockHub(page, [{ item: "iron_ore", count: 4 }]);
   await selectSingleStartingRobot(page);
@@ -242,6 +269,7 @@ test("keeps the information view docked and runs or stops a script", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await expect(page.getByTestId("entities")).toHaveText("3");
 
   const panel = page.getByTestId("script-panel");
@@ -289,6 +317,7 @@ test("keeps the information view docked and runs or stops a script", async ({
 test("gives each robot its own editable script file", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const editor = page.locator(".cm-content");
@@ -312,6 +341,7 @@ test("inserts a tab character in the editor instead of moving focus", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const editor = page.locator(".cm-content");
@@ -330,6 +360,7 @@ test("inserts a tab character in the editor instead of moving focus", async ({
 test("formats the script from the editor header", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const editor = page.locator(".cm-content");
@@ -355,6 +386,7 @@ test("formats the script from the editor header", async ({ page }) => {
 test("formats the script with Alt+Shift+F while focused", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const editor = page.locator(".cm-content");
@@ -413,6 +445,7 @@ async function hoverEditorText(page: Page, needle: string): Promise<void> {
 test("shows TypeScript docs when hovering a ctx member", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const editor = page.locator(".cm-content");
@@ -436,6 +469,7 @@ test("shows TypeScript docs when hovering a ctx member", async ({ page }) => {
 test("autocompletes ctx members after a dot", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const editor = page.locator(".cm-content");
@@ -475,6 +509,7 @@ test("lists errored robots on the hub and centres the camera", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await expect
     .poll(async () => Number(await page.getByTestId("tick").textContent()), {
       timeout: 10_000,
@@ -523,6 +558,7 @@ test("lists errored robots on the hub and centres the camera", async ({
 test("marks a manual order as controlled until it finishes", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const state = page.getByTestId("script-state");
@@ -556,6 +592,7 @@ test("marks a manual order as controlled until it finishes", async ({ page }) =>
 test("right-click ore walks there and mines", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const holding = page.getByTestId("robot-holding");
@@ -585,6 +622,7 @@ test("right-click storage opens the take interaction view", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await stockHub(page, [{ item: "iron_plate", count: 2 }]);
   await selectSingleStartingRobot(page);
 
@@ -623,6 +661,7 @@ test("switches the split orientation and resizes the information view", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await selectSingleStartingRobot(page);
 
   const workspace = page.getByTestId("workspace");
@@ -679,6 +718,7 @@ test("switches the split orientation and resizes the information view", async ({
 test("middle-drag pans and right-drag does not", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await expect(page.getByTestId("entities")).toHaveText("3");
   await page.getByRole("button", { name: "pause" }).click();
   await page.waitForTimeout(250);
@@ -708,6 +748,7 @@ test("middle-drag pans and right-drag does not", async ({ page }) => {
 test("starts with an empty hub and empty robots", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await startNewGame(page);
   await expect(page.getByTestId("entities")).toHaveText("3");
   await selectStartingRobots(page);
   const box = await page.locator("canvas").first().boundingBox();
@@ -728,6 +769,7 @@ test("starts with an empty hub and empty robots", async ({ page }) => {
 
 test("saves and loads the world through the autosave slot", async ({ page }) => {
   await page.goto("/");
+  await startNewGame(page);
   await expect(page.getByTestId("entities")).toHaveText("3");
 
   await page.getByTestId("save-game").click();
@@ -741,10 +783,24 @@ test("saves and loads the world through the autosave slot", async ({ page }) => 
   const loaded = Number(await page.getByTestId("tick").textContent());
   expect(loaded).toBeGreaterThanOrEqual(saved);
   expect(loaded).toBeLessThan(saved + 20);
+
+  // A page reload opens the menu with the saved world's summary.
+  await page.reload();
+  await expect(page.getByTestId("opening-menu")).toBeVisible();
+  await expect(page.getByTestId("menu-world-time")).toHaveText(/\d+[hms]/);
+  await expect(page.getByTestId("menu-saved-at")).not.toHaveText("unknown");
+  expect(Number(await page.getByTestId("menu-tick").textContent())).toBe(saved);
+
+  await page.getByTestId("load-game-menu").click();
+  await expect(page.getByTestId("opening-menu")).toBeHidden();
+  const menuLoaded = Number(await page.getByTestId("tick").textContent());
+  expect(menuLoaded).toBeGreaterThanOrEqual(saved);
+  expect(menuLoaded).toBeLessThan(saved + 20);
 });
 
 test("shows missions and settings", async ({ page }) => {
   await page.goto("/");
+  await startNewGame(page);
   await expect(
     page.getByTestId("info-view").getByTestId("missions")
   ).toContainText("Build a furnace");
@@ -763,6 +819,7 @@ test("box select fills the inspector and right-click moves the selection", async
   page,
 }) => {
   await page.goto("/");
+  await startNewGame(page);
   await expect
     .poll(async () => Number(await page.getByTestId("tick").textContent()), {
       timeout: 10_000,

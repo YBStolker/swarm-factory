@@ -9,7 +9,12 @@ import { createClient, type Client, type Stats, type TargetView } from "../clien
 import type { TakeInteraction } from "../client";
 import { createLangClient, type LangClient } from "../lang/client";
 import { parseSave, stringifySave } from "../save/schema";
-import { readAutosave, writeAutosave } from "../save/storage";
+import {
+  readAutosave,
+  readAutosaveInfo,
+  writeAutosave,
+  type AutosaveInfo,
+} from "../save/storage";
 import { MissionPanel } from "./MissionPanel";
 import { ScriptPanel, type SplitOrientation } from "./ScriptPanel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -68,6 +73,30 @@ const EMPTY_STATS: Stats = {
   scripts: {},
 };
 
+/** Formats elapsed world time as a compact duration. */
+function formatWorldTime(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return `${hours}h ${minutes}m ${seconds}s`;
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${seconds}s`;
+}
+
+/** Formats a wall-clock timestamp, or unknown for legacy saves. */
+function formatSavedAt(savedAt: number | null): string {
+  if (savedAt === null) {
+    return "unknown";
+  }
+  const date = new Date(savedAt);
+  return Number.isNaN(date.getTime()) ? "unknown" : date.toLocaleString();
+}
+
 /** Names the selection view currently shown inside the information view. */
 function selectionViewName(
   mode: "empty" | "single" | "multi" | "target",
@@ -110,7 +139,7 @@ export function App() {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const draggingSplit = useRef(false);
 
-  const [speed, setSpeed] = useState<Speed>(1);
+  const [speed, setSpeed] = useState<Speed>(0);
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
   const [client, setClient] = useState<Client | null>(null);
   const [lang, setLang] = useState<LangClient | null>(null);
@@ -119,8 +148,13 @@ export function App() {
   const [saveStatus, setSaveStatus] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState(readSettings);
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [menuSave, setMenuSave] = useState<AutosaveInfo | null | undefined>(
+    undefined
+  );
+  const [menuStatus, setMenuStatus] = useState("");
+  const [menuBusy, setMenuBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const bootLoaded = useRef(false);
 
   // Boot the canvas, workers, and minimap once. The cleanup guard prevents an
   // async scene boot from attaching after React has already unmounted.
@@ -150,7 +184,7 @@ export function App() {
       clientRef.current = created;
       setClient(created);
       setLang(langClient);
-      created.setSpeed(1);
+      created.setSpeed(0);
     });
 
     return () => {
@@ -161,27 +195,30 @@ export function App() {
     };
   }, []);
 
-  // Restore an autosave once per page load. `bootLoaded` keeps a later client
-  // refresh from replacing a world the player already started changing.
+  // Read the local save summary once so the opening menu can describe it.
   useEffect(() => {
-    if (client === null || bootLoaded.current) {
-      return;
-    }
-    bootLoaded.current = true;
-    void readAutosave()
-      .then(async (save) => {
-        if (save === null) {
-          return;
+    let alive = true;
+    void readAutosaveInfo()
+      .then((info) => {
+        if (alive) {
+          setMenuSave(info);
         }
-        const result = await client.loadGame(save);
-        setSaveStatus(result.ok ? "autosave restored" : "autosave rejected");
       })
-      .catch(() => setSaveStatus("autosave unavailable"));
-  }, [client]);
+      .catch(() => {
+        if (alive) {
+          setMenuSave(null);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Keep the local autosave fresh without generating a snapshot every frame.
+  // The world stays paused behind the opening menu and must not overwrite the
+  // save the player is about to load.
   useEffect(() => {
-    if (client === null || !settings.autosave) {
+    if (client === null || !settings.autosave || menuOpen) {
       return;
     }
     const timer = window.setInterval(() => {
@@ -191,7 +228,7 @@ export function App() {
         .catch(() => setSaveStatus("autosave failed"));
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [client, settings.autosave]);
+  }, [client, settings.autosave, menuOpen]);
 
   // Presentation settings are applied outside React so the canvas and editor
   // pick them up without being remounted.
@@ -371,6 +408,40 @@ export function App() {
   const selectSimulationSpeed = (nextSpeed: Speed): void => {
     setSpeed(nextSpeed);
     clientRef.current?.setSpeed(nextSpeed);
+  };
+
+  /** Starts the fresh, paused world that is already behind the menu. */
+  const startNewGame = (): void => {
+    if (client === null) {
+      return;
+    }
+    setSaveStatus("");
+    setMenuStatus("");
+    setMenuOpen(false);
+    selectSimulationSpeed(1);
+  };
+
+  /** Loads the local autosave from the opening menu. */
+  const loadGameFromMenu = async (): Promise<void> => {
+    if (client === null || menuSave === undefined || menuSave === null) {
+      return;
+    }
+    setMenuBusy(true);
+    setMenuStatus("");
+    try {
+      const result = await client.loadGame(menuSave.save);
+      if (!result.ok) {
+        setMenuStatus(result.error ?? "load failed");
+        return;
+      }
+      setSaveStatus(`loaded tick ${menuSave.save.tick}`);
+      setMenuOpen(false);
+      selectSimulationSpeed(1);
+    } catch {
+      setMenuStatus("load failed");
+    } finally {
+      setMenuBusy(false);
+    }
   };
 
   const selection = stats.selection;
@@ -638,6 +709,86 @@ export function App() {
           </div>
         </section>
       </div>
+
+      {menuOpen && (
+        <div
+          className="opening-menu"
+          data-testid="opening-menu"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="opening-title"
+        >
+          <div className="menu-card">
+            <p className="menu-kicker">v1.0 · square colony</p>
+            <h1 id="opening-title">swarm factory</h1>
+            <p className="menu-intro">
+              Program a robot swarm to mine, smelt, and build across a finite
+              square map.
+            </p>
+
+            <div className="menu-actions">
+              <button
+                type="button"
+                data-testid="new-game"
+                autoFocus
+                disabled={client === null || menuBusy}
+                onClick={startNewGame}
+              >
+                new game
+              </button>
+              <button
+                type="button"
+                data-testid="load-game-menu"
+                disabled={
+                  client === null ||
+                  menuSave === undefined ||
+                  menuSave === null ||
+                  menuBusy
+                }
+                onClick={() => void loadGameFromMenu()}
+              >
+                load game
+              </button>
+            </div>
+
+            <section
+              className="menu-save"
+              data-testid="menu-save"
+              aria-label="local save"
+            >
+              <h2>local save</h2>
+              {menuSave === undefined ? (
+                <p className="muted">checking…</p>
+              ) : menuSave === null ? (
+                <p className="muted">no local save</p>
+              ) : (
+                <dl>
+                  <dt>world time</dt>
+                  <dd data-testid="menu-world-time">
+                    {formatWorldTime(menuSave.save.time)}
+                  </dd>
+                  <dt>last saved</dt>
+                  <dd data-testid="menu-saved-at">
+                    {formatSavedAt(menuSave.savedAt)}
+                  </dd>
+                  <dt>tick</dt>
+                  <dd data-testid="menu-tick">{menuSave.save.tick}</dd>
+                </dl>
+              )}
+            </section>
+
+            {menuStatus !== "" && (
+              <p
+                className="menu-status"
+                role="status"
+                data-testid="menu-status"
+              >
+                {menuStatus}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       <SettingsPanel
         open={settingsOpen}

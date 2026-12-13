@@ -259,6 +259,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   empty, so the three robots must mine and hand-craft their first plates before
   a furnace can be funded. Tests that need stored materials seed the hub
   explicitly.
+- 2026-12-13 — Page load now opens a menu with "new game" and "load game"
+  instead of restoring the autosave automatically. The simulation stays paused
+  until a choice, and no autosave is written while the menu is open. The menu
+  summarizes the local save's elapsed world time and wall-clock save time.
+  Autosaves are stored as `{ save, savedAt }`; legacy raw saves still load and
+  report an unknown save time.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

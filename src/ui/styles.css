@@ -26,6 +26,124 @@ body {
   overflow: hidden;
 }
 
+.opening-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(31, 77, 122, 0.24), transparent 38%),
+    #0b0e13;
+}
+
+.menu-card {
+  width: min(520px, 100%);
+  padding: 28px;
+  border: 1px solid #263241;
+  border-radius: 10px;
+  background: rgba(13, 18, 25, 0.96);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+.menu-kicker {
+  margin: 0 0 6px;
+  color: #61748a;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.menu-card h1 {
+  margin: 0;
+  color: #e8f2ff;
+  font-size: 26px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.menu-intro {
+  max-width: 420px;
+  margin: 10px 0 22px;
+  color: #8798aa;
+}
+
+.menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.menu-actions button {
+  min-width: 132px;
+  padding: 10px 14px;
+  border: 1px solid #2f6ea8;
+  border-radius: 6px;
+  background: #1f4d7a;
+  color: #e8f2ff;
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.menu-actions button:hover {
+  background: #286092;
+}
+
+.menu-actions button:disabled {
+  border-color: #2b3644;
+  background: #161d26;
+  color: #52657a;
+  cursor: not-allowed;
+}
+
+.menu-save {
+  padding: 12px 14px;
+  border: 1px solid #1e2630;
+  border-radius: 6px;
+  background: rgba(9, 12, 17, 0.72);
+}
+
+.menu-save h2 {
+  margin: 0 0 8px;
+  color: #61748a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.menu-save p {
+  margin: 0;
+}
+
+.menu-save dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 16px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.menu-save dt {
+  color: #61748a;
+}
+
+.menu-save dd {
+  margin: 0;
+  color: #d6e4f2;
+}
+
+.menu-status {
+  margin: 14px 0 0;
+  color: #fca5a5;
+  font-size: 12px;
+}
+
 .workspace {
   position: absolute;
   inset: 0;

@@ -58,6 +58,10 @@ port; install the browser matrix once with `npx playwright install`.
 | export / import | Download or load a JSON save file |
 | settings | Colorblind palette, UI scale, autosave, keybind reference |
 
+On launch, the opening menu offers **new game** or **load game** and summarizes
+the local autosave when one exists: elapsed world time, when it was last saved,
+and its tick. The world stays paused behind the menu.
+
 The world view shows the map, buildings, and robots. The information view shows
 one **selection view** for the current selection:
 **no selection view** when nothing is selected, a **robot selection view** for
@@ -304,8 +308,10 @@ The simulation can be captured as a versioned JSON document: seed, tick, ore
 structures, structures, every robot's position/holding/inventory/path/action, script
 sources, top-level state, memory, and PRNG state. Saves are validated before restore, and scripts are recompiled
 through the same whitelist validator. The main thread stores autosaves in
-IndexedDB every 30 seconds; save/load and JSON export/import are in the HUD.
-Loading a save reconstructs paths and resumes the fixed-step timeline.
+IndexedDB every 30 seconds with a wall-clock timestamp; the opening menu shows
+that timestamp and the save's elapsed world time. Save/load and JSON
+export/import are also in the HUD. Loading a save reconstructs paths and resumes
+the fixed-step timeline.
 
 Settings persist in localStorage: colorblind-safe robot tints, UI scale, and
 autosave. The keybind reference lives in the same panel.
