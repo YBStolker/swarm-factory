@@ -281,6 +281,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   `stone_vein`, block movement and placement, and persist in saves.
 - 2026-12-13 — A furnace now costs 6 stone instead of 6 iron plate, so the
   opening mission starts by mining stone rather than hand-crafting plates.
+- 2026-12-13 — The workbench costs 4 stone and 6 iron plate. Each bench stores
+  one pattern, set by the player in its selection view or by a robot with
+  `ctx.setPattern`. A pattern exposes recursively expanded base resources as
+  scan `required` / `stored`, and `ctx.craftAt` consumes them to put the product
+  in the robot. The craft takes one second per recursive base-resource unit;
+  coal is excluded.
 - 2026-12-13 — The no selection view has plan-placement buttons for every
   buildable structure: furnace, assembler, and chest. Selecting a button arms
   the map tool, clicking a free square places a free plan, and the assembler

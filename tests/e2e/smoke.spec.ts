@@ -76,6 +76,7 @@ interface TestStack {
 interface AutosavePatch {
   hubItems?: TestStack[];
   chestTiles?: Array<{ x: number; y: number }>;
+  workbenchTiles?: Array<{ x: number; y: number }>;
 }
 
 /** Patches the local autosave and loads it back into the running game. */
@@ -128,13 +129,26 @@ async function patchAutosave(
     if (mutation.hubItems !== undefined) {
       hub.input = mutation.hubItems;
     }
-    if (mutation.chestTiles !== undefined) {
+    if (
+      mutation.chestTiles !== undefined ||
+      mutation.workbenchTiles !== undefined
+    ) {
       const baseId = 100;
+      const placements = [
+        ...(mutation.chestTiles ?? []).map((tile) => ({
+          tile,
+          kind: "chest",
+        })),
+        ...(mutation.workbenchTiles ?? []).map((tile) => ({
+          tile,
+          kind: "workbench",
+        })),
+      ];
       record.save.structures = [
         hub,
-        ...mutation.chestTiles.map((tile, index) => ({
+        ...placements.map(({ tile, kind }, index) => ({
           id: baseId + index,
-          kind: "chest",
+          kind,
           x: tile.x,
           y: tile.y,
           rotation: 0,
@@ -147,7 +161,7 @@ async function patchAutosave(
           tiles: [{ x: tile.x, y: tile.y }],
         })),
       ];
-      record.save.nextStructureId = baseId + mutation.chestTiles.length;
+      record.save.nextStructureId = baseId + placements.length;
     }
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction("saves", "readwrite");
@@ -923,6 +937,7 @@ test("places building plans from the no selection view", async ({ page }) => {
 
   await expect(page.getByTestId("plan-furnace")).toBeVisible();
   await expect(page.getByTestId("plan-assembler")).toBeVisible();
+  await expect(page.getByTestId("plan-workbench")).toBeVisible();
   await expect(page.getByTestId("plan-chest")).toBeVisible();
 
   await page.getByTestId("plan-assembler").click();
@@ -946,6 +961,34 @@ test("places building plans from the no selection view", async ({ page }) => {
 
   await page.getByTestId("cancel-plan").click();
   await expect(page.getByTestId("plan-options")).toBeHidden();
+});
+
+test("sets a workbench pattern from its selection view", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await startNewGame(page);
+  await patchAutosave(page, { workbenchTiles: [{ x: 67, y: 64 }] });
+
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(
+    box.x + box.width / 2 + 96,
+    box.y + box.height / 2
+  );
+
+  await expect(page.getByTestId("selection-view-label")).toHaveText(
+    "workbench selection view"
+  );
+  const pattern = page.getByTestId("workbench-pattern");
+  await expect(pattern).toHaveValue("");
+  await pattern.selectOption("iron_gear");
+  await expect(pattern).toHaveValue("iron_gear");
+  await expect(page.getByTestId("workbench-required")).toContainText(
+    "iron_ore ×2"
+  );
+  await expect(page.getByTestId("workbench-current")).toContainText("empty");
 });
 
 test("saves and loads the world through the autosave slot", async ({ page }) => {

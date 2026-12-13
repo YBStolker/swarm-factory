@@ -209,6 +209,40 @@ export function createContext(host: ScriptHost): ScriptObject {
     }
     return host.intent({ kind: "craft", recipe });
   }));
+  /** Sets the craftable pattern on a workbench in range. */
+  context.props.set(
+    "setPattern",
+    new ScriptNative("setPattern", (interpreter, args) => {
+      const id = interpreter.number(args[0], "setPattern");
+      const item = interpreter.string(args[1], "setPattern");
+      const recipe = RECIPES_BY_ID[item as RecipeId];
+      if (recipe === undefined || recipe.output !== item) {
+        interpreter.halt(
+          `setPattern expects a craftable item such as "iron_gear"`
+        );
+      }
+      const tile = host.structureTile(id);
+      return host.intent({
+        kind: "pattern",
+        x: tile?.x ?? -1,
+        y: tile?.y ?? -1,
+        item,
+      });
+    })
+  );
+  /** Builds an intent to craft the current workbench pattern. */
+  context.props.set(
+    "craftAt",
+    new ScriptNative("craftAt", (interpreter, args) => {
+      const id = interpreter.number(args[0], "craftAt");
+      const tile = host.structureTile(id);
+      return host.intent({
+        kind: "craftAt",
+        x: tile?.x ?? -1,
+        y: tile?.y ?? -1,
+      });
+    })
+  );
   /** Builds an intent to finish an already supplied construction plan. */
   context.props.set(
     "construct",

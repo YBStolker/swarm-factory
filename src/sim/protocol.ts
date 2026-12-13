@@ -30,6 +30,7 @@ export const ACTION_BUILD = 4;
 export const ACTION_WAIT = 5;
 export const ACTION_CRAFT = 6;
 export const ACTION_CONSTRUCT = 7;
+export const ACTION_WORKBENCH = 8;
 
 export const PHASE_NONE = 0;
 export const PHASE_APPROACH = 1;
@@ -48,6 +49,7 @@ export const REASON_UNREACHABLE = 7;
 export const REASON_HANDS_BUSY = 8;
 export const REASON_PLAN_INCOMPLETE = 9;
 export const REASON_BUSY = 10;
+export const REASON_NO_PATTERN = 11;
 
 /**
  * Snapshot rows: x, y, kind, id, state, speed, pathIndex, pathLength, goalX,
@@ -123,6 +125,11 @@ export type ToWorker =
     }
   | { type: "deconstruct"; ids: readonly number[]; x: number; y: number }
   | { type: "construct"; ids: readonly number[]; x: number; y: number }
+  | {
+      type: "pattern";
+      id: number;
+      recipe: RecipeId | null;
+    }
   | {
       type: "collect";
       ids: readonly number[];
@@ -274,6 +281,8 @@ export function actionLabel(action: number): string {
       return "craft";
     case ACTION_CONSTRUCT:
       return "construct";
+    case ACTION_WORKBENCH:
+      return "workbench";
     default:
       return "none";
   }
@@ -302,6 +311,8 @@ export function reasonLabel(reason: number): string {
       return "Plan incomplete";
     case REASON_BUSY:
       return "Busy";
+    case REASON_NO_PATTERN:
+      return "No pattern";
     default:
       return "Failed";
   }

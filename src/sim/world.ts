@@ -19,10 +19,12 @@ import {
   canAfford,
   emptyInventory,
   inventoryCount,
+  inventoryCovers,
   isStorageKind,
   itemCount,
   payCost,
   removeItem,
+  workbenchRequirements,
   type BuildKind,
   type Inventory,
   type ItemKind,
@@ -48,6 +50,7 @@ import {
   ACTION_PUT,
   ACTION_TAKE,
   ACTION_WAIT,
+  ACTION_WORKBENCH,
   PHASE_APPROACH,
   PHASE_DONE,
   PHASE_FAILED,
@@ -58,6 +61,7 @@ import {
   REASON_INVALID_TILE,
   REASON_MISSING_ITEMS,
   REASON_NONE,
+  REASON_NO_PATTERN,
   REASON_NO_TARGET,
   REASON_PLAN_INCOMPLETE,
   REASON_OUT_OF_RANGE,
@@ -104,6 +108,8 @@ const ARRIVE_EPSILON = 0.0001;
 const INTERACT_RANGE_SQ = HEX_STEP * HEX_STEP + 1e-6;
 const ORE_PER_TILE = 200;
 const MAX_ORE_TILES = 7;
+/** Workbench time is one second per recursive base-resource item. */
+const WORKBENCH_TICKS_PER_RESOURCE = 20;
 
 /**
  * Player commands. `move` and `context` carry exact world points; the
@@ -744,6 +750,66 @@ export function checkIntent(
       ? possibleResult
       : failedCheck("cannot craft");
   }
+  if (intent.kind === "pattern") {
+    const structure = structureAt(world, intent.x, intent.y);
+    if (
+      structure === null ||
+      structure.kind !== "workbench" ||
+      structure.plan
+    ) {
+      return failedCheck("no target");
+    }
+    const recipe = RECIPES_BY_ID[intent.item as RecipeId];
+    if (recipe === undefined || recipe.output !== intent.item) {
+      return failedCheck("invalid recipe");
+    }
+    if (!inRangeAt(world, id, intent.x, intent.y)) {
+      return failedCheck("out of range");
+    }
+    return possibleResult;
+  }
+  if (intent.kind === "craftAt") {
+    const structure = structureAt(world, intent.x, intent.y);
+    if (
+      structure === null ||
+      structure.kind !== "workbench" ||
+      structure.plan
+    ) {
+      return failedCheck("no target");
+    }
+    if (!inRangeAt(world, id, intent.x, intent.y)) {
+      return failedCheck("out of range");
+    }
+    if (
+      interactionTile(
+        world,
+        id,
+        ACTION_WORKBENCH,
+        intent.x,
+        intent.y
+      ) === null
+    ) {
+      return failedCheck("target busy");
+    }
+    const problem = workbenchCraftProblem(
+      world,
+      id,
+      structure,
+      structure.recipe
+    );
+    if (problem === REASON_NO_PATTERN) {
+      return failedCheck("no pattern");
+    }
+    if (problem === REASON_MISSING_ITEMS) {
+      return failedCheck("missing items");
+    }
+    if (problem === REASON_FULL) {
+      return failedCheck("robot full");
+    }
+    return problem === REASON_NONE
+      ? possibleResult
+      : failedCheck("cannot craft");
+  }
   if (intent.kind === "build") {
     if (!inRangeAt(world, id, intent.x, intent.y)) {
       return failedCheck("out of range");
@@ -891,7 +957,9 @@ function setAction(
       : currentExtra?.structure === extra.structure &&
         currentExtra?.recipe === extra.recipe &&
         currentExtra?.rotation === extra.rotation) &&
-    (action !== ACTION_CRAFT ? true : currentExtra?.recipe === extra.recipe);
+    (action !== ACTION_CRAFT && action !== ACTION_WORKBENCH
+      ? true
+      : currentExtra?.recipe === extra.recipe);
   const phase = robots.actionPhase[id];
   if (
     sameTarget &&
@@ -930,6 +998,28 @@ function setAction(
       return;
     }
     const problem = robotCraftProblem(world, id, recipe);
+    if (problem !== REASON_NONE) {
+      failAction(world, id, problem);
+      return;
+    }
+    startWork(world, id);
+    return;
+  }
+  if (action === ACTION_WORKBENCH) {
+    const structure = structureAt(world, targetX, targetY);
+    if (
+      structure === null ||
+      structure.kind !== "workbench" ||
+      structure.plan
+    ) {
+      failAction(world, id, REASON_NO_TARGET);
+      return;
+    }
+    if (structure.recipe !== (extra.recipe ?? null)) {
+      failAction(world, id, REASON_NO_PATTERN);
+      return;
+    }
+    const problem = workbenchCraftProblem(world, id, structure, extra.recipe ?? null);
     if (problem !== REASON_NONE) {
       failAction(world, id, problem);
       return;
@@ -1222,6 +1312,41 @@ function applyScriptIntent(
     });
     return;
   }
+  if (intent.kind === "pattern") {
+    const structure = structureAt(world, intent.x, intent.y);
+    if (
+      structure === null ||
+      structure.kind !== "workbench" ||
+      structure.plan
+    ) {
+      setActionFailure(world, id, REASON_NO_TARGET);
+      return;
+    }
+    if (!inRangeAt(world, id, intent.x, intent.y)) {
+      setActionFailure(world, id, REASON_OUT_OF_RANGE);
+      return;
+    }
+    if (!setWorkbenchPattern(world, structure.id, intent.item as RecipeId)) {
+      setActionFailure(world, id, REASON_INVALID_TILE);
+    }
+    return;
+  }
+  if (intent.kind === "craftAt") {
+    const structure = structureAt(world, intent.x, intent.y);
+    if (
+      structure === null ||
+      structure.kind !== "workbench" ||
+      structure.plan
+    ) {
+      setActionFailure(world, id, REASON_NO_TARGET);
+      return;
+    }
+    setAction(world, id, ACTION_WORKBENCH, intent.x, intent.y, 255, {
+      structure: undefined,
+      recipe: structure.recipe ?? undefined,
+    });
+    return;
+  }
   if (intent.kind === "construct") {
     setAction(world, id, ACTION_CONSTRUCT, intent.x, intent.y, 255, {
       structure: undefined,
@@ -1424,6 +1549,38 @@ function runActionWork(world: World, id: number): void {
       return;
     }
     if (!commitRobotCraft(world, id, recipe)) {
+      failAction(world, id, REASON_MISSING_ITEMS);
+      return;
+    }
+    finishAction(world, id, false, REASON_NONE);
+    return;
+  }
+
+  if (action === ACTION_WORKBENCH) {
+    const structure = structureAt(world, targetX, targetY);
+    const extra = world.actionExtra.get(id);
+    const recipeId =
+      extra?.recipe === undefined ? null : extra.recipe;
+    if (
+      structure === null ||
+      structure.kind !== "workbench" ||
+      structure.plan ||
+      structure.recipe !== recipeId ||
+      recipeId === null
+    ) {
+      failAction(world, id, REASON_NO_PATTERN);
+      return;
+    }
+    robots.actionProgress[id] += 1 / workbenchCraftTicks(recipeId);
+    if (robots.actionProgress[id] < 1) {
+      return;
+    }
+    const problem = workbenchCraftProblem(world, id, structure, recipeId);
+    if (problem !== REASON_NONE) {
+      failAction(world, id, problem);
+      return;
+    }
+    if (!commitWorkbenchCraft(world, id, structure, recipeId)) {
       failAction(world, id, REASON_MISSING_ITEMS);
       return;
     }
@@ -2426,6 +2583,78 @@ function commitRobotCraft(
   return robots.addCargo(id, recipe.output, recipe.outputCount) === recipe.outputCount;
 }
 
+/** Returns REASON_NONE when a robot can craft the workbench pattern now. */
+function workbenchCraftProblem(
+  world: World,
+  id: number,
+  structure: Structure,
+  recipeId: RecipeId | null
+): number {
+  if (structure.kind !== "workbench" || structure.plan) {
+    return REASON_NO_TARGET;
+  }
+  if (recipeId === null) {
+    return REASON_NO_PATTERN;
+  }
+  const recipe = RECIPES_BY_ID[recipeId];
+  if (recipe === undefined) {
+    return REASON_NO_PATTERN;
+  }
+  if (!inventoryCovers(structure.input, workbenchRequirements(recipeId))) {
+    return REASON_MISSING_ITEMS;
+  }
+  return world.robots.cargoSpace(id) >= recipe.outputCount
+    ? REASON_NONE
+    : REASON_FULL;
+}
+
+/** Sets or clears a workbench pattern. */
+export function setWorkbenchPattern(
+  world: World,
+  id: number,
+  recipe: RecipeId | null
+): boolean {
+  const structure = world.structures.find((entry) => entry.id === id);
+  if (structure === undefined || structure.kind !== "workbench" || structure.plan) {
+    return false;
+  }
+  if (recipe !== null && RECIPES_BY_ID[recipe] === undefined) {
+    return false;
+  }
+  structure.recipe = recipe;
+  structure.progress = 0;
+  return true;
+}
+
+/** Consumes the recursive resources and puts the product in the robot. */
+function commitWorkbenchCraft(
+  world: World,
+  id: number,
+  structure: Structure,
+  recipeId: RecipeId
+): boolean {
+  const required = workbenchRequirements(recipeId);
+  if (!inventoryCovers(structure.input, required)) {
+    return false;
+  }
+  for (const entry of required) {
+    removeItem(structure.input, entry.item, entry.count);
+  }
+  const recipe = RECIPES_BY_ID[recipeId];
+  return (
+    world.robots.addCargo(id, recipe.output, recipe.outputCount) ===
+    recipe.outputCount
+  );
+}
+
+/** Returns the workbench action length in ticks. */
+function workbenchCraftTicks(recipeId: RecipeId): number {
+  return (
+    Math.max(1, inventoryCount(workbenchRequirements(recipeId))) *
+    WORKBENCH_TICKS_PER_RESOURCE
+  );
+}
+
 /** Collects structure output or chest contents into selected robots. */
 function collectAt(
   world: World,
@@ -2516,6 +2745,13 @@ function depositRoom(structure: Structure, item: ItemKind): number {
         itemCount(structure.input, item)
     );
   }
+  if (structure.kind === "workbench") {
+    return Math.max(
+      0,
+      itemCount(workbenchRequirements(structure.recipe), item) -
+        itemCount(structure.input, item)
+    );
+  }
   if (isStorageKind(structure.kind)) {
     return Math.max(0, definition.capacity - inventoryCount(structure.input));
   }
@@ -2553,6 +2789,17 @@ function depositToStructure(
 
   if (structure.plan) {
     const required = itemCount(planRequirements(structure.kind), item);
+    const room = Math.max(0, required - itemCount(structure.input, item));
+    const moved = Math.min(count, room);
+    addItem(structure.input, item, moved);
+    return moved;
+  }
+
+  if (structure.kind === "workbench") {
+    const required = itemCount(
+      workbenchRequirements(structure.recipe),
+      item
+    );
     const room = Math.max(0, required - itemCount(structure.input, item));
     const moved = Math.min(count, room);
     addItem(structure.input, item, moved);
@@ -2597,7 +2844,7 @@ function depositToStructure(
 
 /** Returns the count a robot can withdraw from a structure. */
 function withdrawableCount(structure: Structure, item: ItemKind): number {
-  if (structure.plan) {
+  if (structure.plan || structure.kind === "workbench") {
     return itemCount(structure.input, item);
   }
   const source = isStorageKind(structure.kind)
@@ -2613,7 +2860,9 @@ function withdrawFromStructure(
   count: number
 ): number {
   const source =
-    structure.plan || isStorageKind(structure.kind)
+    structure.plan ||
+    structure.kind === "workbench" ||
+    isStorageKind(structure.kind)
       ? structure.input
       : structure.output;
   const available = itemCount(source, item);
@@ -2711,7 +2960,8 @@ function actionNeedsTile(action: number): boolean {
     action === ACTION_MINE ||
     action === ACTION_PUT ||
     action === ACTION_TAKE ||
-    action === ACTION_CONSTRUCT
+    action === ACTION_CONSTRUCT ||
+    action === ACTION_WORKBENCH
   );
 }
 
@@ -2760,7 +3010,8 @@ function interactionTile(
   if (
     action !== ACTION_PUT &&
     action !== ACTION_TAKE &&
-    action !== ACTION_CONSTRUCT
+    action !== ACTION_CONSTRUCT &&
+    action !== ACTION_WORKBENCH
   ) {
     return null;
   }

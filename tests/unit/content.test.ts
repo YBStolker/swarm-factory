@@ -28,6 +28,7 @@ import {
   payCost,
   removeItem,
   validateContent,
+  workbenchRequirements,
 } from "../../src/content";
 
 describe("content", () => {
@@ -35,7 +36,7 @@ describe("content", () => {
     expect(() => validateContent()).not.toThrow();
     expect(ITEM_KINDS).toHaveLength(9);
     expect(RECIPES).toHaveLength(5);
-    expect(STRUCTURE_DEFS).toHaveLength(4);
+    expect(STRUCTURE_DEFS).toHaveLength(5);
   });
 
   it("maps every resource kind to a shipped item", () => {
@@ -51,11 +52,29 @@ describe("content", () => {
       STRUCTURE_DEFS_BY_KIND.chest.capacity * 3
     );
     expect(BUILD_KINDS).not.toContain("hub");
+    expect(BUILD_KINDS).toContain("workbench");
+    expect(STRUCTURE_DEFS_BY_KIND.workbench.cost).toEqual({
+      stone: 4,
+      iron_plate: 6,
+    });
   });
 
   it("indexes every item once", () => {
     const indexes = ITEM_KINDS.map((item) => ITEM_INDEX[item]);
     expect(new Set(indexes).size).toBe(ITEM_KINDS.length);
+  });
+
+  it("expands workbench requirements to base resources and skips coal", () => {
+    const plate = workbenchRequirements("iron_plate");
+    expect(itemCount(plate, "iron_ore")).toBe(1);
+    expect(itemCount(plate, "coal")).toBe(0);
+
+    const gear = workbenchRequirements("iron_gear");
+    expect(itemCount(gear, "iron_ore")).toBe(2);
+
+    const circuit = workbenchRequirements("circuit");
+    expect(itemCount(circuit, "iron_ore")).toBe(1);
+    expect(itemCount(circuit, "copper_ore")).toBe(1);
   });
 
   it("has furnace and assembler recipes with valid inputs", () => {

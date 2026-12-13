@@ -71,6 +71,8 @@ export interface Client {
   deselectRobot(id: number): void;
   /** Removes one structure or ore vein from the current selection. */
   deselectTarget(kind: "structure" | "resource", x: number, y: number): void;
+  /** Sets or clears the pattern of a workbench. */
+  setPattern(id: number, recipe: RecipeId | null): void;
   /** Takes one item from the open take interaction view. */
   takeItem(item: ItemKind): void;
   cancelOrders(ids: readonly number[]): void;
@@ -246,6 +248,7 @@ export async function createClient(
   function withdrawableItems(structure: StructureState): Inventory {
     const source =
       structure.plan ||
+      structure.kind === "workbench" ||
       structure.kind === "hub" ||
       structure.kind === "chest"
         ? structure.input
@@ -427,6 +430,10 @@ export async function createClient(
       y: number
     ): void {
       scene.deselectTarget(kind, x, y);
+    },
+    /** Sets or clears the pattern of a workbench. */
+    setPattern(id: number, recipe: RecipeId | null): void {
+      worker.postMessage({ type: "pattern", id, recipe });
     },
     /** Takes one item from the open take interaction view. */
     takeItem(item: ItemKind): void {

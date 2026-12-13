@@ -6,8 +6,10 @@ import {
   addItem,
   canAfford,
   emptyInventory,
+  inventoryCovers,
   isStorageKind,
   nextRobotName,
+  workbenchRequirements,
   type Inventory,
   type ItemKind,
   type RecipeId,
@@ -855,6 +857,26 @@ function planData(structure: Structure, busy: boolean): ScriptObject {
 
 /** Builds the frozen `data` object for a structure hit. */
 function structureData(structure: Structure, busy: boolean): ScriptObject {
+  if (structure.kind === "workbench" && !structure.plan) {
+    const required = workbenchRequirements(structure.recipe);
+    return frozenObject([
+      ["input", inventoryArray(structure.input)],
+      ["output", inventoryArray(structure.output)],
+      ["fuel", structure.fuel],
+      ["progress", structure.progress],
+      ["pattern", structure.recipe],
+      ["recipe", structure.recipe],
+      ["busy", busy],
+      ["plan", false],
+      [
+        "complete",
+        structure.recipe !== null &&
+          inventoryCovers(structure.input, required),
+      ],
+      ["required", inventoryArray(required)],
+      ["stored", inventoryArray(structure.input)],
+    ]);
+  }
   const required = requiredInventory(structure.kind);
   const complete =
     !structure.plan ||
@@ -882,6 +904,7 @@ function structureData(structure: Structure, busy: boolean): ScriptObject {
     ["fuel", structure.fuel],
     ["progress", structure.progress],
     ["recipe", structure.recipe],
+    ["pattern", null],
     ["busy", busy],
     ...planFields,
   ]);

@@ -31,6 +31,16 @@
       "capacity": 0
     },
     {
+      "kind": "workbench",
+      "cost": { "stone": 4, "iron_plate": 6 },
+      "ticks": 0,
+      "fuelPerCraft": 0,
+      "inputCap": 20,
+      "outputCap": 0,
+      "fuelCap": 0,
+      "capacity": 0
+    },
+    {
       "kind": "chest",
       "cost": { "iron_plate": 4 },
       "ticks": 0,

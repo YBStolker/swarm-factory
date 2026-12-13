@@ -44,6 +44,7 @@ import {
   createWorld,
   evaluateScriptsNow,
   queueOrder,
+  setWorkbenchPattern,
   step,
   type Order,
   type World,
@@ -137,6 +138,14 @@ function handleMessage(event: MessageEvent<ToWorker>): void {
     return;
   }
 
+  if (message.type === "pattern") {
+    if (setWorkbenchPattern(world, message.id, message.recipe)) {
+      postSnapshot();
+      postState();
+    }
+    return;
+  }
+
   const order = toOrder(message);
   if (order !== null) {
     queueOrder(world, order);
@@ -221,6 +230,8 @@ function toOrder(message: ToWorker): Order | null {
       return { kind: "deconstruct", ids: message.ids, x: message.x, y: message.y };
     case "construct":
       return { kind: "construct", ids: message.ids, x: message.x, y: message.y };
+    case "pattern":
+      return null;
     case "collect":
       return {
         kind: "collect",

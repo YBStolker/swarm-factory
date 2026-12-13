@@ -27,6 +27,7 @@ import {
   buildCost,
   inventoryCount,
   itemCount,
+  workbenchRequirements,
   type Inventory,
   type ItemKind,
   type RecipeId,
@@ -816,6 +817,14 @@ export function App() {
                     target={targets[0]}
                     errors={world?.errors ?? []}
                     onCenter={(x, y) => clientRef.current?.centerOnTile(x, y)}
+                    onPattern={(recipe) => {
+                      if (targets[0].structure !== null) {
+                        clientRef.current?.setPattern(
+                          targets[0].structure.id,
+                          recipe
+                        );
+                      }
+                    }}
                   />
                 ) : (
                   <TargetList
@@ -1134,6 +1143,8 @@ function actionFailureHelp(reason: number): string {
       return "Plan incomplete. Deliver every required material before building.";
     case 10:
       return "Busy. Another robot is interacting with that tile.";
+    case 11:
+      return "No pattern. Set an item on the workbench first.";
     default:
       return "The last action failed. Check the target and try again.";
   }
@@ -1314,6 +1325,7 @@ interface TargetDetailsProps {
   target: NonNullable<Stats["target"]>;
   errors: readonly ScriptErrorState[];
   onCenter(x: number, y: number): void;
+  onPattern(recipe: RecipeId | null): void;
 }
 
 /** Renders the selected tile's structure or resource. */
@@ -1321,6 +1333,7 @@ function TargetDetails({
   target,
   errors,
   onCenter,
+  onPattern,
 }: TargetDetailsProps) {
   const { structure, resource } = target;
 
@@ -1343,7 +1356,9 @@ function TargetDetails({
         </>
       )}
 
-      {structure !== null && <StructureDetails structure={structure} />}
+      {structure !== null && (
+        <StructureDetails structure={structure} onPattern={onPattern} />
+      )}
 
       {structure !== null && structure.kind === "hub" && (
         <StoppedRobotsPanel errors={errors} onCenter={onCenter} />
@@ -1433,18 +1448,23 @@ function StoppedRobotsPanel({
 
 interface StructureDetailsProps {
   structure: StructureState;
+  onPattern(recipe: RecipeId | null): void;
 }
 
 /** Renders structure buffers, fuel, recipe, and plan progress. */
-function StructureDetails({ structure }: StructureDetailsProps) {
+function StructureDetails({ structure, onPattern }: StructureDetailsProps) {
   const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
   const plan = structure.plan;
   const storage =
     !plan && (structure.kind === "hub" || structure.kind === "chest");
+  const workbench = !plan && structure.kind === "workbench";
   const required = structureRequirements(structure.kind);
+  const patternRequired = workbench
+    ? workbenchRequirements(structure.recipe)
+    : required;
   const complete = ITEM_KINDS.every(
     (item) =>
-      itemCount(structure.input, item) >= itemCount(required, item)
+      itemCount(structure.input, item) >= itemCount(patternRequired, item)
   );
   const input = formatItems(structure.input);
   const output = formatItems(structure.output);
@@ -1476,6 +1496,46 @@ function StructureDetails({ structure }: StructureDetailsProps) {
                 <dd>{structure.recipe}</dd>
               </>
             )}
+          </>
+        ) : workbench ? (
+          <>
+            <dt>pattern</dt>
+            <dd>
+              <select
+                data-testid="workbench-pattern"
+                value={structure.recipe ?? ""}
+                onChange={(event) =>
+                  onPattern(
+                    event.target.value === ""
+                      ? null
+                      : (event.target.value as RecipeId)
+                  )
+                }
+              >
+                <option value="">none</option>
+                {RECIPES.map((recipe) => (
+                  <option key={recipe.id} value={recipe.id}>
+                    {recipe.id}
+                  </option>
+                ))}
+              </select>
+            </dd>
+            <dt>required</dt>
+            <dd data-testid="workbench-required">
+              {formatItems(patternRequired)}
+            </dd>
+            <dt>current</dt>
+            <dd data-testid="workbench-current">{input}</dd>
+            <dt>status</dt>
+            <dd>
+              {structure.recipe === null
+                ? "no pattern"
+                : complete
+                  ? "ready to craft"
+                  : `${inventoryCount(structure.input)} / ${inventoryCount(
+                      patternRequired
+                    )}`}
+            </dd>
           </>
         ) : storage ? (
           <>

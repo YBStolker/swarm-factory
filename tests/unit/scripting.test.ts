@@ -157,6 +157,58 @@ function placeFurnace(world: World, x: number, y: number): void {
   }
 }
 
+/** Places and completes a workbench, leaving robot 0 beside it. */
+function placeWorkbench(world: World, x: number, y: number): void {
+  world.robots.addInventoryCapacity(0, 50);
+  world.robots.addCargo(0, "stone", 4);
+  world.robots.addCargo(0, "iron_plate", 6);
+  queueOrder(world, {
+    kind: "place",
+    ids: [0],
+    structure: "workbench",
+    x,
+    y,
+    rotation: 0,
+  });
+  applyOrders(world);
+  queueOrder(world, {
+    kind: "deposit",
+    ids: [0],
+    x,
+    y,
+    item: "stone",
+    count: 4,
+  });
+  applyOrders(world);
+  queueOrder(world, {
+    kind: "deposit",
+    ids: [0],
+    x,
+    y,
+    item: "iron_plate",
+    count: 6,
+  });
+  applyOrders(world);
+
+  const neighbor = hexNeighbors(x, y).find(
+    (entry) =>
+      !world.terrain.isBlocked(entry.x, entry.y) &&
+      !world.structureAt.has(entry.y * world.terrain.width + entry.x)
+  );
+  if (neighbor === undefined) {
+    throw new Error("no free tile beside the workbench");
+  }
+  const center = hexCenter(neighbor.x, neighbor.y);
+  world.robots.x[0] = center.x;
+  world.robots.y[0] = center.y;
+  world.robots.clearPath(0);
+  world.robots.clearAction(0);
+  queueOrder(world, { kind: "construct", ids: [0], x, y });
+  for (let tick = 0; tick < 100; tick += 1) {
+    step(world);
+  }
+}
+
 /** Empties every robot so cargo/space assertions start from a known state. */
 function clearCargo(world: World): void {
   world.robots.clearAllCargo();
@@ -735,6 +787,131 @@ describe("scripting runtime", () => {
     expect(world.robots.cargoCount(0)).toBe(0);
     expect(itemCount(hub.input, "iron_ore")).toBe(oreBefore + 1);
     expect(itemCount(hub.input, "coal")).toBe(coalBefore + 1);
+  });
+
+  it("sets a workbench pattern and scans recursive resources", () => {
+    const world = createWorld(130, 1);
+    const site = findMineSite(world);
+    placeWorkbench(world, site.furnace.x, site.furnace.y);
+    const bench = world.structures.find(
+      (structure) => structure.kind === "workbench"
+    );
+    if (bench === undefined) {
+      throw new Error("no workbench");
+    }
+    addItem(bench.input, "iron_ore", 1);
+
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        const bench = ctx.scan("workbench")[0];
+        if (bench === undefined) { return null; }
+        return ctx.setPattern(bench.id, "iron_gear");
+      }`,
+      "pattern-setter",
+      world.seed
+    );
+    step(world);
+    expect(bench.recipe).toBe("iron_gear");
+
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        const bench = ctx.scan("workbench")[0];
+        ctx.memory.pattern = bench === undefined ? null : bench.data.pattern;
+        ctx.memory.required = bench === undefined ? null : bench.data.required;
+        ctx.memory.stored = bench === undefined ? null : bench.data.stored;
+        return null;
+      }`,
+      "pattern-scanner",
+      world.seed
+    );
+    step(world);
+    const memory = world.script.states([0])[0].memory as {
+      pattern: string | null;
+      required: Array<{ item: string; count: number }> | null;
+      stored: Array<{ item: string; count: number }> | null;
+    };
+    expect(memory.pattern).toBe("iron_gear");
+    expect(
+      memory.required?.find((entry) => entry.item === "iron_ore")?.count
+    ).toBe(2);
+    expect(
+      memory.stored?.find((entry) => entry.item === "iron_ore")?.count
+    ).toBe(1);
+  });
+
+  it("workbench crafts after one second per recursive resource", () => {
+    const world = createWorld(131, 1);
+    const site = findMineSite(world);
+    placeWorkbench(world, site.furnace.x, site.furnace.y);
+    const bench = world.structures.find(
+      (structure) => structure.kind === "workbench"
+    );
+    if (bench === undefined) {
+      throw new Error("no workbench");
+    }
+    bench.recipe = "iron_gear";
+    addItem(bench.input, "iron_ore", 2);
+    world.robots.clearAllCargo();
+
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        const bench = ctx.scan("workbench")[0];
+        return bench === undefined ? null : ctx.craftAt(bench.id);
+      }`,
+      "workbench-crafter",
+      world.seed
+    );
+
+    for (let tick = 0; tick < 39; tick += 1) {
+      step(world);
+    }
+    expect(world.robots.heldItem(0)).toBeNull();
+    expect(itemCount(bench.input, "iron_ore")).toBe(2);
+
+    let finishTicks = 0;
+    while (world.robots.heldItem(0) === null && finishTicks < 5) {
+      step(world);
+      finishTicks += 1;
+    }
+    expect(finishTicks).toBeLessThanOrEqual(2);
+    expect(world.robots.heldItem(0)).toBe("iron_gear");
+    expect(itemCount(bench.input, "iron_ore")).toBe(0);
+  });
+
+  it("workbench accepts only its pattern resources", () => {
+    const world = createWorld(132, 1);
+    const site = findMineSite(world);
+    placeWorkbench(world, site.furnace.x, site.furnace.y);
+    const bench = world.structures.find(
+      (structure) => structure.kind === "workbench"
+    );
+    if (bench === undefined) {
+      throw new Error("no workbench");
+    }
+    bench.recipe = "iron_gear";
+    world.robots.clearAllCargo();
+    world.robots.addCargo(0, "iron_ore", 2);
+    world.robots.addCargo(0, "stone", 1);
+
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        const bench = ctx.scan("workbench")[0];
+        return bench === undefined ? null : ctx.put(bench.id);
+      }`,
+      "workbench-depositor",
+      world.seed
+    );
+    for (let tick = 0; tick < 20; tick += 1) {
+      step(world);
+    }
+
+    expect(itemCount(bench.input, "iron_ore")).toBe(2);
+    expect(itemCount(bench.input, "stone")).toBe(0);
+    expect(world.robots.carried(0, "stone")).toBe(1);
   });
 
   it("scan returns sparse item stacks for storage and robots", () => {

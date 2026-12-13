@@ -224,6 +224,8 @@ export class ScriptIntent {
         return `Intent(wait ${op.ms}ms)`;
       case "craft":
         return `Intent(craft ${op.recipe})`;
+      case "pattern":
+        return `Intent(pattern ${op.item} x=${op.x} y=${op.y})`;
       case "stop":
         return `Intent(stop robot ${op.target}${
           op.message === null ? "" : ` "${op.message}"`
@@ -268,6 +270,8 @@ export type IntentOp =
       recipe: string | null;
     }
   | { kind: "craft"; recipe: string }
+  | { kind: "pattern"; x: number; y: number; item: string }
+  | { kind: "craftAt"; x: number; y: number }
   | { kind: "stop"; target: number; message: string | null }
   | { kind: "construct"; x: number; y: number };
 

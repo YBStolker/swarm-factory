@@ -75,7 +75,7 @@ right-clicking removes that object from the selection. The no selection view
 holds the world panel, world
 information, and missions. The world panel holds simulation speed,
 save/load/export/import/settings, plan-placement buttons for furnace,
-assembler, and chest, and diagnostics. Placing a plan is free; scripts deliver
+assembler, workbench, and chest, and diagnostics. Placing a plan is free; scripts deliver
 the materials and construct it. Both views
 share one workspace: the information view is always docked, a single draggable
 bar sets the split, and the editor header switches between a horizontal
@@ -120,8 +120,8 @@ changes.
   highlights the whole vein. Veins render as one connected rounded mass with no
   internal grid lines; a single-tile vein is a circle.
 - **Structures.** The fixed starting hub (3×3 tiles, 600 storage), furnace (6
-  stone), assembler (8 iron plate + 4 iron gear + 2 circuit), chest (4 iron
-  plate, 200 storage). Every structure tile blocks
+  stone), assembler (8 iron plate + 4 iron gear + 2 circuit), workbench (4 stone
+  + 6 iron plate), chest (4 iron plate, 200 storage). Every structure tile blocks
   pathfinding and robot movement; the hub cannot be built or deconstructed. A
   robot uses a structure from an entirely free neighbouring square within one
   square step of its nearest covered centre, so a
@@ -190,12 +190,20 @@ line, which is the intended mid-game goal.
 |---|---|
 | Furnace | 6 stone |
 | Assembler | 8 iron plate, 4 iron gear, 2 circuit |
+| Workbench | 4 stone, 6 iron plate |
 | Chest | 4 iron plate |
 | Robot | 8 iron plate, 4 iron gear, 1 circuit, 2 copper wire |
 
 Coal is 10 fuel units. Furnaces burn one unit per craft; assemblers do not burn
 fuel. Ore is finite: each vein tile adds 200 capacity, and a fully depleted vein
 is removed for good.
+
+A **workbench** has one pattern: any craftable intermediate item. Setting a
+pattern exposes its recursively expanded base resources as scannable `required`
+and `stored` lists. Deliver those items, then a robot can use `ctx.craftAt` to
+make the pattern. Crafting takes one second per recursive base-resource item;
+smelting coal is not counted. A robot can set the pattern with
+`ctx.setPattern`, or the player can choose it in the workbench selection view.
 
 ## Executor
 

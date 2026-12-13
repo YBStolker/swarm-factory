@@ -345,6 +345,7 @@ const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
   hub: 0x38bdf8,
   furnace: 0xf59e0b,
   assembler: 0xa78bfa,
+  workbench: 0x34d399,
   chest: 0xb08968,
 };
 

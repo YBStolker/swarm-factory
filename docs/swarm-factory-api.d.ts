@@ -81,7 +81,7 @@
  * Four kinds of object, split by what they can do:
  *
  *   ItemKind       can be carried        iron_ore, coal, iron_plate, ...
- *   StructureKind  placed, occupies tiles  hub, furnace, assembler, chest
+ *   StructureKind  placed, occupies tiles  hub, furnace, assembler, workbench, chest
  *   EntityKind     placed, moves, occupies no tile  robot
  *   ResourceKind   natural, occupies tiles, depletes forever  iron_vein, ...
  *
@@ -319,16 +319,19 @@
  *   build(kind, point)  place a construction plan on the containing square
  *   construct(id)       finish a fully supplied construction plan
  *   craft(recipe)       hand-craft from reachable inputs, holding the product
+ *   setPattern(id, item) set the item a workbench can make
+ *   craftAt(id)         craft the workbench pattern from its delivered resources
  *   stop(id, message?)  stop another robot in range and log who did it
  *
  * Nothing takes a "nearest" or "best" shortcut. scan gives you the list;
  * choosing from it is the script's job. That is why there is no mineNearest,
  * no deliverTo, and no craftNearest: those are the functions the player writes.
  *
- * Structures run themselves. Furnaces smelt whatever ore is in their input
- * buffer. An assembler runs the recipe it was built with. Robots mine ore, move
- * items, build things, and can stop each other; they do not "operate"
- * structures. Coal placed into a furnace goes to its fuel slot automatically.
+ * Furnaces and assemblers run themselves. A furnace smelts whatever ore is in
+ * its input buffer. An assembler runs the recipe it was built with. A workbench
+ * is different: a robot sets its pattern, delivers the recursive base
+ * resources, and calls craftAt to perform the craft. Coal placed into a furnace
+ * goes to its fuel slot automatically.
  *
  * ===========================================================================
  * WHAT IS ABSENT, AND WHY
@@ -397,7 +400,7 @@ type ItemKind =
   | "circuit";
 
 /** Objects placed in the world that occupy one or more tiles. */
-type StructureKind = "hub" | "furnace" | "assembler" | "chest";
+type StructureKind = "hub" | "furnace" | "assembler" | "workbench" | "chest";
 
 /** Objects placed in the world that move and occupy no tile. */
 type EntityKind = "robot";
@@ -450,9 +453,9 @@ interface InventoryEntry {
   readonly count: number;
 }
 
-/** Details of a furnace or assembler. */
+/** Details of a furnace, assembler, or workbench. */
 interface StructureData {
-  /** Items waiting to be processed. */
+  /** Items waiting to be processed or delivered. */
   readonly input: readonly InventoryEntry[];
   /** Finished items waiting to be collected. */
   readonly output: readonly InventoryEntry[];
@@ -460,17 +463,19 @@ interface StructureData {
   readonly fuel: number;
   /** 0..1 through the current craft; 0 when idle. */
   readonly progress: number;
-  /** What an assembler was built to make; null for furnaces. */
+  /** Assembler recipe or workbench pattern; null when unset. */
   readonly recipe: RecipeId | null;
+  /** Workbench pattern; null for other structures or an unset bench. */
+  readonly pattern: RecipeId | null;
   /** True while another robot is interacting with the nearest covered tile. */
   readonly busy: boolean;
   /** True when this hit is still a construction plan. */
   readonly plan: boolean;
   /** True for completed buildings; plans are false until fully supplied. */
   readonly complete: boolean;
-  /** Exact build-cost requirements; empty for the fixed hub. */
+  /** Build cost, or a workbench's recursive base-resource requirements. */
   readonly required: readonly InventoryEntry[];
-  /** Items currently delivered to a plan. */
+  /** Items currently delivered to a plan or workbench. */
   readonly stored: readonly InventoryEntry[];
 }
 
@@ -524,6 +529,7 @@ interface ObjectDataMap {
   hub: StorageData;
   furnace: StructureData;
   assembler: StructureData;
+  workbench: StructureData;
   chest: StorageData;
   plan: PlanData;
   robot: RobotData;
@@ -771,6 +777,21 @@ interface RobotContext {
    * assemblers remain the automated option.
    */
   craft(recipe: RecipeId): Intent;
+
+  /**
+   * Set the pattern of a workbench in interaction range. The item must have a
+   * recipe; only one pattern can be set per workbench. Changing the pattern
+   * keeps any resources already delivered.
+   */
+  setPattern(id: ObjectId, item: ItemKind): Intent;
+
+  /**
+   * Craft the workbench's current pattern from the resources delivered to it.
+   * The recursive base resources must be present in the bench, and the robot
+   * must have room for the product. Crafting takes one second per recursive
+   * base-resource item; coal is never counted.
+   */
+  craftAt(id: ObjectId): Intent;
 
   /**
    * Stop another robot. Your robot must stand in an entirely free square

@@ -23,7 +23,12 @@ export const ITEM_INDEX: Readonly<Record<ItemKind, number>> = Object.freeze(
 export const STRUCTURE_KINDS = structuresData.structures.map(
   (structure) => structure.kind
 ) as readonly StructureKind[];
-export type StructureKind = "hub" | "furnace" | "assembler" | "chest";
+export type StructureKind =
+  | "hub"
+  | "furnace"
+  | "assembler"
+  | "workbench"
+  | "chest";
 export type Station = "furnace" | "assembler";
 /** Structures that are placed as storage and share the chest deposit rules. */
 export type StorageKind = "hub" | "chest";
@@ -232,6 +237,44 @@ export const RESOURCE_ITEM: Readonly<Record<ResourceKind, ItemKind>> =
     stone_vein: "stone",
   });
 
+/** The recipe that produces each intermediate item. */
+const RECIPE_BY_OUTPUT: Readonly<Partial<Record<ItemKind, ItemRecipe>>> =
+  Object.freeze(
+    Object.fromEntries(RECIPES.map((recipe) => [recipe.output, recipe]))
+  ) as Readonly<Partial<Record<ItemKind, ItemRecipe>>>;
+
+/**
+ * Base resources needed for one workbench craft of a pattern. Intermediate
+ * inputs are expanded recursively; coal is never counted.
+ */
+export function workbenchRequirements(recipeId: RecipeId | null): Inventory {
+  const required = emptyInventory();
+  if (recipeId !== null) {
+    addRecipeResources(required, RECIPES_BY_ID[recipeId], 1);
+  }
+  return required;
+}
+
+/** Recursively adds one recipe's resource inputs to a sparse inventory. */
+function addRecipeResources(
+  required: Inventory,
+  recipe: ItemRecipe,
+  multiplier: number
+): void {
+  for (const item of ITEM_KINDS) {
+    const count = recipe.inputs[item] ?? 0;
+    if (count <= 0 || item === "coal") {
+      continue;
+    }
+    const child = RECIPE_BY_OUTPUT[item];
+    if (child === undefined) {
+      addItem(required, item, count * multiplier);
+    } else {
+      addRecipeResources(required, child, count * multiplier);
+    }
+  }
+}
+
 /** Items loaded into the starting hub; empty, so new games begin with nothing. */
 export const STARTING_KIT = inventoryFrom(
   startingInventoryData.inventory as Partial<Record<ItemKind, number>>
@@ -317,6 +360,16 @@ export function inventoryCount(inventory: Inventory): number {
   return inventory.reduce(
     (sum, entry) => sum + Math.max(0, entry.count),
     0
+  );
+}
+
+/** True when an inventory contains every stack in a required inventory. */
+export function inventoryCovers(
+  inventory: Inventory,
+  required: Inventory
+): boolean {
+  return required.every(
+    (entry) => itemCount(inventory, entry.item) >= entry.count
   );
 }
 

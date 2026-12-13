@@ -21,6 +21,8 @@ like. Each robot gets its own module instance, so top-level state and
   delivery through `ctx.put`, and `ctx.construct`.
 - **Program the swarm** with a sandboxed TypeScript subset: helpers, closures,
   arrays, `Map`/`Set`, logs, and seeded randomness.
+- **Set workbench patterns** for intermediate items, deliver their recursive
+  base resources, and have robots craft them on demand.
 - **Five missions** teach scripting a furnace line, smelting, programming,
   assemblers, and robot production.
 - **Grow the factory** by scripting robots from plates, gears, circuits, and
