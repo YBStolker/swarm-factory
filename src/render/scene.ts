@@ -1509,9 +1509,6 @@ export async function createScene(
       }
     } else if (dragMode === "none" && dragButton === 0 && tool === "build") {
       selectRobots([]);
-      selectedTiles = [tile];
-      selectedTargetKind = null;
-      events.onTargets(selectedTiles);
       if (buildSpec !== null && canPlaceHere(tile.x, tile.y, buildSpec)) {
         events.onPlace(
           buildSpec.kind,

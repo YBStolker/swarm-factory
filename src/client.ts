@@ -10,7 +10,12 @@ import { STATE_IDLE } from "./sim/protocol";
 import type { RobotView, WorldTarget } from "./render/scene";
 import { createScene, type Scene } from "./render/scene";
 import { Minimap } from "./render/minimap";
-import type { ItemKind, RecipeId, StructureKind } from "./content";
+import type {
+  BuildKind,
+  ItemKind,
+  RecipeId,
+  StructureKind,
+} from "./content";
 import { inventoryCount, type Inventory } from "./content";
 import type { SaveGame } from "./save/schema";
 import { hexNeighbors, hexTileAt } from "./sim/hex";
@@ -49,6 +54,10 @@ export interface Stats {
 
 export interface Client {
   setSpeed(speed: Speed): void;
+  /** Arms plan placement for one building kind. */
+  startPlan(kind: BuildKind, recipe: RecipeId | null): void;
+  /** Leaves plan placement and returns to selection. */
+  cancelPlan(): void;
   setWork(ids: readonly number[], working: boolean): void;
   setWander(ids: readonly number[], enabled: boolean): void;
   setColorblind(enabled: boolean): void;
@@ -362,6 +371,14 @@ export async function createClient(
     setSpeed(next: Speed): void {
       speed = next;
       worker.postMessage({ type: "speed", speed: next });
+    },
+    /** Arms plan placement for one building kind. */
+    startPlan(kind: BuildKind, recipe: RecipeId | null): void {
+      scene.setTool("build", { kind, recipe, rotation: 0 });
+    },
+    /** Leaves plan placement and returns to selection. */
+    cancelPlan(): void {
+      scene.setTool("select");
     },
     /** Pins or resumes the selected robots. */
     setWork(ids: readonly number[], working: boolean): void {

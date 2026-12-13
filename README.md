@@ -71,7 +71,9 @@ selection view** or **iron vein selection view**. When more than one building or
 vein is selected it is the **multiple structures selection view** or **multiple
 ore veins selection view**. The no selection view holds the world panel, world
 information, and missions. The world panel holds simulation speed,
-save/load/export/import/settings, and diagnostics. Both views
+save/load/export/import/settings, plan-placement buttons for furnace,
+assembler, and chest, and diagnostics. Placing a plan is free; scripts deliver
+the materials and construct it. Both views
 share one workspace: the information view is always docked, a single draggable
 bar sets the split, and the editor header switches between a horizontal
 (stacked) and vertical (side-by-side) orientation. The chosen layout is

@@ -19,13 +19,18 @@ import { MissionPanel } from "./MissionPanel";
 import { ScriptPanel, type SplitOrientation } from "./ScriptPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import {
+  BUILDABLE_STRUCTURE_KINDS,
   ITEM_KINDS,
+  RECIPES,
   STRUCTURE_DEFS_BY_KIND,
   addItem,
+  buildCost,
   inventoryCount,
   itemCount,
   type Inventory,
   type ItemKind,
+  type RecipeId,
+  type StructureKind,
 } from "../content";
 import type {
   ScriptErrorState,
@@ -47,6 +52,9 @@ import {
 import type { RobotView } from "../render/scene";
 
 const SPEEDS: readonly Speed[] = [0, 1, 2, 4];
+const ASSEMBLER_RECIPES = RECIPES.filter(
+  (recipe) => recipe.station === "assembler"
+);
 const SPLIT_KEY = "swarm-factory-split";
 const SPLIT_MIN = 28;
 const SPLIT_MAX = 72;
@@ -86,6 +94,15 @@ function formatWorldTime(milliseconds: number): string {
     return `${minutes}m ${seconds}s`;
   }
   return `${seconds}s`;
+}
+
+/** Formats a build cost as a readable list. */
+function formatCost(
+  cost: Readonly<Partial<Record<ItemKind, number>>>
+): string {
+  return ITEM_KINDS.filter((item) => (cost[item] ?? 0) > 0)
+    .map((item) => `${cost[item]} ${item}`)
+    .join(" + ");
 }
 
 /** Formats a wall-clock timestamp, or unknown for legacy saves. */
@@ -154,6 +171,11 @@ export function App() {
   );
   const [menuStatus, setMenuStatus] = useState("");
   const [menuBusy, setMenuBusy] = useState(false);
+  const [planKind, setPlanKind] = useState<Exclude<
+    StructureKind,
+    "hub"
+  > | null>(null);
+  const [planRecipe, setPlanRecipe] = useState<RecipeId>("iron_gear");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Boot the canvas, workers, and minimap once. The cleanup guard prevents an
@@ -229,6 +251,22 @@ export function App() {
     }, 30_000);
     return () => window.clearInterval(timer);
   }, [client, settings.autosave, menuOpen]);
+
+  // Escape is handled by the scene; mirror it in React so the plan buttons
+  // stop looking armed after the scene leaves build mode.
+  useEffect(() => {
+    if (planKind === null) {
+      return;
+    }
+    const cancel = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        setPlanKind(null);
+        clientRef.current?.cancelPlan();
+      }
+    };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [planKind]);
 
   // Presentation settings are applied outside React so the canvas and editor
   // pick them up without being remounted.
@@ -408,6 +446,35 @@ export function App() {
   const selectSimulationSpeed = (nextSpeed: Speed): void => {
     setSpeed(nextSpeed);
     clientRef.current?.setSpeed(nextSpeed);
+  };
+
+  /** Leaves plan placement and returns to selection. */
+  const cancelPlanPlacement = (): void => {
+    setPlanKind(null);
+    clientRef.current?.cancelPlan();
+  };
+
+  /** Arms plan placement for one building kind. */
+  const startPlanPlacement = (
+    kind: Exclude<StructureKind, "hub">
+  ): void => {
+    if (planKind === kind) {
+      cancelPlanPlacement();
+      return;
+    }
+    setPlanKind(kind);
+    clientRef.current?.startPlan(
+      kind,
+      kind === "assembler" ? planRecipe : null
+    );
+  };
+
+  /** Changes the assembler recipe before or during plan placement. */
+  const selectPlanRecipe = (recipe: RecipeId): void => {
+    setPlanRecipe(recipe);
+    if (planKind === "assembler") {
+      clientRef.current?.startPlan("assembler", recipe);
+    }
   };
 
   /** Starts the fresh, paused world that is already behind the menu. */
@@ -590,6 +657,63 @@ export function App() {
                       }}
                     />
                   </div>
+
+                  <div
+                    className="builds"
+                    role="group"
+                    aria-label="place building plans"
+                  >
+                    {BUILDABLE_STRUCTURE_KINDS.map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        data-testid={`plan-${kind}`}
+                        className={planKind === kind ? "on" : ""}
+                        onClick={() => startPlanPlacement(kind)}
+                      >
+                        {kind} <small>{formatCost(buildCost(kind))}</small>
+                      </button>
+                    ))}
+                  </div>
+
+                  {planKind !== null && (
+                    <div className="build-options" data-testid="plan-options">
+                      {planKind === "assembler" && (
+                        <label>
+                          recipe{" "}
+                          <select
+                            data-testid="plan-recipe"
+                            value={planRecipe}
+                            onChange={(event) =>
+                              selectPlanRecipe(event.target.value as RecipeId)
+                            }
+                          >
+                            {ASSEMBLER_RECIPES.map((recipe) => (
+                              <option key={recipe.id} value={recipe.id}>
+                                {recipe.id}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="cancel-plan"
+                        onClick={cancelPlanPlacement}
+                      >
+                        cancel
+                      </button>
+                    </div>
+                  )}
+
+                  {planKind !== null && (
+                    <p className="hint" data-testid="plan-hint">
+                      Click a free square to place the {planKind} plan. Then have
+                      a script deliver materials with ctx.put and finish it with
+                      ctx.construct.
+                    </p>
+                  )}
+
                   {saveStatus !== "" && (
                     <p className="save-status" data-testid="save-status">
                       {saveStatus}
@@ -618,7 +742,8 @@ export function App() {
                   <p className="hint">
                     left-click select · middle-drag pan · right-click ore to mine,
                     a structure to send the crew and put cargo, or ground to move.
-                    Build through scripts with ctx.build.
+                    Build through scripts with ctx.build, or place a plan with
+                    the buttons above.
                   </p>
                 </header>
 

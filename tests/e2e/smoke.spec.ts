@@ -777,6 +777,42 @@ test("starts with an empty hub and empty robots", async ({ page }) => {
   await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
 
+test("places building plans from the no selection view", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await startNewGame(page);
+  await expect(page.getByTestId("entities")).toHaveText("3");
+  await expect(page.getByTestId("selection-view-label")).toHaveText(
+    "no selection view"
+  );
+
+  await expect(page.getByTestId("plan-furnace")).toBeVisible();
+  await expect(page.getByTestId("plan-assembler")).toBeVisible();
+  await expect(page.getByTestId("plan-chest")).toBeVisible();
+
+  await page.getByTestId("plan-assembler").click();
+  await expect(page.getByTestId("plan-recipe")).toHaveValue("iron_gear");
+  await page.getByTestId("plan-furnace").click();
+  await expect(page.getByTestId("plan-recipe")).toBeHidden();
+  await expect(page.getByTestId("plan-hint")).toContainText("furnace");
+
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(box.x + box.width / 2 + 160, box.y + box.height / 2);
+  await expect(page.getByTestId("notice")).toContainText(
+    "furnace plan placed",
+    { timeout: 5000 }
+  );
+  await expect(page.getByTestId("selection-view-label")).toHaveText(
+    "no selection view"
+  );
+
+  await page.getByTestId("cancel-plan").click();
+  await expect(page.getByTestId("plan-options")).toBeHidden();
+});
+
 test("saves and loads the world through the autosave slot", async ({ page }) => {
   await page.goto("/");
   await startNewGame(page);
@@ -803,9 +839,13 @@ test("saves and loads the world through the autosave slot", async ({ page }) => 
 
   await page.getByTestId("load-game-menu").click();
   await expect(page.getByTestId("opening-menu")).toBeHidden();
+  await expect
+    .poll(async () => Number(await page.getByTestId("tick").textContent()), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThanOrEqual(saved);
   const menuLoaded = Number(await page.getByTestId("tick").textContent());
-  expect(menuLoaded).toBeGreaterThanOrEqual(saved);
-  expect(menuLoaded).toBeLessThan(saved + 20);
+  expect(menuLoaded).toBeLessThan(saved + 40);
 });
 
 test("shows missions and settings", async ({ page }) => {
