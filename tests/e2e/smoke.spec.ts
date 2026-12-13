@@ -642,7 +642,17 @@ test("right-click storage opens the take interaction view", async ({
   await expect(page.getByTestId("selection-view-label")).toHaveText(
     "take interaction view"
   );
-  await expect(page.getByTestId("take-iron_plate")).toBeVisible();
+  const table = takeView.getByRole("table");
+  await expect(
+    table.getByRole("columnheader", { name: "count" })
+  ).toBeVisible();
+  await expect(
+    table.getByRole("columnheader", { name: "item" })
+  ).toBeVisible();
+  await expect(
+    table.getByRole("columnheader", { name: "action" })
+  ).toBeVisible();
+  await expect(page.getByTestId("take-iron_plate")).toHaveText("Take");
   await page.getByTestId("take-iron_plate").click();
 
   await expect(holding).toHaveText("iron_plate", { timeout: 10_000 });

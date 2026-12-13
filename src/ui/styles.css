@@ -788,6 +788,63 @@ body {
   text-transform: uppercase;
 }
 
+.take-table {
+  flex: 1 1 100%;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.take-table th {
+  padding: 4px 8px;
+  border-bottom: 1px solid #263241;
+  color: #61748a;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.take-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #1a222c;
+}
+
+.take-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.take-table th:first-child,
+.take-table td:first-child {
+  width: 6ch;
+  text-align: right;
+}
+
+.take-table th:last-child,
+.take-table td:last-child {
+  width: 1%;
+  text-align: right;
+}
+
+.take-table td:nth-child(2) {
+  color: #d6e4f2;
+}
+
+.take-table button {
+  padding: 3px 10px;
+  border: 1px solid #2b3644;
+  border-radius: 4px;
+  background: #161d26;
+  color: #cfd8e3;
+  font: inherit;
+  cursor: pointer;
+}
+
+.take-table button:hover {
+  background: #202a36;
+}
+
 .error-robots {
   flex-direction: column;
   align-items: stretch;

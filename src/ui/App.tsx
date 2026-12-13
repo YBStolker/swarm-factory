@@ -1164,16 +1164,32 @@ function TakeInteractionView({
       </p>
       <div className="deposit">
         <h3>take an item</h3>
-        {interaction.items.map((entry) => (
-          <button
-            key={entry.item}
-            type="button"
-            data-testid={`take-${entry.item}`}
-            onClick={() => onTake(entry.item)}
-          >
-            {entry.item} ×{entry.count}
-          </button>
-        ))}
+        <table className="take-table">
+          <thead>
+            <tr>
+              <th scope="col">count</th>
+              <th scope="col">item</th>
+              <th scope="col">action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {interaction.items.map((entry) => (
+              <tr key={entry.item}>
+                <td>{entry.count}</td>
+                <td>{entry.item}</td>
+                <td>
+                  <button
+                    type="button"
+                    data-testid={`take-${entry.item}`}
+                    onClick={() => onTake(entry.item)}
+                  >
+                    Take
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

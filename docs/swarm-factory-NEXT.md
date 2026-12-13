@@ -263,6 +263,8 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   tile-union outline. Ore corners use half a tile, so a single-tile resource is
   a circle; building corners use 15% of a tile. Both convex and concave corners
   are filleted, and selection highlights follow the same outline.
+- 2026-12-13 — The take interaction view lists stock in a table with count, item,
+  and action columns; each row's action is a "Take" button.
 - 2026-12-13 — Page load now opens a menu with "new game" and "load game"
   instead of restoring the autosave automatically. The simulation stays paused
   until a choice, and no autosave is written while the menu is open. The menu
