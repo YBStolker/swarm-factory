@@ -769,7 +769,6 @@ export function App() {
                       robot={selection[0]}
                       script={stats.scripts[selection[0].id]}
                     />
-                    <SelectionActions client={client} ids={selectedIds} />
                   </>
                 ) : (
                   <TakeInteractionView
@@ -792,7 +791,6 @@ export function App() {
                   onSelect={(id) => clientRef.current?.focusRobot(id)}
                   onDeselect={(id) => clientRef.current?.deselectRobot(id)}
                 />
-                <SelectionActions client={client} ids={selectedIds} />
               </div>
             )}
 
@@ -1221,23 +1219,6 @@ function MultiSelection({
           );
         })}
       </ul>
-    </div>
-  );
-}
-
-/** Renders the cancel control for a selection. */
-function SelectionActions({
-  client,
-  ids,
-}: {
-  client: Client | null;
-  ids: readonly number[];
-}) {
-  return (
-    <div className="actions">
-      <button type="button" onClick={() => client?.cancelOrders(ids)}>
-        Cancel order
-      </button>
     </div>
   );
 }

@@ -200,8 +200,6 @@ function toOrder(message: ToWorker): Order | null {
         rotation: message.rotation,
         recipe: message.recipe,
       };
-    case "cancel":
-      return { kind: "cancel", ids: message.ids };
     case "place":
       return {
         kind: "place",

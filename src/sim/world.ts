@@ -141,7 +141,6 @@ export type Order =
       rotation: number;
       recipe?: RecipeId;
     }
-  | { kind: "cancel"; ids: readonly number[] }
   | {
       kind: "place";
       ids: readonly number[];
@@ -462,11 +461,7 @@ export function applyOrders(world: World): void {
         continue;
       }
       world.scriptAction.delete(id);
-      if (order.kind === "cancel") {
-        world.script.stop(id);
-      } else {
-        world.script.controlled(id);
-      }
+      world.script.controlled(id);
 
       if (order.kind === "move") {
         moveRobotTo(world, id, order.x, order.y, claimed);
@@ -519,11 +514,6 @@ export function applyOrders(world: World): void {
           true,
           claimed
         );
-      } else {
-        robots.clearPath(id);
-        robots.clearAction(id);
-        robots.working[id] = 0;
-        robots.state[id] = STATE_IDLE;
       }
     }
   }

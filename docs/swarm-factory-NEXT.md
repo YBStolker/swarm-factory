@@ -629,6 +629,9 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   and the `wander` order are gone, along with the robot `wander` and `waitTicks`
   state, the idle wander-goal scheduler, snapshot slots, save fields, and hash
   inputs. Idle robots now stay put until ordered or controlled by a script.
+- 2026-12-13 — The "Cancel order" control is removed. Right-clicking a point and
+  issuing a move order replaces the current action, so a dedicated cancel order
+  and its client/worker plumbing are no longer needed.
 
 ## Blocked on
 

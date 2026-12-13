@@ -73,7 +73,6 @@ export interface Client {
   setPattern(id: number, recipe: RecipeId | null): void;
   /** Takes one item from the open take interaction view. */
   takeItem(item: ItemKind): void;
-  cancelOrders(ids: readonly number[]): void;
   runScript(id: number, source: string): void;
   stopScript(id: number): void;
   writeScript(id: number, source: string): void;
@@ -439,12 +438,6 @@ export async function createClient(
         y: structure.y,
         item,
       });
-    },
-    /** Cancels executor actions for the selection. */
-    cancelOrders(ids: readonly number[]): void {
-      if (ids.length > 0) {
-        worker.postMessage({ type: "cancel", ids });
-      }
     },
     /** Compiles and starts one robot's script. */
     runScript(id: number, source: string): void {

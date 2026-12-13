@@ -109,7 +109,6 @@ export type ToWorker =
       rotation: number;
       recipe?: RecipeId;
     }
-  | { type: "cancel"; ids: readonly number[] }
   | {
       type: "place";
       ids: readonly number[];

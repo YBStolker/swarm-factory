@@ -356,7 +356,7 @@ sim worker                               main thread
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
                                           React HUD, information view, minimap
         ◀───────────────────────────────  orders: move/mine/context/take/put/
-                                          build/cancel; run/stop/write/rename
+                                          build; run/stop/write/rename
 
 lang worker
   real TypeScript parser + checker over virtual lib/api/script files
