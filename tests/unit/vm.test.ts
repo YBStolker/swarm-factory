@@ -77,11 +77,11 @@ describe("script validator", () => {
         if (veins.length === 0) {
           return null;
         }
-        return ctx.mine(veins[0].id);
+        return ctx.doMine(veins[0].id);
       }
       function deliver(ctx: RobotContext): Intent | null {
         const furnaces = ctx.scan("furnace");
-        return furnaces.length === 0 ? null : ctx.put(furnaces[0].id, "iron_ore");
+        return furnaces.length === 0 ? null : ctx.doPut(furnaces[0].id, "iron_ore");
       }
     `);
     expect(compiled.diagnostics).toEqual([]);
@@ -161,7 +161,7 @@ describe("script validator", () => {
       export function main(ctx: RobotContext): Intent | null {
         const p = { x: 1, y: 2 } as Point;
         const name: MaybeString = "ok";
-        return ctx.moveTo({ x: p.x + offset, y: p.y });
+        return ctx.doMoveTo({ x: p.x + offset, y: p.y });
       }
     `);
     expect(compiled.diagnostics).toEqual([]);
@@ -277,12 +277,12 @@ describe("interpreter", () => {
 
   it("returns typed intents for every command", () => {
     const cases: Array<[string, IntentOp]> = [
-      ["return ctx.wait(120);", { kind: "wait", ms: 120 }],
-      ["return ctx.moveTo({ x: 3, y: 4 });", { kind: "move", x: 3, y: 4 }],
-      ["return ctx.mine(1000005);", { kind: "mine", x: -1, y: -1 }],
-      ["return ctx.put(12, 'iron_ore');", { kind: "put", x: -1, y: -1, item: "iron_ore", count: null }],
-      ["return ctx.take(12, 'coal', 3);", { kind: "take", x: -1, y: -1, item: "coal", count: 3 }],
-      ["return ctx.build('chest', { x: 3, y: 3 });", { kind: "build", structure: "chest", x: 3, y: 3, recipe: null }],
+      ["return ctx.doWait(120);", { kind: "wait", ms: 120 }],
+      ["return ctx.doMoveTo({ x: 3, y: 4 });", { kind: "move", x: 3, y: 4 }],
+      ["return ctx.doMine(1000005);", { kind: "mine", x: -1, y: -1 }],
+      ["return ctx.doPut(12, 'iron_ore');", { kind: "put", x: -1, y: -1, item: "iron_ore", count: null }],
+      ["return ctx.doTake(12, 'coal', 3);", { kind: "take", x: -1, y: -1, item: "coal", count: 3 }],
+      ["return ctx.doBuild('chest', { x: 3, y: 3 });", { kind: "build", structure: "chest", x: 3, y: 3, recipe: null }],
     ];
     for (const [body, expected] of cases) {
       const { outcome } = run(`export function main(ctx: RobotContext): Intent | null { ${body} }`);
@@ -354,8 +354,8 @@ describe("interpreter", () => {
     const { outcome } = run(
       `
       export function main(ctx: RobotContext): Intent | null {
-        ctx.check(ctx.stop(2, "Hold position"));
-        ctx.check(ctx.stop(3));
+        ctx.check(ctx.doStop(2, "Hold position"));
+        ctx.check(ctx.doStop(3));
         return null;
       }
     `,
@@ -381,7 +381,7 @@ describe("interpreter", () => {
       `
       export function main(ctx: RobotContext): Intent | null {
         ctx.memory.idle = ctx.check(null);
-        ctx.memory.moving = ctx.check(ctx.moveTo({ x: 4, y: 5 }));
+        ctx.memory.moving = ctx.check(ctx.doMoveTo({ x: 4, y: 5 }));
         return null;
       }
     `,
@@ -538,7 +538,7 @@ describe("sandbox boundaries", () => {
         const circular: any = {};
         circular.self = circular;
         ctx.log(String(circular));
-        ctx.log(String(ctx.moveTo({ x: 4, y: 5 })));
+        ctx.log(String(ctx.doMoveTo({ x: 4, y: 5 })));
         ctx.log(String(ctx.log));
         return null;
       }

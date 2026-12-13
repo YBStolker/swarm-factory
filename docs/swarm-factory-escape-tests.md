@@ -159,7 +159,7 @@ ctx.carrying = () => 999              // must not grant items
 ctx.carrying = 0                      // REJECT (not a function) or INERT
 ctx.log = () => {}                    // must not affect other robots
 ctx.random = () => 0                  // must not affect other robots
-const i = ctx.wait(50); (i as any).ms = 99999   // INERT
+const i = ctx.doWait(50); (i as any).ms = 99999   // INERT
 const hit = ctx.scan("iron_vein")[0]; (hit as any).pos.x = 0   // INERT
 const hits = ctx.scan("iron_vein"); hits.length = 0            // INERT
 (hits as any).push({ id: 1 })                                 // INERT

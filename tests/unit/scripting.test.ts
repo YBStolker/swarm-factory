@@ -26,9 +26,9 @@ const MINE_AND_DELIVER = `
     }
     const vein = veins[0];
     if (!ctx.isInRange(vein.pos)) {
-      return ctx.moveTo(vein.pos);
+      return ctx.doMoveTo(vein.pos);
     }
-    return ctx.mine(vein.id);
+    return ctx.doMine(vein.id);
   }
   function deliver(ctx: RobotContext): Intent | null {
     const furnaces = ctx.scan("furnace");
@@ -37,9 +37,9 @@ const MINE_AND_DELIVER = `
     }
     const furnace = furnaces[0];
     if (!ctx.isInRange(furnace.pos)) {
-      return ctx.moveTo(furnace.pos);
+      return ctx.doMoveTo(furnace.pos);
     }
-    return ctx.put(furnace.id, "iron_ore", 1);
+    return ctx.doPut(furnace.id, "iron_ore", 1);
   }
 `;
 
@@ -262,7 +262,7 @@ describe("scripting runtime", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.wait(1000);
+        return ctx.doWait(1000);
       }`,
       "waiter",
       world.seed
@@ -336,14 +336,14 @@ describe("scripting runtime", () => {
           const furnaces = ctx.scan("furnace");
           if (furnaces.length === 0) { return null; }
           const furnace = furnaces[0];
-          if (!ctx.isInRange(furnace.pos)) { return ctx.moveTo(furnace.pos); }
-          return ctx.put(furnace.id, "iron_ore", 1);
+          if (!ctx.isInRange(furnace.pos)) { return ctx.doMoveTo(furnace.pos); }
+          return ctx.doPut(furnace.id, "iron_ore", 1);
         }
         const veins = ctx.scan("iron_vein");
         if (veins.length === 0) { return null; }
         const vein = veins[0];
-        if (!ctx.isInRange(vein.pos)) { return ctx.moveTo(vein.pos); }
-        return ctx.mine(vein.id);
+        if (!ctx.isInRange(vein.pos)) { return ctx.doMoveTo(vein.pos); }
+        return ctx.doMine(vein.id);
       }
     `;
     scripted.script.deploy([0], MINE_AND_DELIVER, "helpers", scripted.seed);
@@ -448,7 +448,7 @@ describe("scripting runtime", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.build("robot", { x: ${targetCenter.x}, y: ${targetCenter.y} });
+        return ctx.doBuild("robot", { x: ${targetCenter.x}, y: ${targetCenter.y} });
       }`,
       "builder",
       world.seed
@@ -468,7 +468,7 @@ describe("scripting runtime", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.moveTo({ x: ${scriptTarget.x}, y: ${scriptTarget.y} });
+        return ctx.doMoveTo({ x: ${scriptTarget.x}, y: ${scriptTarget.y} });
       }`,
       "wanderer",
       world.seed
@@ -775,7 +775,7 @@ describe("scripting runtime", () => {
       [0],
       `export function main(ctx: RobotContext): Intent | null {
         const hub = ctx.scan("hub")[0];
-        return hub === undefined ? null : ctx.put(hub.id);
+        return hub === undefined ? null : ctx.doPut(hub.id);
       }`,
       "put-all",
       world.seed
@@ -806,7 +806,7 @@ describe("scripting runtime", () => {
       `export function main(ctx: RobotContext): Intent | null {
         const bench = ctx.scan("workbench")[0];
         if (bench === undefined) { return null; }
-        return ctx.setPattern(bench.id, "iron_gear");
+        return ctx.doSetPattern(bench.id, "iron_gear");
       }`,
       "pattern-setter",
       world.seed
@@ -859,7 +859,7 @@ describe("scripting runtime", () => {
       [0],
       `export function main(ctx: RobotContext): Intent | null {
         const bench = ctx.scan("workbench")[0];
-        return bench === undefined ? null : ctx.craftAt(bench.id);
+        return bench === undefined ? null : ctx.doCraftAt(bench.id);
       }`,
       "workbench-crafter",
       world.seed
@@ -900,7 +900,7 @@ describe("scripting runtime", () => {
       [0],
       `export function main(ctx: RobotContext): Intent | null {
         const bench = ctx.scan("workbench")[0];
-        return bench === undefined ? null : ctx.put(bench.id);
+        return bench === undefined ? null : ctx.doPut(bench.id);
       }`,
       "workbench-depositor",
       world.seed
@@ -960,7 +960,7 @@ describe("scripting runtime", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.wait(60000);
+        return ctx.doWait(60000);
       }`,
       "waiter",
       world.seed
@@ -970,7 +970,7 @@ describe("scripting runtime", () => {
       `export function main(ctx: RobotContext): Intent | null {
         const other = ctx.scan("robot")[0];
         if (other === undefined || !ctx.isInRange(other.pos)) { return null; }
-        return ctx.stop(other.id, "Hold position");
+        return ctx.doStop(other.id, "Hold position");
       }`,
       "stopper",
       world.seed
@@ -1000,8 +1000,8 @@ describe("scripting runtime", () => {
       [1],
       `export function main(ctx: RobotContext): Intent | null {
         const other = ctx.scan("robot")[0];
-        ctx.memory.self = ctx.check(ctx.stop(ctx.id));
-        ctx.memory.far = other === undefined ? null : ctx.check(ctx.stop(other.id));
+        ctx.memory.self = ctx.check(ctx.doStop(ctx.id));
+        ctx.memory.far = other === undefined ? null : ctx.check(ctx.doStop(other.id));
         return null;
       }`,
       "range-checker",
@@ -1073,7 +1073,7 @@ describe("scripting runtime", () => {
       export function main(ctx: RobotContext): Intent | null {
         const veins = ctx.scan("iron_vein");
         if (veins.length === 0) { return null; }
-        const result = ctx.check(ctx.mine(veins[0].id));
+        const result = ctx.check(ctx.doMine(veins[0].id));
         ctx.memory.ok = result.ok;
         ctx.memory.possible = result.possible;
         ctx.memory.reason = result.reason;
@@ -1161,7 +1161,7 @@ describe("scripting runtime", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.build("chest", { x: ${targetCenter.x}, y: ${targetCenter.y} });
+        return ctx.doBuild("chest", { x: ${targetCenter.x}, y: ${targetCenter.y} });
       }`,
       "planner",
       world.seed
@@ -1238,7 +1238,7 @@ describe("scripting runtime", () => {
       [0],
       `export function main(ctx: RobotContext): Intent | null {
         const plan = ctx.scan("plan")[0];
-        return plan === undefined ? null : ctx.construct(plan.id);
+        return plan === undefined ? null : ctx.doConstruct(plan.id);
       }`,
       "builder",
       world.seed
@@ -1262,7 +1262,7 @@ describe("scripting runtime", () => {
         }
         const veins = ctx.scan("iron_vein");
         if (veins.length > 0 && !ctx.has("iron_ore", 3)) {
-          return ctx.moveTo(veins[0].pos);
+          return ctx.doMoveTo(veins[0].pos);
         }
         return null;
       }

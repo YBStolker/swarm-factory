@@ -75,12 +75,13 @@ right-clicking removes that object from the selection. The no selection view
 holds the world panel, world
 information, and missions. The world panel holds simulation speed,
 save/load/export/import/settings, plan-placement buttons for furnace,
-assembler, workbench, and chest, and diagnostics. Placing a plan is free; scripts deliver
-the materials and construct it. Both views
-share one workspace: the information view is always docked, a single draggable
-bar sets the split, and the editor header switches between a horizontal
-(stacked) and vertical (side-by-side) orientation. The chosen layout is
-remembered in localStorage.
+assembler, workbench, and chest, and diagnostics. Placing a plan is free;
+scripts deliver the materials and construct it. Every context method that
+returns an intent is prefixed with `do`; read-only and check helpers such as
+`scan`, `check`, and `isInRange` are not. Both views share one workspace: the
+information view is always docked, a single draggable bar sets the split, and
+the editor header switches between a horizontal (stacked) and vertical
+(side-by-side) orientation. The chosen layout is remembered in localStorage.
 
 Selections are homogeneous by type. A box selects every robot inside it and
 ignores buildings and ore; if it contains no robots, it selects every building
@@ -135,10 +136,10 @@ changes.
   the same multi-tile structure. Mining takes 3s, taking 2s, putting 1s,
   constructing 2s, and building 1s, with a 0.2s floor. Robots expose `ctx.busy`
   and scan hits expose `data.busy`.
-- **Construction plans.** `ctx.build(kind, point)` places a plan, not a finished
+- **Construction plans.** `ctx.doBuild(kind, point)` places a plan, not a finished
   building. Plans occupy their tile, block other plans, and accept only the
   exact build-cost items up to their recipe amounts. Once every material is
-  delivered, `ctx.construct(id)` finishes the plan; the stored materials are
+  delivered, `ctx.doConstruct(id)` finishes the plan; the stored materials are
   consumed and the building starts working.
 - **Recipes.** Furnace: iron/copper ore → plate. Assembler: iron gear, copper
   wire, circuit. Assemblers fix their recipe at build time. Producers keep their
@@ -147,7 +148,7 @@ changes.
 - **Fuel.** Coal is 10 fuel units. Furnaces consume 1 fuel per craft;
   assemblers do not burn fuel. Coal goes to the fuel slot automatically.
 - **Crafting.** There is no player crafting. Robots hand-craft through
-  `ctx.craft(recipe)`, and assemblers automate their installed recipe. A robot
+  `ctx.doCraft(recipe)`, and assemblers automate their installed recipe. A robot
   can use inputs from its holding slot, its inventory, or storage containers in
   interaction range. Its hands must be empty or holding one of the recipe
   inputs, and the product ends up in its holding slot. Multi-unit recipes put
@@ -156,7 +157,7 @@ changes.
 - **Deconstruction.** There is no deconstruction command. Finished structures
   stay in place with their stored input, output, and fuel.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
-  2 copper wire. `ctx.build("robot", point)` pays from the building robot's
+  2 copper wire. `ctx.doBuild("robot", point)` pays from the building robot's
   cargo. New robots start idle with their own blank script, ready to be selected
   and programmed. Each new robot takes the first free human name from a fixed
   list (three female and three male per initial); names can be changed in the
@@ -170,9 +171,9 @@ changes.
   installed spaces.
 - **Starting state.** New games start with an empty nine-tile hub and three
   robots on the ring around it. The first plates come from mining iron ore and
-  hand-crafting with `ctx.craft`. Once a structure holds items, right-clicking it
+  hand-crafting with `ctx.doCraft`. Once a structure holds items, right-clicking it
   with one empty robot opens the take interaction view; with items in hand,
-  right-click the same structure to unload. Scripts use `ctx.take` and `ctx.put`
+  right-click the same structure to unload. Scripts use `ctx.doTake` and `ctx.doPut`
   for exact amounts.
 
 ## Balance
@@ -180,7 +181,7 @@ changes.
 New games start with an empty hub. Mining 6 stone funds the first furnace, then
 the furnace turns ore into plates. The base robots can carry only one item each.
 Right-clicking a stocked structure with one empty robot opens the take
-interaction view; scripts can move exact amounts with `ctx.take` and `ctx.put`.
+interaction view; scripts can move exact amounts with `ctx.doTake` and `ctx.doPut`.
 Inventory modules are the upgrade path for larger loads; the module item and
 installation UI are not in this build yet, so treat the current build order as
 work in progress. The second robot still needs a working plate/gear/circuit
@@ -200,10 +201,10 @@ is removed for good.
 
 A **workbench** has one pattern: any craftable intermediate item. Setting a
 pattern exposes its recursively expanded base resources as scannable `required`
-and `stored` lists. Deliver those items, then a robot can use `ctx.craftAt` to
+and `stored` lists. Deliver those items, then a robot can use `ctx.doCraftAt` to
 make the pattern. Crafting takes one second per recursive base-resource item;
 smelting coal is not counted. A robot can set the pattern with
-`ctx.setPattern`, or the player can choose it in the workbench selection view.
+`ctx.doSetPattern`, or the player can choose it in the workbench selection view.
 
 ## Executor
 
@@ -241,7 +242,7 @@ points; robots stop anywhere, and integer coordinates are square centres.
 step of that point's centre, and `build` uses the square containing its point
 argument. `put` can omit the item to offer
 every carried item the target accepts, and can omit the count to offer them
-all. `ctx.stop(id, message?)` stops another robot in range, clearing its path
+all. `ctx.doStop(id, message?)` stops another robot in range, clearing its path
 and current action and writing a timestamped line to its log that names the
 stopping robot and the optional message. `ctx.error(message)` halts the calling
 robot with that message; the hub selection view lists every robot stopped by an
@@ -427,7 +428,7 @@ lang worker
 
 ## M5 checklist
 
-- [x] Robot build cost paid from cargo (`ctx.build("robot", tile)`)
+- [x] Robot build cost paid from cargo (`ctx.doBuild("robot", tile)`)
 - [x] New robots spawn idle with their own blank script
 - [x] Run a saved program on the selected robot
 - [x] Local program library (localStorage)

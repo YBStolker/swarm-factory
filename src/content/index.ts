@@ -107,7 +107,7 @@ export const CONSTRUCT_TICKS = interactionTicks(2);
 /** Placing a plan or building a robot takes one interaction period. */
 export const BUILD_TICKS = interactionTicks(1);
 
-/** Everything the build tool and `ctx.build` can create; the hub is fixed. */
+/** Everything the build tool and `ctx.doBuild` can create; the hub is fixed. */
 export type BuildKind = Exclude<StructureKind, "hub"> | "robot";
 export const BUILDABLE_STRUCTURE_KINDS = STRUCTURE_KINDS.filter(
   (kind): kind is Exclude<StructureKind, "hub"> => kind !== "hub"

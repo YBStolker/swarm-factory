@@ -472,17 +472,17 @@ test("gives each robot its own editable script file", async ({ page }) => {
   const editor = page.locator(".cm-content");
   await expect(page.getByTestId("script-file")).toHaveText("Alice.ts");
   await page.getByRole("button", { name: "example: crafter" }).click();
-  await expect(editor).toContainText("ctx.craft");
+  await expect(editor).toContainText("ctx.doCraft");
 
   await clickAdam(page);
   await expect(page.getByTestId("world-panel")).toBeHidden();
   await expect(page.getByTestId("script-file")).toHaveText("Adam.ts");
   await expect(editor).toContainText("return null");
-  await expect(editor).not.toContainText("ctx.craft");
+  await expect(editor).not.toContainText("ctx.doCraft");
 
   await clickAlice(page);
   await expect(page.getByTestId("script-file")).toHaveText("Alice.ts");
-  await expect(editor).toContainText("ctx.craft");
+  await expect(editor).toContainText("ctx.doCraft");
 });
 
 test("inserts a tab character in the editor instead of moving focus", async ({
@@ -631,7 +631,7 @@ test("autocompletes ctx members after a dot", async ({ page }) => {
   const tooltip = page.locator(".cm-tooltip-autocomplete");
   await expect(tooltip).toBeVisible({ timeout: 10_000 });
   await expect(tooltip).toContainText("scan");
-  await expect(tooltip).toContainText("moveTo");
+  await expect(tooltip).toContainText("doMoveTo");
 
   // The active option uses the brighter panel accent, not one-dark's dim row.
   await expect(tooltip.locator('li[aria-selected="true"]').first()).toHaveCSS(
@@ -1033,7 +1033,7 @@ test("shows missions and settings", async ({ page }) => {
     page.getByTestId("info-view").getByTestId("missions")
   ).toContainText("Build a furnace");
   await page.getByTestId("missions").getByRole("button", { name: "hint" }).click();
-  await expect(page.getByTestId("missions")).toContainText("ctx.build");
+  await expect(page.getByTestId("missions")).toContainText("ctx.doBuild");
 
   await page.getByRole("button", { name: "settings" }).click();
   const dialog = page.getByRole("dialog", { name: "settings" });

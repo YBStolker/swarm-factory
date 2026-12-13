@@ -307,7 +307,7 @@ describe("economy", () => {
       [0],
       `export function main(ctx: RobotContext): Intent | null {
         if (ctx.carrying() === "iron_plate") { return null; }
-        return ctx.craft("iron_plate");
+        return ctx.doCraft("iron_plate");
       }`,
       "crafter",
       world.seed
@@ -331,7 +331,7 @@ describe("economy", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.craft("iron_plate");
+        return ctx.doCraft("iron_plate");
       }`,
       "held-crafter",
       world.seed
@@ -355,7 +355,7 @@ describe("economy", () => {
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
-        return ctx.craft("iron_plate");
+        return ctx.doCraft("iron_plate");
       }`,
       "blocked-crafter",
       world.seed

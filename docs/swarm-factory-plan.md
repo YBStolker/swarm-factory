@@ -31,7 +31,7 @@ Companion files in this folder:
 The API answers **how** to act on a target. The script answers **which** target,
 **when**, and **why**. No `mineNearest`, no `deliverTo`, and no `craftNearest`:
 those are the first helpers the player writes, and shipping them would remove
-the lesson. `craft(recipe)` itself is a primitive command.
+the lesson. `doCraft(recipe)` itself is a primitive command.
 
 Deliberate simplifications for MVP: no electricity, no fluids, no belts, no
 combat, no procedural generation, no tech tree UI, no multiplayer, no mods,
@@ -224,7 +224,7 @@ a robot mines and delivers unattended for 10 simulated minutes.
 
 ### M5 — Close the loop (15–20 h)
 
-- [x] Robot build cost, `build("robot", tile)` (5 h)
+- [x] Robot build cost, `doBuild("robot", tile)` (5 h)
 - [x] Apply program to selection, local program library (4 h)
 - [x] Economy tuning: robot #2 as a mid-goal, robot production as mid-goal (6 h)
 - [x] Robot renaming, memory viewer in inspector (3 h)

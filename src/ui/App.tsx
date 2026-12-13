@@ -710,8 +710,8 @@ export function App() {
                   {planKind !== null && (
                     <p className="hint" data-testid="plan-hint">
                       Click a free square to place the {planKind} plan. Then have
-                      a script deliver materials with ctx.put and finish it with
-                      ctx.construct.
+                      a script deliver materials with ctx.doPut and finish it with
+                      ctx.doConstruct.
                     </p>
                   )}
 
@@ -743,7 +743,7 @@ export function App() {
                   <p className="hint">
                     left-click select · middle-drag pan · right-click ore to mine,
                     a structure to send the crew and put cargo, or ground to move.
-                    Build through scripts with ctx.build, or place a plan with
+                    Build through scripts with ctx.doBuild, or place a plan with
                     the buttons above.
                   </p>
                 </header>
@@ -1124,7 +1124,7 @@ function Diagnostics({
 function actionFailureHelp(reason: number): string {
   switch (reason) {
     case 1:
-      return "Out of range. Stand in a free square next to it; ctx.mine does not walk.";
+      return "Out of range. Stand in a free square next to it; ctx.doMine does not walk.";
     case 2:
       return "No target there. The resource may be empty or the structure removed.";
     case 3:

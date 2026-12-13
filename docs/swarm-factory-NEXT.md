@@ -41,7 +41,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 
 ## M5 definition of done (met)
 
-- `ctx.build("robot", tile)` walks to the tile, consumes the robot cost from
+- `ctx.doBuild("robot", tile)` walks to the tile, consumes the robot cost from
   cargo, and spawns an idle scriptless robot.
 - The build tool can place a robot from selected robot cargo.
 - Saved programs can be applied directly to the current selection; the local
@@ -83,7 +83,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   their exact build cost, and become working buildings when a robot finishes
   them. Deconstruction refunds a finished building's cost but destroys stored
   contents; cancelling a plan loses delivered materials.
-- Robot hand-crafting through `ctx.craft`, using hands, inventory, or storage
+- Robot hand-crafting through `ctx.doCraft`, using hands, inventory, or storage
   containers in range. The product lands in the holding slot.
 - Manual tools for mine/harvest, put, take, and deconstruct, plus direct
   structure deposit/collect.
@@ -176,7 +176,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - 2026-12-12 — `ctx.scan("plan")` returns construction plans as their own scan
   kind. Each plan hit has `kind: "plan"` and `data` with the planned structure
   (`kind`), exact `required` build cost, currently `stored` materials,
-  `complete`, and `busy`. The hit id works with `ctx.construct`. Scanning a
+  `complete`, and `busy`. The hit id works with `ctx.doConstruct`. Scanning a
   structure kind such as `"drill"` still returns drill plans with `data.plan`
   true.
 - 2026-12-12 — The world panel (title, speed, save/load/export/import/settings,
@@ -210,14 +210,14 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - 2026-12-13 — Hovering a function or property in the script editor asks the
   TypeScript language service for quick info and shows the signature and JSDoc
   in a tooltip. The tooltip hides when the buffer changes.
-- 2026-12-13 — `ctx.put(id, item?, n?)` can omit the item to put every carried
+- 2026-12-13 — `ctx.doPut(id, item?, n?)` can omit the item to put every carried
   item the target accepts, and can omit the count to offer every carried unit.
   Items the target does not accept stay in the robot.
 - 2026-12-13 — Drills are removed. Ore is mined only by robot actions and
   scripts. The opening mission is now "Build a furnace", and the smelting
   mission only asks for a plate. Structures can no longer be placed on ore;
   save validation rejects old saves that contain drills.
-- 2026-12-13 — `ctx.stop(id, message?)` stops another robot in interaction
+- 2026-12-13 — `ctx.doStop(id, message?)` stops another robot in interaction
   range. It clears the target's script status, path, current action, and manual
   orders, and appends a timestamped line to the target's log naming the caller
   and the optional message. Stopping an already stopped robot is a no-op. The
@@ -241,8 +241,8 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   ore selection views are informational: withdraw, deposit, collect, construct,
   and deconstruct buttons are gone. Manual build buttons, build mode, plan
   placement, and robot production are also removed; building, plan funding, and
-  robot production are left to scripts through `ctx.build`, `ctx.put`,
-  `ctx.take`, and `ctx.construct`.
+  robot production are left to scripts through `ctx.doBuild`, `ctx.doPut`,
+  `ctx.doTake`, and `ctx.doConstruct`.
 - 2026-12-13 — With one empty robot selected, right-clicking a structure with
   takeable items moves the robot there and replaces the robot selection view
   with the take interaction view. It lists storage contents, plan input, or
@@ -281,10 +281,14 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   `stone_vein`, block movement and placement, and persist in saves.
 - 2026-12-13 — A furnace now costs 6 stone instead of 6 iron plate, so the
   opening mission starts by mining stone rather than hand-crafting plates.
+- 2026-12-13 — Every `ctx` method that returns an Intent now uses a `do` prefix:
+  `doWait`, `doMoveTo`, `doMine`, `doPut`, `doTake`, `doBuild`, `doConstruct`,
+  `doCraft`, `doStop`, `doSetPattern`, and `doCraftAt`. Helpers that do not
+  return an intent keep their names.
 - 2026-12-13 — The workbench costs 4 stone and 6 iron plate. Each bench stores
   one pattern, set by the player in its selection view or by a robot with
-  `ctx.setPattern`. A pattern exposes recursively expanded base resources as
-  scan `required` / `stored`, and `ctx.craftAt` consumes them to put the product
+  `ctx.doSetPattern`. A pattern exposes recursively expanded base resources as
+  scan `required` / `stored`, and `ctx.doCraftAt` consumes them to put the product
   in the robot. The craft takes one second per recursive base-resource unit;
   coal is excluded.
 - 2026-12-13 — The no selection view has plan-placement buttons for every
@@ -311,7 +315,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   naming always picks the first name not currently used. Legacy `robot N` names
   are upgraded on restore.
 - 2026-12-12 — Movement is now continuous and independent of the hex grid.
-  Move orders and `ctx.moveTo` take exact points, robots stop there, and A*
+  Move orders and `ctx.doMoveTo` take exact points, robots stop there, and A*
   remains only an internal route planner around blocked hexes. Interaction is
   still hex-based: using a structure or vein requires standing in an entirely
   free adjacent hex, so a single-hex structure serves at most six robots from
@@ -389,14 +393,14 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   `ctx.check(intent | null)` returns `{ possible, reason }` using the same
   validation as the executor without issuing the action.
 - 2026-12-06 — Structures are now built in two stages. Player placement and
-  `ctx.build(kind, tile)` create a plan; plans block their tiles and store only
+  `ctx.doBuild(kind, tile)` create a plan; plans block their tiles and store only
   the exact build-cost item counts, capped per item. Materials are delivered by
   robots or player deposit orders. A robot in range finishes a complete plan
-  with `ctx.construct(id)` or the target panel's Build action, consuming the
+  with `ctx.doConstruct(id)` or the target panel's Build action, consuming the
   stored cost and activating the building. Cancelling a plan loses delivered
   materials. Save schema is version 6.
 - 2026-12-06 — Player crafting and the recipe browser were removed. Crafting is
-  performed by robots through `ctx.craft(recipe)` or by assemblers. A robot can
+  performed by robots through `ctx.doCraft(recipe)` or by assemblers. A robot can
   draw recipe inputs from its holding slot, its inventory, and any storage
   container within interaction range. It must have empty hands or hold an input
   of that recipe, and it finishes holding the product. Hand-crafting ignores
@@ -535,7 +539,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - 2026-11-28 — `nearest`/`nearestMachine` replaced by `scan(kind)`, which
   returns every object of that kind within the scanner's own `scanRadius`.
   Range is a robot stat, never a script argument.
-- 2026-11-28 — `mine(id)` no longer walks. It fails with "out of range" unless
+- 2026-11-28 — `doMine(id)` no longer walks. It fails with "out of range" unless
   the vein is within `ctx.interactRadius`; the script must `moveTo` first.
   `isInRange(id)` answers the same test, so scripts can check before acting.
 - 2026-11-28 — `mineRadius` renamed to `interactRadius`, because `isInRange`
@@ -586,7 +590,7 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   Movement is straight-line at a constant speed, so the drawn circle and the
   tested radius are the same shape.
 - 2026-11-28 — `ctx.tick` removed. `ctx.time` is the only clock and is in
-  milliseconds since world creation, so it survives save/load. `wait(ms)` and
+  milliseconds since world creation, so it survives save/load. `doWait(ms)` and
   `RunningAction.elapsed` (was `since`) follow the same unit. Ticks remain an
   engine detail — fixed timestep is still how determinism works — but nothing
   in the scripting API counts them.

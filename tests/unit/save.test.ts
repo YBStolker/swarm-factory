@@ -30,9 +30,9 @@ const MINER = `
     }
     const vein = veins[0];
     if (!ctx.isInRange(vein.pos)) {
-      return ctx.moveTo(vein.pos);
+      return ctx.doMoveTo(vein.pos);
     }
-    return ctx.mine(vein.id);
+    return ctx.doMine(vein.id);
   }
 `;
 

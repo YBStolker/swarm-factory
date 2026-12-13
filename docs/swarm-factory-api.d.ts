@@ -27,9 +27,9 @@
  *     }
  *     const vein = veins[0];
  *     if (!ctx.isInRange(vein.pos)) {
- *       return ctx.moveTo(vein.pos);
+ *       return ctx.doMoveTo(vein.pos);
  *     }
- *     return ctx.mine(vein.id);
+ *     return ctx.doMine(vein.id);
  *   }
  *
  *   function deliver(ctx: RobotContext): Intent | null {
@@ -37,7 +37,7 @@
  *     if (furnaces.length === 0) {
  *       return null;
  *     }
- *     return ctx.put(furnaces[0].id, "iron_ore");
+ *     return ctx.doPut(furnaces[0].id, "iron_ore");
  *   }
  *
  * Helpers are encouraged, not merely tolerated. Extracting repeated logic into
@@ -88,10 +88,10 @@
  * Items are the only kind with no presence in the world. An item exists as a
  * count inside a robot or a structure — there is no id for "the 30 iron ore in
  * your cargo", because there is nothing in the world to point at. So scan
- * takes a WorldKind (structures, entities, resources), while put and take take
- * an ItemKind: you act on a structure by id and name the cargo by kind.
+ * takes a WorldKind (structures, entities, resources), while doPut and doTake
+ * take an ItemKind: you act on a structure by id and name the cargo by kind.
  *
- * scan("iron_vein") finds deposits. mine(id) yields the item the vein holds:
+ * scan("iron_vein") finds deposits. doMine(id) yields the item the vein holds:
  *
  *   iron_vein    -> iron_ore
  *   copper_vein  -> copper_ore
@@ -122,7 +122,7 @@
  * single-tile structure has eight neighbouring approach squares, but only one
  * busy flag: one robot interacts at a time and the others wait. ctx.pos is the
  * robot's exact position; scan hits carry exact positions too, so
- * moveTo(hit.pos) walks to the object.
+ * doMoveTo(hit.pos) walks to the object.
  *
  * The grid is square. Tile (x, y) is centred exactly at position (x, y), so
  * integer coordinates are square centres and the square spans x ± 0.5. This is
@@ -154,7 +154,7 @@
  * the current ore and the vein's original capacity. Veins near the hub
  * are single tiles; their size grows with distance, up to seven tiles at the
  * map edge. A multi-tile structure's `pos` is likewise the nearest covered
- * square centre; a robot's `pos` is its exact position. `moveTo(hit.pos)`
+ * square centre; a robot's `pos` is its exact position. `doMoveTo(hit.pos)`
  * therefore walks to the object.
  *
  * `scan("plan")` returns only construction plans. A plan hit's `kind` is
@@ -265,22 +265,22 @@
  * structure. A square is free when it has no other robot in it (or walking into
  * it) and no blocking terrain or structure.
  *
- * mine(), put(), take(), construct(), and stop() refuse to act when the robot
+ * doMine(), doPut(), doTake(), doConstruct(), and doStop() refuse to act when the robot
  * is not in such a square, and fail with "out of range". They do not walk for
  * you. isInRange(point) asks the executor's own question, so a script can look
  * before it leaps:
  *
  *   if (!ctx.isInRange(vein.pos)) {
- *     return ctx.moveTo(vein.pos);
+ *     return ctx.doMoveTo(vein.pos);
  *   }
- *   return ctx.mine(vein.id);
+ *   return ctx.doMine(vein.id);
  *
  * So a script that wants to mine says so over several evaluations:
  *
- *   call 1      isInRange is false  ->  return ctx.moveTo(vein.pos)
- *   call 2      isInRange is false  ->  return ctx.moveTo(vein.pos)
+ *   call 1      isInRange is false  ->  return ctx.doMoveTo(vein.pos)
+ *   call 2      isInRange is false  ->  return ctx.doMoveTo(vein.pos)
  *   ...
- *   call 7      isInRange is true   ->  return ctx.mine(vein.id)
+ *   call 7      isInRange is true   ->  return ctx.doMine(vein.id)
  *
  * That is not boilerplate to be hidden. It is the central habit the game
  * teaches: look at the world, decide what to do right now, let the simulation
@@ -310,18 +310,19 @@
  * THE DESIGN RULE: THE API ANSWERS "HOW", THE SCRIPT ANSWERS "WHAT"
  *
  * Every command takes an explicit target. The script decides which target to
- * act on, in what order, and under what conditions.
+ * act on, in what order, and under what conditions. Every method that returns
+ * an Intent starts with `do`; read-only and check helpers do not.
  *
- *   moveTo(point)       walk to a point and stop there
- *   mine(id)            mine a resource you are already in range of
- *   put(id, item?)      insert carried items into a structure in range
- *   take(id, item)      withdraw items from a structure in range
- *   build(kind, point)  place a construction plan on the containing square
- *   construct(id)       finish a fully supplied construction plan
- *   craft(recipe)       hand-craft from reachable inputs, holding the product
- *   setPattern(id, item) set the item a workbench can make
- *   craftAt(id)         craft the workbench pattern from its delivered resources
- *   stop(id, message?)  stop another robot in range and log who did it
+ *   doMoveTo(point)       walk to a point and stop there
+ *   doMine(id)            mine a resource you are already in range of
+ *   doPut(id, item?)      insert carried items into a structure in range
+ *   doTake(id, item)      withdraw items from a structure in range
+ *   doBuild(kind, point)  place a construction plan on the containing square
+ *   doConstruct(id)       finish a fully supplied construction plan
+ *   doCraft(recipe)       hand-craft from reachable inputs, holding the product
+ *   doSetPattern(id, item) set the item a workbench can make
+ *   doCraftAt(id)         craft the workbench pattern from its delivered resources
+ *   doStop(id, message?)  stop another robot in range and log who did it
  *
  * Nothing takes a "nearest" or "best" shortcut. scan gives you the list;
  * choosing from it is the script's job. That is why there is no mineNearest,
@@ -330,7 +331,7 @@
  * Furnaces and assemblers run themselves. A furnace smelts whatever ore is in
  * its input buffer. An assembler runs the recipe it was built with. A workbench
  * is different: a robot sets its pattern, delivers the recursive base
- * resources, and calls craftAt to perform the craft. Coal placed into a furnace
+ * resources, and calls doCraftAt to perform the craft. Coal placed into a furnace
  * goes to its fuel slot automatically.
  *
  * ===========================================================================
@@ -422,7 +423,7 @@ type WorldKind = StructureKind | EntityKind | ResourceKind | "plan";
 type ObjectId = number;
 
 /**
- * What build() can create: structures and entities, never items, veins, or the
+ * What doBuild() can create: structures and entities, never items, veins, or the
  * fixed starting hub.
  */
 type BuildKind = Exclude<StructureKind, "hub"> | EntityKind;
@@ -689,7 +690,7 @@ interface RobotContext {
    * True when the robot stands in an entirely free square adjacent to the
    * point's square and its centre is within ctx.interactRadius (one square
    * step) of that square's centre. That is the same test the executor applies
-   * before mine(), put(), take(), construct(), or stop() will run. It does not
+   * before doMine(), doPut(), doTake(), doConstruct(), or doStop() will run. It does not
    * test whether the target tile is busy; inspect the scan hit's data.busy for
    * that. A single-tile structure has eight approach squares but only one busy
    * flag, so one robot interacts at a time. Returns false for a point outside
@@ -705,7 +706,7 @@ interface RobotContext {
   // command keeps running until it completes, fails, or is replaced.
   //
   // Commands are atomic: none walks toward its target. If the target is out of
-  // interaction range the command fails with "out of range"; call moveTo first.
+  // interaction range the command fails with "out of range"; call doMoveTo first.
   // Use check() to test an intent without issuing it.
 
   /**
@@ -717,7 +718,7 @@ interface RobotContext {
   check(intent: Intent | null): CheckResult;
 
   /** Stand still for a number of milliseconds, rounded up to a sim step. */
-  wait(ms: number): Intent;
+  doWait(ms: number): Intent;
 
   /**
    * Walk to an exact point. Robots move continuously, so the robot stops where
@@ -725,7 +726,7 @@ interface RobotContext {
    * fractional point stops inside or between squares. Fails if unreachable.
    * Other robots never block it; a crowd only slows it down.
    */
-  moveTo(point: Point): Intent;
+  doMoveTo(point: Point): Intent;
 
   /**
    * Mine a resource you are already in range of. Requires the robot to stand in
@@ -735,7 +736,7 @@ interface RobotContext {
    * in the holding slot and inventory. Fails if the robot is full or the
    * resource is exhausted.
    */
-  mine(id: ObjectId): Intent;
+  doMine(id: ObjectId): Intent;
 
   /**
    * Insert carried items into a structure already in interaction range. Omit
@@ -743,29 +744,29 @@ interface RobotContext {
    * accept stay in the robot. `n` defaults to all carried units. Coal goes to
    * the fuel slot. Fails outside range or when the structure is full.
    */
-  put(id: ObjectId, item?: ItemKind, n?: number): Intent;
+  doPut(id: ObjectId, item?: ItemKind, n?: number): Intent;
 
   /**
    * Withdraw up to n (default: as much as fits) from a structure or plan in
    * range. Storage uses its contents, producers use their output buffer, and a
    * plan uses the materials delivered to it.
    */
-  take(id: ObjectId, item: ItemKind, n?: number): Intent;
+  doTake(id: ObjectId, item: ItemKind, n?: number): Intent;
 
   /**
    * Place a construction plan at the square containing the point, or build a
    * robot directly from carried items. Plans are free to place; supplying their
-   * exact build cost and then calling construct finishes them. Assembler plans
+   * exact build cost and then calling doConstruct finishes them. Assembler plans
    * require a recipe.
    */
-  build(kind: BuildKind, point: Point, recipe?: RecipeId): Intent;
+  doBuild(kind: BuildKind, point: Point, recipe?: RecipeId): Intent;
 
   /**
    * Finish a fully supplied construction plan in interaction range. Requires a
    * free adjacent square within one square step of the plan; fails while the
    * plan is missing materials or the robot is out of range.
    */
-  construct(id: ObjectId): Intent;
+  doConstruct(id: ObjectId): Intent;
 
   /**
    * Hand-craft a recipe. The robot must reach every input through its holding
@@ -776,14 +777,14 @@ interface RobotContext {
    * inventory space. Hand-crafting ignores station and fuel requirements;
    * assemblers remain the automated option.
    */
-  craft(recipe: RecipeId): Intent;
+  doCraft(recipe: RecipeId): Intent;
 
   /**
    * Set the pattern of a workbench in interaction range. The item must have a
    * recipe; only one pattern can be set per workbench. Changing the pattern
    * keeps any resources already delivered.
    */
-  setPattern(id: ObjectId, item: ItemKind): Intent;
+  doSetPattern(id: ObjectId, item: ItemKind): Intent;
 
   /**
    * Craft the workbench's current pattern from the resources delivered to it.
@@ -791,7 +792,7 @@ interface RobotContext {
    * must have room for the product. Crafting takes one second per recursive
    * base-resource item; coal is never counted.
    */
-  craftAt(id: ObjectId): Intent;
+  doCraftAt(id: ObjectId): Intent;
 
   /**
    * Stop another robot. Your robot must stand in an entirely free square
@@ -802,7 +803,7 @@ interface RobotContext {
    * `"no target"` for an invalid id or your own robot, and `"out of range"`
    * otherwise.
    */
-  stop(id: ObjectId, message?: string): Intent;
+  doStop(id: ObjectId, message?: string): Intent;
 
   /**
    * Stop this robot with a script error carrying the message. The robot's

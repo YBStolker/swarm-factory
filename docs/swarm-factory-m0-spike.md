@@ -59,10 +59,10 @@ type Ctx = {
   scan(kind: "iron_vein" | "furnace"): Hit[];        // nearest first, empty if none
   isInRange(id: number): boolean;
   distanceTo(tile: { x: number; y: number }): number;
-  moveTo(tile: { x: number; y: number }): Intent;
-  mine(id: number): Intent;                          // fails if out of range
-  put(id: number, item: "iron_ore", n?: number): Intent;
-  wait(ms: number): Intent;
+  doMoveTo(tile: { x: number; y: number }): Intent;
+  doMine(id: number): Intent;                          // fails if out of range
+  doPut(id: number, item: "iron_ore", n?: number): Intent;
+  doWait(ms: number): Intent;
 };
 ```
 
@@ -77,9 +77,9 @@ function main(ctx) {
   }
   const vein = veins[0];
   if (!ctx.isInRange(vein.id)) {
-    return ctx.moveTo(vein.pos);
+    return ctx.doMoveTo(vein.pos);
   }
-  return ctx.mine(vein.id);
+  return ctx.doMine(vein.id);
 }
 ```
 
@@ -91,7 +91,7 @@ function main(ctx) {
     if (furnaces.length === 0) {
       return null;
     }
-    return ctx.put(furnaces[0].id, "iron_ore");
+    return ctx.doPut(furnaces[0].id, "iron_ore");
   }
   const veins = ctx.scan("iron_vein");
   if (veins.length === 0) {
@@ -99,9 +99,9 @@ function main(ctx) {
   }
   const vein = veins[0];
   if (!ctx.isInRange(vein.id)) {
-    return ctx.moveTo(vein.pos);
+    return ctx.doMoveTo(vein.pos);
   }
-  return ctx.mine(vein.id);
+  return ctx.doMine(vein.id);
 }
 ```
 
@@ -113,14 +113,14 @@ function main(ctx) {
     ctx.memory.trips++;
   }
   if (ctx.memory.trips > 5) {
-    return ctx.wait(2000);   // go idle for 2 s after 5 trips
+    return ctx.doWait(2000);   // go idle for 2 s after 5 trips
   }
   if (ctx.carrying("iron_ore") > 0) {
     const furnaces = ctx.scan("furnace");
     if (furnaces.length === 0) {
       return null;
     }
-    return ctx.put(furnaces[0].id, "iron_ore");
+    return ctx.doPut(furnaces[0].id, "iron_ore");
   }
   const veins = ctx.scan("iron_vein");
   if (veins.length === 0) {
@@ -128,9 +128,9 @@ function main(ctx) {
   }
   const vein = veins[0];
   if (!ctx.isInRange(vein.id)) {
-    return ctx.moveTo(vein.pos);
+    return ctx.doMoveTo(vein.pos);
   }
-  return ctx.mine(vein.id);
+  return ctx.doMine(vein.id);
 }
 ```
 
@@ -143,9 +143,9 @@ function mineNearest(ctx) {
   }
   const vein = veins[0];
   if (!ctx.isInRange(vein.id)) {
-    return ctx.moveTo(vein.pos);
+    return ctx.doMoveTo(vein.pos);
   }
-  return ctx.mine(vein.id);
+  return ctx.doMine(vein.id);
 }
 
 function deliver(ctx) {
@@ -153,7 +153,7 @@ function deliver(ctx) {
   if (furnaces.length === 0) {
     return null;
   }
-  return ctx.put(furnaces[0].id, "iron_ore");
+  return ctx.doPut(furnaces[0].id, "iron_ore");
 }
 
 function main(ctx) {
@@ -181,9 +181,9 @@ function mineRichest(ctx) {
     return null;
   }
   if (!ctx.isInRange(best.id)) {
-    return ctx.moveTo(best.pos);
+    return ctx.doMoveTo(best.pos);
   }
-  return ctx.mine(best.id);
+  return ctx.doMine(best.id);
 }
 ```
 

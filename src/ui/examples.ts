@@ -16,9 +16,9 @@ function mineNearest(ctx: RobotContext): Intent | null {
   }
   const vein = veins[0];
   if (!ctx.isInRange(vein.pos)) {
-    return ctx.moveTo(vein.pos);
+    return ctx.doMoveTo(vein.pos);
   }
-  return ctx.mine(vein.id);
+  return ctx.doMine(vein.id);
 }
 
 function deliver(ctx: RobotContext): Intent | null {
@@ -28,9 +28,9 @@ function deliver(ctx: RobotContext): Intent | null {
   }
   const furnace = furnaces[0];
   if (!ctx.isInRange(furnace.pos)) {
-    return ctx.moveTo(furnace.pos);
+    return ctx.doMoveTo(furnace.pos);
   }
-  return ctx.put(furnace.id, "iron_ore", 1);
+  return ctx.doPut(furnace.id, "iron_ore", 1);
 }
 `.trim();
 
@@ -41,7 +41,7 @@ export function main(ctx: RobotContext): Intent | null {
   if (ctx.carrying() === "iron_plate") {
     return null;
   }
-  return ctx.craft("iron_plate");
+  return ctx.doCraft("iron_plate");
 }
 `.trim();
 

@@ -129,7 +129,7 @@ export function createContext(host: ScriptHost): ScriptObject {
         ]);
       }
       if (!(value instanceof ScriptIntent)) {
-        interpreter.halt("check expects an Intent returned by a ctx command, or null");
+        interpreter.halt("check expects an Intent returned by a ctx do* command, or null");
       }
       const intent = value as ScriptIntent;
       const result = host.check(intent.op);
@@ -140,27 +140,27 @@ export function createContext(host: ScriptHost): ScriptObject {
       ]);
     })
   );
-  context.props.set("wait", new ScriptNative("wait", (interpreter, args) => {
-    const ms = Math.max(0, Math.min(60_000, interpreter.number(args[0] ?? 0, "wait")));
+  context.props.set("doWait", new ScriptNative("doWait", (interpreter, args) => {
+    const ms = Math.max(0, Math.min(60_000, interpreter.number(args[0] ?? 0, "doWait")));
     return host.intent({ kind: "wait", ms });
   }));
-  context.props.set("moveTo", new ScriptNative("moveTo", (interpreter, args) => {
-    const point = pointArg(interpreter, args[0], "moveTo");
+  context.props.set("doMoveTo", new ScriptNative("doMoveTo", (interpreter, args) => {
+    const point = pointArg(interpreter, args[0], "doMoveTo");
     return host.intent({ kind: "move", x: point.x, y: point.y });
   }));
-  context.props.set("mine", new ScriptNative("mine", (interpreter, args) => {
-    const id = interpreter.number(args[0], "mine");
+  context.props.set("doMine", new ScriptNative("doMine", (interpreter, args) => {
+    const id = interpreter.number(args[0], "doMine");
     const tile = host.resourceTile(id);
     return host.intent({ kind: "mine", x: tile?.x ?? -1, y: tile?.y ?? -1 });
   }));
   /** Builds a put intent; omitted item/count mean all carried and all legal. */
-  context.props.set("put", new ScriptNative("put", (interpreter, args) => {
-    const id = interpreter.number(args[0], "put");
+  context.props.set("doPut", new ScriptNative("doPut", (interpreter, args) => {
+    const id = interpreter.number(args[0], "doPut");
     const item =
       args[1] === undefined || args[1] === null
         ? null
-        : itemArg(interpreter, args[1], "put");
-    const count = optionalCount(interpreter, args[2], "put");
+        : itemArg(interpreter, args[1], "doPut");
+    const count = optionalCount(interpreter, args[2], "doPut");
     const tile = host.structureTile(id);
     return host.intent({
       kind: "put",
@@ -171,10 +171,10 @@ export function createContext(host: ScriptHost): ScriptObject {
     });
   }));
   /** Builds a take intent; the executor enforces range and capacity. */
-  context.props.set("take", new ScriptNative("take", (interpreter, args) => {
-    const id = interpreter.number(args[0], "take");
-    const item = itemArg(interpreter, args[1], "take");
-    const count = optionalCount(interpreter, args[2], "take");
+  context.props.set("doTake", new ScriptNative("doTake", (interpreter, args) => {
+    const id = interpreter.number(args[0], "doTake");
+    const item = itemArg(interpreter, args[1], "doTake");
+    const count = optionalCount(interpreter, args[2], "doTake");
     const tile = host.structureTile(id);
     return host.intent({
       kind: "take",
@@ -185,12 +185,12 @@ export function createContext(host: ScriptHost): ScriptObject {
     });
   }));
   /** Builds a placement intent for a plan or a robot spawn. */
-  context.props.set("build", new ScriptNative("build", (interpreter, args) => {
-    const kind = interpreter.string(args[0], "build");
+  context.props.set("doBuild", new ScriptNative("doBuild", (interpreter, args) => {
+    const kind = interpreter.string(args[0], "doBuild");
     if (!isBuildKind(kind)) {
       interpreter.halt(`build cannot create \`${kind}\`; pass a structure or "robot"`);
     }
-    const point = pointArg(interpreter, args[1], "build");
+    const point = pointArg(interpreter, args[1], "doBuild");
     const tile = hexTileAt(point.x, point.y);
     const recipe = optionalRecipe(interpreter, args[2]);
     return host.intent({
@@ -202,23 +202,23 @@ export function createContext(host: ScriptHost): ScriptObject {
     });
   }));
   /** Builds a hand-craft intent; validation happens in the executor. */
-  context.props.set("craft", new ScriptNative("craft", (interpreter, args) => {
-    const recipe = interpreter.string(args[0], "craft");
+  context.props.set("doCraft", new ScriptNative("doCraft", (interpreter, args) => {
+    const recipe = interpreter.string(args[0], "doCraft");
     if (RECIPES_BY_ID[recipe as RecipeId] === undefined) {
-      interpreter.halt(`craft expects a recipe id such as "iron_plate"`);
+      interpreter.halt(`doCraft expects a recipe id such as "iron_plate"`);
     }
     return host.intent({ kind: "craft", recipe });
   }));
   /** Sets the craftable pattern on a workbench in range. */
   context.props.set(
-    "setPattern",
-    new ScriptNative("setPattern", (interpreter, args) => {
-      const id = interpreter.number(args[0], "setPattern");
-      const item = interpreter.string(args[1], "setPattern");
+    "doSetPattern",
+    new ScriptNative("doSetPattern", (interpreter, args) => {
+      const id = interpreter.number(args[0], "doSetPattern");
+      const item = interpreter.string(args[1], "doSetPattern");
       const recipe = RECIPES_BY_ID[item as RecipeId];
       if (recipe === undefined || recipe.output !== item) {
         interpreter.halt(
-          `setPattern expects a craftable item such as "iron_gear"`
+          `doSetPattern expects a craftable item such as "iron_gear"`
         );
       }
       const tile = host.structureTile(id);
@@ -232,9 +232,9 @@ export function createContext(host: ScriptHost): ScriptObject {
   );
   /** Builds an intent to craft the current workbench pattern. */
   context.props.set(
-    "craftAt",
-    new ScriptNative("craftAt", (interpreter, args) => {
-      const id = interpreter.number(args[0], "craftAt");
+    "doCraftAt",
+    new ScriptNative("doCraftAt", (interpreter, args) => {
+      const id = interpreter.number(args[0], "doCraftAt");
       const tile = host.structureTile(id);
       return host.intent({
         kind: "craftAt",
@@ -245,9 +245,9 @@ export function createContext(host: ScriptHost): ScriptObject {
   );
   /** Builds an intent to finish an already supplied construction plan. */
   context.props.set(
-    "construct",
-    new ScriptNative("construct", (interpreter, args) => {
-      const id = interpreter.number(args[0], "construct");
+    "doConstruct",
+    new ScriptNative("doConstruct", (interpreter, args) => {
+      const id = interpreter.number(args[0], "doConstruct");
       const tile = host.structureTile(id);
       return host.intent({
         kind: "construct",
@@ -258,13 +258,13 @@ export function createContext(host: ScriptHost): ScriptObject {
   );
   /** Builds an intent to stop another robot; validation happens in the executor. */
   context.props.set(
-    "stop",
-    new ScriptNative("stop", (interpreter, args) => {
-      const target = interpreter.number(args[0], "stop");
+    "doStop",
+    new ScriptNative("doStop", (interpreter, args) => {
+      const target = interpreter.number(args[0], "doStop");
       const message =
         args[1] === undefined || args[1] === null
           ? null
-          : interpreter.string(args[1], "stop");
+          : interpreter.string(args[1], "doStop");
       return host.intent({ kind: "stop", target, message });
     })
   );
@@ -309,7 +309,7 @@ function optionalRecipe(
     return null;
   }
   if (typeof value !== "string" || RECIPES_BY_ID[value as RecipeId] === undefined) {
-    interpreter.halt("build expects a recipe id such as \"iron_gear\"");
+    interpreter.halt("doBuild expects a recipe id such as \"iron_gear\"");
   }
   return value as RecipeId;
 }

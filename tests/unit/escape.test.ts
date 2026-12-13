@@ -196,7 +196,7 @@ describe("escape suite", () => {
       "ctx.carrying = 0;",
       "ctx.log = () => {};",
       "ctx.random = () => 0;",
-      "const i = ctx.wait(50); (i as any).ms = 99999;",
+      "const i = ctx.doWait(50); (i as any).ms = 99999;",
     ];
     for (const probe of probes) {
       const result = classify(main(probe));

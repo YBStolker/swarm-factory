@@ -32,7 +32,7 @@ export const MISSIONS: readonly Mission[] = [
     id: "build",
     title: "Build a furnace",
     objective: "Place, supply, and finish a furnace with a script.",
-    hint: "The hub starts empty: mine 6 stone, then ctx.build('furnace', point), put the stone into the plan, and ctx.construct.",
+    hint: "The hub starts empty: mine 6 stone, then ctx.doBuild('furnace', point), put the stone into the plan, and ctx.doConstruct.",
     check: (context) =>
       anyStructure(context.world, "furnace", (structure) => !structure.plan),
   },
@@ -40,7 +40,7 @@ export const MISSIONS: readonly Mission[] = [
     id: "smelt",
     title: "Smelt a plate",
     objective: "Use a script to turn ore into a plate.",
-    hint: "Put iron ore and coal with ctx.put, wait, then ctx.take(furnace.id, 'iron_plate').",
+    hint: "Put iron ore and coal with ctx.doPut, wait, then ctx.doTake(furnace.id, 'iron_plate').",
     check: (context) =>
       anyStructure(
         context.world,
@@ -61,7 +61,7 @@ export const MISSIONS: readonly Mission[] = [
     id: "assembler",
     title: "Build an assembler",
     objective: "Place an assembler with a script and choose a recipe.",
-    hint: "ctx.build('assembler', point, 'iron_gear'), supply its cost with ctx.put, then ctx.construct.",
+    hint: "ctx.doBuild('assembler', point, 'iron_gear'), supply its cost with ctx.doPut, then ctx.doConstruct.",
     check: (context) =>
       anyStructure(
         context.world,
@@ -73,7 +73,7 @@ export const MISSIONS: readonly Mission[] = [
     id: "swarm",
     title: "Grow the swarm",
     objective: "Build another robot with a script.",
-    hint: "ctx.build('robot', point) spends carried parts. More cost 8 iron plate, 4 iron gear, 1 circuit, and 2 copper wire.",
+    hint: "ctx.doBuild('robot', point) spends carried parts. More cost 8 iron plate, 4 iron gear, 1 circuit, and 2 copper wire.",
     check: (context) => context.entities >= 4,
   },
 ];

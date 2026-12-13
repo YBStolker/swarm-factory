@@ -18,7 +18,7 @@ like. Each robot gets its own module instance, so top-level state and
 `ctx.memory` belong to that robot alone.
 
 - **Mine by hand and build with scripts** using construction plans, material
-  delivery through `ctx.put`, and `ctx.construct`.
+  delivery through `ctx.doPut`, and `ctx.doConstruct`.
 - **Program the swarm** with a sandboxed TypeScript subset: helpers, closures,
   arrays, `Map`/`Set`, logs, and seeded randomness.
 - **Set workbench patterns** for intermediate items, deliver their recursive
