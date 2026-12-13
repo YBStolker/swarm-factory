@@ -1043,16 +1043,13 @@ describe("economy", () => {
     expect(resourceAmount(world, tile.x, tile.y)).toBe(0);
   });
 
-  it("regenerates ore slowly up to its maximum", () => {
+  it("does not regenerate ore", () => {
     const world = createWorld(33, 1);
     const ore = world.ores[0];
-    ore.amount = ore.max - 1;
-    ore.regen = 0;
+    ore.amount = 1;
 
-    run(world, 99);
-    expect(ore.amount).toBe(ore.max - 1);
-    run(world, 1);
-    expect(ore.amount).toBe(ore.max);
+    run(world, 500);
+    expect(ore.amount).toBe(1);
   });
 
   it("plans reserve the tile and accept only the exact build cost", () => {

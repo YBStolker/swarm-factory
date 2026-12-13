@@ -69,7 +69,6 @@ export function hashWorld(world: World): number {
     mixHashText(ore.kind);
     mixHashValue(ore.amount);
     mixHashValue(ore.max);
-    mixHashValue(ore.regen);
     mixHashValue(ore.tiles.length);
     for (const tile of ore.tiles) {
       mixHashValue(tile.x);

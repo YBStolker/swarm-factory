@@ -76,13 +76,12 @@ export interface StructureSave {
   tiles: Array<{ x: number; y: number }>;
 }
 
-/** One finite, regenerating ore structure. */
+/** One finite ore structure. */
 export interface OreSave {
   id: number;
   kind: ResourceKind;
   amount: number;
   max: number;
-  regen: number;
   tiles: Array<{ x: number; y: number }>;
 }
 
@@ -228,7 +227,6 @@ function isOreSave(value: unknown): value is OreSave {
     !isNonNegativeInt(value.amount) ||
     !isNonNegativeInt(value.max) ||
     value.amount > value.max ||
-    !isNonNegativeInt(value.regen) ||
     !Array.isArray(value.tiles) ||
     value.tiles.length < 1 ||
     value.tiles.length > 7

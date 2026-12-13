@@ -103,7 +103,6 @@ const ARRIVE_EPSILON = 0.0001;
 /** One square step, with a tiny tolerance for floating-point centre distances. */
 const INTERACT_RANGE_SQ = HEX_STEP * HEX_STEP + 1e-6;
 const ORE_PER_TILE = 200;
-const ORE_REGEN_TICKS = 100;
 const MAX_ORE_TILES = 7;
 
 /**
@@ -198,14 +197,12 @@ export interface Structure {
   tiles: Array<{ x: number; y: number }>;
 }
 
-/** A finite, regenerating ore structure covering one to seven square tiles. */
+/** A finite ore structure covering one to seven square tiles. */
 export interface OreVein {
   id: number;
   kind: ResourceKind;
   amount: number;
   max: number;
-  /** Ticks accumulated toward the next regenerated unit. */
-  regen: number;
   tiles: Array<{ x: number; y: number }>;
 }
 
@@ -380,7 +377,6 @@ function buildOreVeins(terrain: Terrain): {
         kind,
         amount: tiles.length * ORE_PER_TILE,
         max: tiles.length * ORE_PER_TILE,
-        regen: 0,
         tiles,
       };
       nextOreId += 1;
@@ -439,7 +435,6 @@ export function step(world: World): void {
   updateIdleRobots(world);
   updateControlledRobots(world);
   updateStructures(world);
-  updateOres(world);
 }
 
 /** Applies queued orders and player economy commands. */
@@ -3060,21 +3055,6 @@ function placementProblemText(reason: number): string {
     return "Cannot place there";
   }
   return "Cannot place";
-}
-
-/** Slowly refills every ore vein that has not been depleted. */
-function updateOres(world: World): void {
-  for (const ore of world.ores) {
-    if (ore.amount >= ore.max) {
-      ore.regen = 0;
-      continue;
-    }
-    ore.regen += 1;
-    if (ore.regen >= ORE_REGEN_TICKS) {
-      ore.regen = 0;
-      ore.amount = Math.min(ore.max, ore.amount + 1);
-    }
-  }
 }
 
 /** Reads the shared remaining amount of the ore vein on a tile. */

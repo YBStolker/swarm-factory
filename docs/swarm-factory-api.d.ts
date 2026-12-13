@@ -150,7 +150,7 @@
  *
  * An ore vein is one hit even when it spans several square tiles. Its `pos` is
  * the exact centre of the nearest vein tile, and `data.amount` / `data.max` are
- * the current ore and the capacity it regenerates toward. Veins near the hub
+ * the current ore and the vein's original capacity. Veins near the hub
  * are single tiles; their size grows with distance, up to seven tiles at the
  * map edge. A multi-tile structure's `pos` is likewise the nearest covered
  * square centre; a robot's `pos` is its exact position. `moveTo(hit.pos)`
@@ -432,7 +432,7 @@ type ActionKind = "move" | "mine" | "put" | "take" | "build" | "wait";
 interface ResourceData {
   /** Units left in the deposit. */
   readonly amount: number;
-  /** Capacity the deposit regenerates toward. */
+  /** Original capacity of the deposit. */
   readonly max: number;
   /** True while another robot is interacting with the nearest ore tile. */
   readonly busy: boolean;

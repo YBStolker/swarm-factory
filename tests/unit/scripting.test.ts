@@ -548,7 +548,6 @@ describe("scripting runtime", () => {
       kind: "iron_vein",
       amount: 100,
       max: 100,
-      regen: 0,
       tiles: [oreTile],
     });
 

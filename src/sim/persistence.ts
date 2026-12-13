@@ -101,7 +101,6 @@ export function saveWorld(world: World): SaveGame {
     kind: ore.kind,
     amount: ore.amount,
     max: ore.max,
-    regen: ore.regen,
     tiles: ore.tiles.map((tile) => ({ x: tile.x, y: tile.y })),
   }));
 
@@ -222,7 +221,6 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
       kind: entry.kind,
       amount: Math.min(entry.amount, entry.max),
       max: entry.max,
-      regen: entry.regen,
       tiles,
     };
     world.ores.push(ore);

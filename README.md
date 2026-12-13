@@ -114,12 +114,11 @@ changes.
 - **Resources.** Iron, copper, and coal form 1-7 tile veins that block movement
   and building placement. Node size scales with distance from the starting hub:
   single-tile nodes nearby, growing to seven-tile nodes at the map edge. Each
-  tile adds 200 capacity. A vein starts full, regenerates slowly while it still
-  has ore, and disappears forever when depleted. Robots mine from an entirely
-  free square beside the vein. A multi-tile vein is one
-  selectable object: clicking any covered tile highlights the whole vein. Full
-  square veins render as one larger square; other shapes render as
-  one connected mass with no internal grid lines.
+  tile adds 200 capacity. A vein starts full, never regenerates, and disappears
+  forever when depleted. Robots mine from an entirely free square beside the
+  vein. A multi-tile vein is one selectable object: clicking any covered tile
+  highlights the whole vein. Veins render as one connected rounded mass with no
+  internal grid lines; a single-tile vein is a circle.
 - **Structures.** The fixed starting hub (3×3 tiles, 600 storage), furnace (6
   iron plate), assembler (8 iron plate + 4 iron gear + 2 circuit), chest (4 iron
   plate, 200 storage). Every structure tile blocks
