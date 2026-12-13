@@ -797,6 +797,7 @@ export function App() {
                 <MultiSelection
                   selection={selection}
                   scripts={stats.scripts}
+                  onSelect={(id) => clientRef.current?.focusRobot(id)}
                 />
                 <SelectionActions
                   client={client}
@@ -816,7 +817,24 @@ export function App() {
                     onCenter={(x, y) => clientRef.current?.centerOnTile(x, y)}
                   />
                 ) : (
-                  <TargetList targets={targets} />
+                  <TargetList
+                    targets={targets}
+                    onSelect={(target) => {
+                      const kind =
+                        target.structure !== null
+                          ? "structure"
+                          : target.resource !== null
+                            ? "resource"
+                            : null;
+                      if (kind !== null) {
+                        clientRef.current?.focusTarget(
+                          kind,
+                          target.x,
+                          target.y
+                        );
+                      }
+                    }}
+                  />
                 )}
               </div>
             )}
@@ -1109,9 +1127,11 @@ function actionFailureHelp(reason: number): string {
 function MultiSelection({
   selection,
   scripts,
+  onSelect,
 }: {
   selection: RobotView[];
   scripts: Readonly<Record<number, ScriptRobotState>>;
+  onSelect(id: number): void;
 }) {
   let moving = 0;
   let working = 0;
@@ -1146,10 +1166,25 @@ function MultiSelection({
       <ul className="robot-list" data-testid="robot-list">
         {selection.map((robot) => {
           const script = scripts[robot.id];
+          const name = script?.name ?? `robot ${robot.id}`;
           return (
-            <li className="robot-card" key={robot.id}>
+            <li
+              className="robot-card"
+              key={robot.id}
+              data-testid={`robot-chip-${robot.id}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`Select ${name}`}
+              onClick={() => onSelect(robot.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect(robot.id);
+                }
+              }}
+            >
               <header>
-                <b>{script?.name ?? `robot ${robot.id}`}</b>
+                <b>{name}</b>
                 <span>#{robot.id}</span>
               </header>
               <dl className="details">
@@ -1200,7 +1235,13 @@ function SelectionActions({
 }
 
 /** Renders a homogeneous list of selected structures or ore veins. */
-function TargetList({ targets }: { targets: readonly TargetView[] }) {
+function TargetList({
+  targets,
+  onSelect,
+}: {
+  targets: readonly TargetView[];
+  onSelect(target: TargetView): void;
+}) {
   return (
     <section className="target" data-testid="target">
       <h2 className="info-heading">{targets.length} targets</h2>
@@ -1211,12 +1252,18 @@ function TargetList({ targets }: { targets: readonly TargetView[] }) {
           const resource = target.resource;
           return (
             <li key={`${target.x},${target.y}`}>
-              tile {target.x}, {target.y}:{" "}
-              {structure !== null
-                ? `${structure.plan ? "plan " : ""}${structure.kind} #${structure.id}`
-                : resource !== null
-                  ? `${resource.kind} ${resource.amount} / ${resource.max}`
-                  : "unknown"}
+              <button
+                type="button"
+                data-testid={`target-chip-${target.x}-${target.y}`}
+                onClick={() => onSelect(target)}
+              >
+                tile {target.x}, {target.y}:{" "}
+                {structure !== null
+                  ? `${structure.plan ? "plan " : ""}${structure.kind} #${structure.id}`
+                  : resource !== null
+                    ? `${resource.kind} ${resource.amount} / ${resource.max}`
+                    : "unknown"}
+              </button>
             </li>
           );
         })}

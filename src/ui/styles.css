@@ -256,6 +256,14 @@ body {
   border: 1px solid #1e2630;
   border-radius: 6px;
   background: rgba(9, 12, 17, 0.6);
+  cursor: pointer;
+}
+
+.robot-card:hover,
+.robot-card:focus-visible {
+  border-color: #2f6ea8;
+  background: #111a24;
+  outline: none;
 }
 
 .robot-card header {
@@ -773,6 +781,33 @@ body {
 
 .target .actions {
   margin-top: 8px;
+}
+
+.target-list {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.target-list button {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #1e2630;
+  border-radius: 6px;
+  background: rgba(9, 12, 17, 0.6);
+  color: #cfd8e3;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.target-list button:hover,
+.target-list button:focus-visible {
+  border-color: #2f6ea8;
+  background: #111a24;
+  outline: none;
 }
 
 .deposit {

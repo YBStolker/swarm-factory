@@ -73,17 +73,22 @@ interface TestStack {
   count: number;
 }
 
-/**
- * Seeds the hub in the autosave slot and loads it. New games start empty, so
- * tests that need stored items write their own stock through the save system.
- */
-async function stockHub(page: Page, stacks: TestStack[]): Promise<void> {
+interface AutosavePatch {
+  hubItems?: TestStack[];
+  chestTiles?: Array<{ x: number; y: number }>;
+}
+
+/** Patches the local autosave and loads it back into the running game. */
+async function patchAutosave(
+  page: Page,
+  patch: AutosavePatch
+): Promise<void> {
   await expect(page.getByTestId("entities")).toHaveText("3");
   await page.getByTestId("save-game").click();
   await expect(page.getByTestId("save-status")).toContainText(
     /saved at tick \d+/
   );
-  await page.evaluate(async (entries) => {
+  await page.evaluate(async (mutation) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("swarm-factory", 1);
       request.onsuccess = () => resolve(request.result);
@@ -93,9 +98,20 @@ async function stockHub(page: Page, stacks: TestStack[]): Promise<void> {
       savedAt: number;
       save: {
         structures: Array<{
+          id: number;
           kind: string;
+          x: number;
+          y: number;
+          rotation: number;
           input: Array<{ item: string; count: number }>;
+          output: Array<{ item: string; count: number }>;
+          fuel: number;
+          progress: number;
+          recipe: string | null;
+          plan: boolean;
+          tiles: Array<{ x: number; y: number }>;
         }>;
+        nextStructureId: number;
       };
     }>((resolve, reject) => {
       const transaction = db.transaction("saves", "readonly");
@@ -109,7 +125,30 @@ async function stockHub(page: Page, stacks: TestStack[]): Promise<void> {
     if (hub === undefined) {
       throw new Error("autosave has no hub");
     }
-    hub.input = entries;
+    if (mutation.hubItems !== undefined) {
+      hub.input = mutation.hubItems;
+    }
+    if (mutation.chestTiles !== undefined) {
+      const baseId = 100;
+      record.save.structures = [
+        hub,
+        ...mutation.chestTiles.map((tile, index) => ({
+          id: baseId + index,
+          kind: "chest",
+          x: tile.x,
+          y: tile.y,
+          rotation: 0,
+          input: [],
+          output: [],
+          fuel: 0,
+          progress: 0,
+          recipe: null,
+          plan: false,
+          tiles: [{ x: tile.x, y: tile.y }],
+        })),
+      ];
+      record.save.nextStructureId = baseId + mutation.chestTiles.length;
+    }
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction("saves", "readwrite");
       transaction.objectStore("saves").put(record, "autosave");
@@ -117,11 +156,16 @@ async function stockHub(page: Page, stacks: TestStack[]): Promise<void> {
       transaction.onerror = () => reject(transaction.error);
     });
     db.close();
-  }, stacks);
+  }, patch);
   await page.getByTestId("load-game").click();
   await expect(page.getByTestId("save-status")).toContainText(
     /loaded tick \d+/
   );
+}
+
+/** Seeds the hub with test stock and loads the patched save. */
+async function stockHub(page: Page, stacks: TestStack[]): Promise<void> {
+  await patchAutosave(page, { hubItems: stacks });
 }
 
 /** Middle-drags the map sideways from a point clear of the HUD and inspector. */
@@ -238,6 +282,85 @@ test("names the selection view for the current selection", async ({ page }) => {
   }
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(label).toHaveText("hub selection view");
+});
+
+test("robot chips narrow the selection and centre the camera", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await startNewGame(page);
+  await expect
+    .poll(async () => Number(await page.getByTestId("tick").textContent()), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(5);
+  await page.getByRole("button", { name: "pause" }).click();
+  await selectStartingRobots(page);
+
+  const label = page.getByTestId("selection-view-label");
+  await expect(label).toHaveText("multiple robots selection view");
+  await page
+    .getByTestId("robot-list")
+    .getByRole("button", { name: /Alice/ })
+    .click();
+  await expect(label).toHaveText("robot selection view");
+
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(
+    box.x + box.width * 0.9,
+    box.y + box.height * 0.1
+  );
+  await expect(label).toHaveText("no selection view");
+
+  // The camera centred on Alice, so the screen centre selects her again.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(label).toHaveText("robot selection view");
+});
+
+test("target chips narrow the selection and centre the camera", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await startNewGame(page);
+
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await patchAutosave(page, {
+    chestTiles: [
+      { x: 67, y: 64 },
+      { x: 69, y: 64 },
+    ],
+  });
+
+  await page.mouse.move(cx + 80, cy - 30);
+  await page.mouse.down();
+  await page.mouse.move(cx + 190, cy + 30, { steps: 8 });
+  await page.mouse.up();
+
+  const label = page.getByTestId("selection-view-label");
+  await expect(label).toHaveText("multiple structures selection view");
+  const chips = page.getByTestId("target-list").getByRole("button");
+  await expect(chips).toHaveCount(2);
+  await chips.first().click();
+  await expect(label).toHaveText("chest selection view");
+  await expect(page.getByTestId("target")).toContainText(/chest #\d+/);
+
+  await page.mouse.click(
+    box.x + box.width * 0.9,
+    box.y + box.height * 0.1
+  );
+  await expect(label).toHaveText("no selection view");
+  await page.mouse.click(cx, cy);
+  await expect(label).toHaveText("chest selection view");
 });
 
 test("robots craft from storage in range and hold the product", async ({

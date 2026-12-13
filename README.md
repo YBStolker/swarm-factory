@@ -69,7 +69,9 @@ one robot, a **multiple robots selection view** for more than one robot, and the
 matching object selection view for a building or ore vein, such as the **hub
 selection view** or **iron vein selection view**. When more than one building or
 vein is selected it is the **multiple structures selection view** or **multiple
-ore veins selection view**. The no selection view holds the world panel, world
+ore veins selection view**. Clicking a robot card or target row in a multiple
+selection view selects that object alone and centres the camera on it. The no
+selection view holds the world panel, world
 information, and missions. The world panel holds simulation speed,
 save/load/export/import/settings, plan-placement buttons for furnace,
 assembler, and chest, and diagnostics. Placing a plan is free; scripts deliver

@@ -265,6 +265,9 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   are filleted, and selection highlights follow the same outline.
 - 2026-12-13 — The take interaction view lists stock in a table with count, item,
   and action columns; each row's action is a "Take" button.
+- 2026-12-13 — Clicking one robot card in the multiple robots selection view
+  replaces the selection with that robot and centres the camera on it. The same
+  applies to each structure or ore row in the other multiple selection views.
 - 2026-12-13 — The no selection view has plan-placement buttons for every
   buildable structure: furnace, assembler, and chest. Selecting a button arms
   the map tool, clicking a free square places a free plan, and the assembler

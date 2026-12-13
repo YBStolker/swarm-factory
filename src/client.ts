@@ -63,6 +63,10 @@ export interface Client {
   setColorblind(enabled: boolean): void;
   /** Centres the camera on one square tile. */
   centerOnTile(x: number, y: number): void;
+  /** Selects one robot and centres the camera on it. */
+  focusRobot(id: number): void;
+  /** Selects one structure or ore vein and centres the camera on it. */
+  focusTarget(kind: "structure" | "resource", x: number, y: number): void;
   /** Takes one item from the open take interaction view. */
   takeItem(item: ItemKind): void;
   cancelOrders(ids: readonly number[]): void;
@@ -399,6 +403,14 @@ export async function createClient(
     /** Centres the camera on one square tile. */
     centerOnTile(x: number, y: number): void {
       scene.centerOnTile(x, y);
+    },
+    /** Selects one robot and centres the camera on it. */
+    focusRobot(id: number): void {
+      scene.focusRobot(id);
+    },
+    /** Selects one structure or ore vein and centres the camera on it. */
+    focusTarget(kind: "structure" | "resource", x: number, y: number): void {
+      scene.focusTarget(kind, x, y);
     },
     /** Takes one item from the open take interaction view. */
     takeItem(item: ItemKind): void {

@@ -438,6 +438,10 @@ export interface Scene {
   getViewport(): Viewport;
   /** Centres the camera on one square tile. */
   centerOnTile(x: number, y: number): void;
+  /** Selects one robot and centres the camera on it. */
+  focusRobot(id: number): void;
+  /** Selects one structure or ore vein and centres the camera on it. */
+  focusTarget(kind: "structure" | "resource", x: number, y: number): void;
   readonly selection: readonly number[];
   readonly tick: number;
   readonly time: number;
@@ -1633,6 +1637,26 @@ export async function createScene(
     camera.centerOn(hexPixelX(x), hexPixelY(x, y));
   }
 
+  /** Selects one robot and centres the camera on it. */
+  function focusRobot(id: number): void {
+    const view = getRobotViews([id])[0];
+    if (view === undefined) {
+      return;
+    }
+    selectRobots([id]);
+    camera.centerOn(hexPixelX(view.x), hexPixelY(view.x, view.y));
+  }
+
+  /** Selects one structure or ore vein and centres the camera on it. */
+  function focusTarget(
+    kind: "structure" | "resource",
+    x: number,
+    y: number
+  ): void {
+    selectTargets(kind, [{ x, y }]);
+    centerOnTile(x, y);
+  }
+
   /** Reads interpolated views for every robot. */
   function getAllRobotViews(): RobotView[] {
     const ids: number[] = [];
@@ -1668,6 +1692,8 @@ export async function createScene(
     getAllRobotViews,
     getViewport,
     centerOnTile,
+    focusRobot,
+    focusTarget,
     get selection(): readonly number[] {
       return selectedOrder;
     },
