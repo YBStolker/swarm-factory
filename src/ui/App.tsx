@@ -1125,7 +1125,7 @@ function actionFailureHelp(reason: number): string {
     case 5:
       return "Missing materials. Carry the full build cost or craft the parts.";
     case 6:
-      return "Invalid tile. Rocks, structures, and robots block placement.";
+      return "Invalid tile. Ore, structures, and robots block placement.";
     case 7:
       return "Unreachable. Pick a target with a walkable approach tile.";
     case 8:

@@ -1764,7 +1764,7 @@ function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
     for (let lx = 0; lx < chunk.size; lx += 1) {
       const kind = tiles[ly * chunk.size + lx];
       // Ore is drawn above the terrain as one vein shape, so the baked tile
-      // underneath stays grass. Rocks and grass remain part of the texture.
+      // underneath stays grass. Rock remains only as the out-of-bounds block.
       const color = kind === ROCK ? COLORS.rock : COLORS.grass;
       const col = colStart + lx;
       const row = rowStart + ly;

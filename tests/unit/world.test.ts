@@ -171,7 +171,16 @@ describe("world", () => {
     expect(opening?.tiles).toHaveLength(1);
   });
 
-  it("keeps robots inside the map and out of rocks", () => {
+  it("generates no rock obstacles", () => {
+    const world = createWorld(7);
+    for (let y = 0; y < world.terrain.height; y += 1) {
+      for (let x = 0; x < world.terrain.width; x += 1) {
+        expect(world.terrain.get(x, y)).not.toBe(ROCK);
+      }
+    }
+  });
+
+  it("keeps robots inside the map", () => {
     const world = createWorld(7, 48);
     for (let i = 0; i < 1200; i += 1) {
       step(world);
@@ -186,7 +195,6 @@ describe("world", () => {
       expect(tile.y).toBeLessThan(128);
       expect(Number.isFinite(x)).toBe(true);
       expect(Number.isFinite(y)).toBe(true);
-      expect(world.terrain.get(tile.x, tile.y)).not.toBe(ROCK);
     }
   });
 

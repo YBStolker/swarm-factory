@@ -105,7 +105,7 @@
  * MOVEMENT AND CROWDING
  *
  * Robots move continuously. A move target is a point, not a tile, and the
- * robot stops at that exact point. They collide with rock, ore, and structures,
+ * robot stops at that exact point. They collide with ore and structures,
  * but not with each other: they push each other apart, so a crowd slows them
  * down, but they never block each other. Every move command completes
  * eventually, and no pair of scripts can deadlock.

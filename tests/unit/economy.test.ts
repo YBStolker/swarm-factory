@@ -408,15 +408,8 @@ describe("economy", () => {
 
   it("places only on valid tiles and refuses rock", () => {
     const world = createWorld(16, 4);
-    let rock = { x: -1, y: -1 };
-    for (let y = 0; y < world.terrain.height && rock.x < 0; y += 1) {
-      for (let x = 0; x < world.terrain.width; x += 1) {
-        if (world.terrain.get(x, y) === ROCK) {
-          rock = { x, y };
-          break;
-        }
-      }
-    }
+    const rock = freeTile(world);
+    world.terrain.set(rock.x, rock.y, ROCK);
     const before = world.structures.length;
     place(world, "chest", rock.x, rock.y);
     expect(world.structures.length).toBe(before);

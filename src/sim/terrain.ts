@@ -217,24 +217,14 @@ export function oreNodeSize(distance: number): number {
   return 7;
 }
 
-/** Builds the seeded 128x128 map with ore nodes and rock patches. */
+/** Builds the seeded 128x128 map with ore nodes. */
 export function generateTerrain(seed: number): Terrain {
   const rng = mulberry32(seed);
   const terrain = new Terrain(MAP_W, MAP_H);
   const cx = Math.floor(MAP_W / 2);
   const cy = Math.floor(MAP_H / 2);
 
-  // Rocks first, so ore nodes can grow around them without being overwritten.
-  for (let i = 0; i < 9; i += 1) {
-    rockBlob(
-      terrain,
-      Math.floor(rng() * MAP_W),
-      Math.floor(rng() * MAP_H),
-      2 + Math.floor(rng() * 4)
-    );
-  }
-
-  // A clear starting yard keeps the first 200 robots out of the rocks and ore.
+  // A clear starting yard keeps the first 200 robots out of the ore.
   terrain.clearRect(cx - 12, cy - 12, 24, 24);
 
   // Keep one stable iron node beside the opening yard. It is the first mining
@@ -412,24 +402,6 @@ function placeOreNode(
     const y = Math.round(cy + Math.sin(angle) * distance);
     if (growOreNode(terrain, rng, x, y, band.size, kind, cx, cy)) {
       return;
-    }
-  }
-}
-
-/** Paints a circular rock obstacle. */
-function rockBlob(
-  terrain: Terrain,
-  cx: number,
-  cy: number,
-  radius: number
-): void {
-  for (let y = cy - radius; y <= cy + radius; y += 1) {
-    for (let x = cx - radius; x <= cx + radius; x += 1) {
-      const dx = x - cx;
-      const dy = y - cy;
-      if (dx * dx + dy * dy <= radius * radius) {
-        terrain.set(x, y, ROCK);
-      }
     }
   }
 }
