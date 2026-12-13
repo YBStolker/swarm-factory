@@ -798,6 +798,7 @@ export function App() {
                   selection={selection}
                   scripts={stats.scripts}
                   onSelect={(id) => clientRef.current?.focusRobot(id)}
+                  onDeselect={(id) => clientRef.current?.deselectRobot(id)}
                 />
                 <SelectionActions
                   client={client}
@@ -828,6 +829,21 @@ export function App() {
                             : null;
                       if (kind !== null) {
                         clientRef.current?.focusTarget(
+                          kind,
+                          target.x,
+                          target.y
+                        );
+                      }
+                    }}
+                    onDeselect={(target) => {
+                      const kind =
+                        target.structure !== null
+                          ? "structure"
+                          : target.resource !== null
+                            ? "resource"
+                            : null;
+                      if (kind !== null) {
+                        clientRef.current?.deselectTarget(
                           kind,
                           target.x,
                           target.y
@@ -1128,10 +1144,12 @@ function MultiSelection({
   selection,
   scripts,
   onSelect,
+  onDeselect,
 }: {
   selection: RobotView[];
   scripts: Readonly<Record<number, ScriptRobotState>>;
   onSelect(id: number): void;
+  onDeselect(id: number): void;
 }) {
   let moving = 0;
   let working = 0;
@@ -1151,6 +1169,9 @@ function MultiSelection({
   return (
     <div className="multi">
       <h2 className="info-heading">{selection.length} robots selected</h2>
+      <p className="muted">
+        Click a card to focus it; right-click to remove it from the selection.
+      </p>
       <dl className="details">
         <dt>moving</dt>
         <dd>{moving}</dd>
@@ -1176,6 +1197,10 @@ function MultiSelection({
               tabIndex={0}
               aria-label={`Select ${name}`}
               onClick={() => onSelect(robot.id)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                onDeselect(robot.id);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
@@ -1238,14 +1263,19 @@ function SelectionActions({
 function TargetList({
   targets,
   onSelect,
+  onDeselect,
 }: {
   targets: readonly TargetView[];
   onSelect(target: TargetView): void;
+  onDeselect(target: TargetView): void;
 }) {
   return (
     <section className="target" data-testid="target">
       <h2 className="info-heading">{targets.length} targets</h2>
-      <p className="muted">{targets.length} selected</p>
+      <p className="muted">
+        {targets.length} selected · click a row to focus it; right-click to
+        remove it.
+      </p>
       <ul className="target-list" data-testid="target-list">
         {targets.map((target) => {
           const structure = target.structure;
@@ -1256,6 +1286,10 @@ function TargetList({
                 type="button"
                 data-testid={`target-chip-${target.x}-${target.y}`}
                 onClick={() => onSelect(target)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onDeselect(target);
+                }}
               >
                 tile {target.x}, {target.y}:{" "}
                 {structure !== null

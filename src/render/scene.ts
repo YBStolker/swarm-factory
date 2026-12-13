@@ -442,6 +442,10 @@ export interface Scene {
   focusRobot(id: number): void;
   /** Selects one structure or ore vein and centres the camera on it. */
   focusTarget(kind: "structure" | "resource", x: number, y: number): void;
+  /** Removes one robot from the current selection. */
+  deselectRobot(id: number): void;
+  /** Removes one structure or ore vein from the current selection. */
+  deselectTarget(kind: "structure" | "resource", x: number, y: number): void;
   readonly selection: readonly number[];
   readonly tick: number;
   readonly time: number;
@@ -1657,6 +1661,26 @@ export async function createScene(
     centerOnTile(x, y);
   }
 
+  /** Removes one robot from the current selection. */
+  function deselectRobot(id: number): void {
+    if (!selected.has(id)) {
+      return;
+    }
+    selectRobots(selectedOrder.filter((entry) => entry !== id));
+  }
+
+  /** Removes one structure or ore vein from the current selection. */
+  function deselectTarget(
+    kind: "structure" | "resource",
+    x: number,
+    y: number
+  ): void {
+    selectTargets(
+      kind,
+      selectedTiles.filter((tile) => tile.x !== x || tile.y !== y)
+    );
+  }
+
   /** Reads interpolated views for every robot. */
   function getAllRobotViews(): RobotView[] {
     const ids: number[] = [];
@@ -1694,6 +1718,8 @@ export async function createScene(
     centerOnTile,
     focusRobot,
     focusTarget,
+    deselectRobot,
+    deselectTarget,
     get selection(): readonly number[] {
       return selectedOrder;
     },

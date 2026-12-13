@@ -67,6 +67,10 @@ export interface Client {
   focusRobot(id: number): void;
   /** Selects one structure or ore vein and centres the camera on it. */
   focusTarget(kind: "structure" | "resource", x: number, y: number): void;
+  /** Removes one robot from the current selection. */
+  deselectRobot(id: number): void;
+  /** Removes one structure or ore vein from the current selection. */
+  deselectTarget(kind: "structure" | "resource", x: number, y: number): void;
   /** Takes one item from the open take interaction view. */
   takeItem(item: ItemKind): void;
   cancelOrders(ids: readonly number[]): void;
@@ -411,6 +415,18 @@ export async function createClient(
     /** Selects one structure or ore vein and centres the camera on it. */
     focusTarget(kind: "structure" | "resource", x: number, y: number): void {
       scene.focusTarget(kind, x, y);
+    },
+    /** Removes one robot from the current selection. */
+    deselectRobot(id: number): void {
+      scene.deselectRobot(id);
+    },
+    /** Removes one structure or ore vein from the current selection. */
+    deselectTarget(
+      kind: "structure" | "resource",
+      x: number,
+      y: number
+    ): void {
+      scene.deselectTarget(kind, x, y);
     },
     /** Takes one item from the open take interaction view. */
     takeItem(item: ItemKind): void {

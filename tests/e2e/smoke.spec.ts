@@ -300,6 +300,13 @@ test("robot chips narrow the selection and centre the camera", async ({
 
   const label = page.getByTestId("selection-view-label");
   await expect(label).toHaveText("multiple robots selection view");
+  const chips = page.getByTestId("robot-list").getByRole("button");
+  await expect(chips).toHaveCount(3);
+  await page.getByTestId("robot-chip-1").click({ button: "right" });
+  await expect(chips).toHaveCount(2);
+  await expect(page.getByTestId("info-view")).toContainText("2 robots selected");
+  await expect(page.getByTestId("robot-chip-1")).toBeHidden();
+
   await page
     .getByTestId("robot-list")
     .getByRole("button", { name: /Alice/ })
@@ -338,18 +345,23 @@ test("target chips narrow the selection and centre the camera", async ({
     chestTiles: [
       { x: 67, y: 64 },
       { x: 69, y: 64 },
+      { x: 71, y: 64 },
     ],
   });
 
   await page.mouse.move(cx + 80, cy - 30);
   await page.mouse.down();
-  await page.mouse.move(cx + 190, cy + 30, { steps: 8 });
+  await page.mouse.move(cx + 250, cy + 30, { steps: 8 });
   await page.mouse.up();
 
   const label = page.getByTestId("selection-view-label");
   await expect(label).toHaveText("multiple structures selection view");
   const chips = page.getByTestId("target-list").getByRole("button");
+  await expect(chips).toHaveCount(3);
+  await chips.first().click({ button: "right" });
   await expect(chips).toHaveCount(2);
+  await expect(page.getByTestId("info-view")).toContainText("2 selected");
+
   await chips.first().click();
   await expect(label).toHaveText("chest selection view");
   await expect(page.getByTestId("target")).toContainText(/chest #\d+/);
