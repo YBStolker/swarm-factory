@@ -109,6 +109,22 @@ function handleMessage(event: MessageEvent<ToWorker>): void {
     return;
   }
 
+  if (message.type === "logOptions") {
+    world.script.setLogOptions(
+      message.id,
+      message.keepOnlyRecent,
+      message.logIntent
+    );
+    postScripts();
+    return;
+  }
+
+  if (message.type === "clearLog") {
+    world.script.clearLog(message.id);
+    postScripts();
+    return;
+  }
+
   if (message.type === "watch") {
     watched = message.ids.filter((id) => Number.isInteger(id) && id >= 0);
     postScripts();
@@ -238,6 +254,8 @@ function toOrder(message: ToWorker): Order | null {
     case "run":
     case "stop":
     case "write":
+    case "logOptions":
+    case "clearLog":
     case "watch":
     case "rename":
     case "save":

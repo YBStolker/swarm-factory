@@ -143,6 +143,13 @@ export type ToWorker =
   | { type: "run"; id: number; source: string }
   | { type: "stop"; id: number }
   | { type: "write"; id: number; source: string }
+  | {
+      type: "logOptions";
+      id: number;
+      keepOnlyRecent: boolean;
+      logIntent: boolean;
+    }
+  | { type: "clearLog"; id: number }
   | { type: "watch"; ids: readonly number[] }
   | { type: "rename"; id: number; name: string }
   | { type: "save"; id: number }
@@ -234,7 +241,12 @@ export interface ScriptRobotState {
   status: "running" | "stopped" | "controlled";
   error: { message: string; line: number; column: number } | null;
   line: number;
+  /** Retained log history, oldest first. */
   logs: string[];
+  /** True when the log is cleared before each main call. */
+  keepOnlyRecent: boolean;
+  /** True when the intent returned by main is logged. */
+  logIntent: boolean;
   memory: unknown;
   steps: number;
 }

@@ -42,7 +42,6 @@ import {
   PHASE_APPROACH,
   PHASE_FAILED,
   PHASE_WORK,
-  STATE_IDLE,
   STATE_MOVING,
   STATE_WORKING,
   actionLabel,
@@ -765,7 +764,9 @@ export function App() {
                         clientRef.current?.rename(selection[0].id, name)
                       }
                     />
-                    <Diagnostics
+                    <LogPanel
+                      key={selection[0].id}
+                      client={client}
                       robot={selection[0]}
                       script={stats.scripts[selection[0].id]}
                     />
@@ -1042,13 +1043,6 @@ function RobotDetails({
           {script.error.line}:{script.error.column} {script.error.message}
         </p>
       )}
-      {script !== undefined && script.logs.length > 0 && (
-        <div className="robot-log" data-testid="robot-log">
-          {script.logs.slice(-4).map((line, index) => (
-            <div key={`${line}-${index}`}>{line}</div>
-          ))}
-        </div>
-      )}
       {script !== undefined && (
         <pre className="memory" data-testid="robot-memory">
           {JSON.stringify(script.memory, null, 2)}
@@ -1058,76 +1052,70 @@ function RobotDetails({
   );
 }
 
-/** Explains why one robot is idle, failed, or halted. */
-function Diagnostics({
+/** Shows and configures one robot's retained log history. */
+function LogPanel({
+  client,
   robot,
   script,
 }: {
+  client: Client | null;
   robot: RobotView;
   script?: ScriptRobotState;
 }) {
-  let message = "No problem detected.";
-  let tone = "muted";
-  if (script?.error !== undefined && script.error !== null) {
-    message = `Script halted at ${script.error.line}:${script.error.column}. ${script.error.message}`;
-    tone = "error";
-  } else if (robot.actionPhase === PHASE_FAILED) {
-    message = actionFailureHelp(robot.actionReason);
-    tone = "error";
-  } else if (script === undefined) {
-    message = "This robot has no program. Deploy one from the robot selection view.";
-  } else if (robot.working || robot.state === STATE_WORKING) {
-    message = "Working as instructed.";
-  } else if (robot.state === STATE_IDLE) {
-    message = "The script returned null or has no current target.";
-  } else if (
-    inventoryCount(robot.cargo) +
-      (robot.holding === null ? 0 : 1) >=
-    robot.capacity
-  ) {
-    message = "Holding slot and inventory are full. Deliver something first.";
-  } else {
-    message = "Moving toward the current intent.";
-  }
+  const [keepOnlyRecent, setKeepOnlyRecent] = useState(
+    script?.keepOnlyRecent ?? true
+  );
+  const [logIntent, setLogIntent] = useState(script?.logIntent ?? true);
   return (
-    <section className="diagnostics-panel" data-testid="diagnostics">
-      <h2>diagnostics</h2>
-      <p className={tone}>{message}</p>
-      {script !== undefined && script.logs.length > 0 && (
-        <p className="muted">last log: {script.logs[script.logs.length - 1]}</p>
-      )}
+    <section className="log-panel" data-testid="log">
+      <header className="log-header">
+        <h2>log</h2>
+        <button type="button" onClick={() => client?.clearLog(robot.id)}>
+          Clear
+        </button>
+      </header>
+      <textarea
+        className="log-output"
+        data-testid="log-output"
+        aria-label="robot log"
+        readOnly
+        spellCheck={false}
+        value={script?.logs.join("\n") ?? ""}
+      />
+      <div className="log-options">
+        <label>
+          <input
+            type="checkbox"
+            checked={keepOnlyRecent}
+            onChange={(event) => {
+              setKeepOnlyRecent(event.target.checked);
+              client?.setLogOptions(
+                robot.id,
+                event.target.checked,
+                logIntent
+              );
+            }}
+          />
+          Keep only most recent
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={logIntent}
+            onChange={(event) => {
+              setLogIntent(event.target.checked);
+              client?.setLogOptions(
+                robot.id,
+                keepOnlyRecent,
+                event.target.checked
+              );
+            }}
+          />
+          Log intent
+        </label>
+      </div>
     </section>
   );
-}
-
-/** Turns one executor failure into a concrete next step. */
-function actionFailureHelp(reason: number): string {
-  switch (reason) {
-    case 1:
-      return "Out of range. Stand in a free square next to it; ctx.doMine does not walk.";
-    case 2:
-      return "No target there. The resource may be empty or the structure removed.";
-    case 3:
-      return "Full. Empty the holding slot, inventory, or structure before retrying.";
-    case 4:
-      return "Empty. There was nothing to take.";
-    case 5:
-      return "Missing materials. Carry the full build cost or craft the parts.";
-    case 6:
-      return "Invalid tile. Ore, structures, and robots block placement.";
-    case 7:
-      return "Unreachable. Pick a target with a walkable approach tile.";
-    case 8:
-      return "Hands busy. Free or stow the held item; it must be a recipe input to craft.";
-    case 9:
-      return "Plan incomplete. Deliver every required material before building.";
-    case 10:
-      return "Busy. Another robot is interacting with that tile.";
-    case 11:
-      return "No pattern. Set an item on the workbench first.";
-    default:
-      return "The last action failed. Check the target and try again.";
-  }
 }
 
 /** Renders aggregate state and a data card for each selected robot. */

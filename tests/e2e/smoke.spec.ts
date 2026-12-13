@@ -463,6 +463,66 @@ test("keeps the information view docked and runs or stops a script", async ({
   await expect(run).toHaveText("Run");
 });
 
+test("shows ctx.log and returned intents in the log section", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await startNewGame(page);
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(
+    `export function main(ctx: RobotContext): Intent | null {
+  ctx.memory.n = (ctx.memory.n ?? 0) + 1;
+  ctx.log("line " + ctx.memory.n);
+  return ctx.doWait(100);
+}`
+  );
+  await page.getByTestId("script-run").click();
+
+  const output = page.getByTestId("log-output");
+  const keep = page.getByLabel("Keep only most recent");
+  const intents = page.getByLabel("Log intent");
+  await expect(keep).toBeChecked();
+  await expect(intents).toBeChecked();
+  await expect(output).toHaveValue(/\[\d+\.\d+s\] line \d+/);
+  await expect(output).toHaveValue(/\[\d+\.\d+s\] Intent\(wait 100ms\)/);
+
+  const lineCount = async (): Promise<number> =>
+    ((await output.inputValue()).match(/line \d+/g) ?? []).length;
+
+  // By default each main call replaces the previous call's log.
+  await expect.poll(lineCount).toBe(1);
+
+  await keep.uncheck();
+  await expect.poll(lineCount).toBeGreaterThan(1);
+
+  // Intent logging can be disabled independently; Clear empties the log.
+  await intents.uncheck();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect.poll(async () => (await output.inputValue()).includes("line ")).toBe(
+    true
+  );
+  await expect.poll(async () => (await output.inputValue()).includes("Intent(")).toBe(
+    false
+  );
+
+  // The old per-robot log displays are gone.
+  await expect(page.getByTestId("robot-log")).toHaveCount(0);
+  await expect(page.locator(".script-log")).toHaveCount(0);
+
+  await page.getByTestId("script-run").click();
+  await expect(page.getByTestId("script-state")).toHaveAttribute(
+    "data-status",
+    "stopped"
+  );
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(output).toHaveValue("");
+});
+
 test("gives each robot its own editable script file", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");

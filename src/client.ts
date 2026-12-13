@@ -76,6 +76,14 @@ export interface Client {
   runScript(id: number, source: string): void;
   stopScript(id: number): void;
   writeScript(id: number, source: string): void;
+  /** Updates how one robot retains logs and records returned intents. */
+  setLogOptions(
+    id: number,
+    keepOnlyRecent: boolean,
+    logIntent: boolean
+  ): void;
+  /** Clears one robot's retained log history. */
+  clearLog(id: number): void;
   watch(ids: readonly number[]): void;
   rename(id: number, name: string): void;
   saveGame(): Promise<SaveGame>;
@@ -450,6 +458,18 @@ export async function createClient(
     /** Stores an edited script draft without running it. */
     writeScript(id: number, source: string): void {
       worker.postMessage({ type: "write", id, source });
+    },
+    /** Updates how one robot retains logs and records returned intents. */
+    setLogOptions(
+      id: number,
+      keepOnlyRecent: boolean,
+      logIntent: boolean
+    ): void {
+      worker.postMessage({ type: "logOptions", id, keepOnlyRecent, logIntent });
+    },
+    /** Clears one robot's retained log history. */
+    clearLog(id: number): void {
+      worker.postMessage({ type: "clearLog", id });
     },
     /** Subscribes the inspector to script updates for robot ids. */
     watch(ids: readonly number[]): void {

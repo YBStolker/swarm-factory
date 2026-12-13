@@ -287,8 +287,13 @@ completions from the API contract (including `ctx.` members), and a function
 outline. Run compiles the
 buffer, resets top-level state, preserves memory, and starts it. Saved programs
 live in a local library and can be loaded into the editor or run directly on the
-selected robot. The robot selection view shows the file name, run status, error line, recent
-logs, a memory snapshot, and a rename field.
+selected robot. The robot selection view shows the file name, run status, error
+line, a memory snapshot, and a rename field. Its **Log** section has a
+scrollable read-only textbox with timestamped `ctx.log` lines and returned
+intents, a Clear button, and two per-robot options: **Keep only most recent**
+clears the log before each `main` call, and **Log intent** records the intent
+`main` returns. Both are checked by default; unchecking Keep only most recent
+appends new lines instead of replacing the previous call's lines.
 
 Safety is structural rather than a name blocklist:
 

@@ -36,3 +36,14 @@ Options:
 
 Chosen: **Recursive base resources**. It makes the workbench behave like a plan
 and makes the scannable required/current lists match the craft cost.
+
+### 2026-12-13 — Log option scope
+
+Options:
+
+1. **Per robot** — each robot remembers its own Keep only most recent and Log
+   intent settings.
+2. **Global** — one pair of settings applies to every robot.
+
+Chosen: **Per robot**. The Log section is part of the single-robot selection
+view, and the clearing rule is described in terms of that robot's main call.

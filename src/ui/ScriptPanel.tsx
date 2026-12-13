@@ -533,13 +533,6 @@ export function ScriptPanel({
                     : `${robot.error.line}:${robot.error.column} ${robot.error.message}`}
                 </span>
               </header>
-              <div className="script-log">
-                {robot.logs.length === 0 ? (
-                  <span className="muted">no logs yet</span>
-                ) : (
-                  robot.logs.map((line, index) => <div key={`${robot.id}-${index}`}>{line}</div>)
-                )}
-              </div>
               <pre className="memory">{JSON.stringify(robot.memory, null, 2)}</pre>
             </article>
           ))

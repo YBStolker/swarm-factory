@@ -632,6 +632,14 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
 - 2026-12-13 — The "Cancel order" control is removed. Right-clicking a point and
   issuing a move order replaces the current action, so a dedicated cancel order
   and its client/worker plumbing are no longer needed.
+- 2026-12-13 — Diagnostics becomes the per-robot Log section. It shows a
+  scrollable read-only textbox of retained `ctx.log` lines, every returned
+  intent, and external notices, each prefixed with world time. Clear empties the
+  history. "Keep only most recent" (default on) clears the log before each main
+  call; otherwise lines append. "Log intent" (default on) records the returned
+  intent through the same rate-limited log path. Both settings are stored per
+  robot. The duplicate log lists in the robot details and script panel are
+  removed.
 
 ## Blocked on
 

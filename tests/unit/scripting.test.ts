@@ -687,6 +687,90 @@ describe("scripting runtime", () => {
     expect(world.script.states([0])[0].logs).toEqual(["[0.1s] hello"]);
   });
 
+  it("keeps only the most recent main call in the log by default", () => {
+    const world = createWorld(116, 1);
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        ctx.memory.n = (ctx.memory.n ?? 0) + 1;
+        ctx.log("line " + ctx.memory.n);
+        return null;
+      }`,
+      world.seed
+    );
+    step(world);
+    expect(world.script.states([0])[0].logs).toEqual(["[0.1s] line 1"]);
+    step(world);
+    expect(world.script.states([0])[0].logs).toEqual(["[0.1s] line 2"]);
+  });
+
+  it("appends logs across main calls when keep-only-recent is off", () => {
+    const world = createWorld(116, 1);
+    world.script.setLogOptions(0, false, false);
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        ctx.memory.n = (ctx.memory.n ?? 0) + 1;
+        ctx.log("line " + ctx.memory.n);
+        return null;
+      }`,
+      world.seed
+    );
+    step(world);
+    step(world);
+    expect(world.script.states([0])[0].logs).toEqual([
+      "[0.1s] line 1",
+      "[0.1s] line 2",
+    ]);
+  });
+
+  it("logs the intent returned by main by default", () => {
+    const world = createWorld(117, 1);
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        ctx.log("go");
+        return ctx.doWait(100);
+      }`,
+      world.seed
+    );
+    step(world);
+    expect(world.script.states([0])[0].logs).toEqual([
+      "[0.1s] go",
+      "[0.1s] Intent(wait 100ms)",
+    ]);
+  });
+
+  it("omits returned intents when intent logging is off", () => {
+    const world = createWorld(117, 1);
+    world.script.setLogOptions(0, true, false);
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.doWait(100);
+      }`,
+      world.seed
+    );
+    step(world);
+    expect(world.script.states([0])[0].logs).toEqual([]);
+  });
+
+  it("clears retained logs on request", () => {
+    const world = createWorld(118, 1);
+    world.script.run(
+      0,
+      `export function main(ctx: RobotContext): Intent | null {
+        ctx.log("remove me");
+        return null;
+      }`,
+      world.seed
+    );
+    step(world);
+    expect(world.script.states([0])[0].logs).toEqual(["[0.1s] remove me"]);
+    world.script.clearLog(0);
+    expect(world.script.states([0])[0].logs).toEqual([]);
+  });
+
   it("keeps a separate source and run state per robot", () => {
     const world = createWorld(115, 2);
     const first = `export function main(ctx: RobotContext): Intent | null {

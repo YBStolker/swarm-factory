@@ -71,8 +71,12 @@ interface RobotScript {
   line: number;
   steps: number;
   outcome: RunOutcome | null;
-  /** External notices such as "Alice stopped you", shown with the next logs. */
-  notices: string[];
+  /** Retained log history, including ctx.log, intents, and external notices. */
+  logs: string[];
+  /** Clears the retained log before each main call when true. */
+  keepOnlyRecent: boolean;
+  /** Records the intent returned by main as a log line when true. */
+  logIntent: boolean;
 }
 
 /** Serialized script state for save files. */
@@ -134,7 +138,7 @@ export class ScriptRuntime {
         script.line = script.error?.line ?? 0;
         script.steps = 0;
         script.outcome = null;
-        script.notices = [];
+        script.logs = [];
       }
       return { ok: false, errors: result.diagnostics, applied };
     }
@@ -157,7 +161,7 @@ export class ScriptRuntime {
       script.line = 0;
       script.steps = 0;
       script.outcome = null;
-      script.notices = [];
+      script.logs = [];
       applied.push(id);
     }
 
@@ -175,7 +179,7 @@ export class ScriptRuntime {
       script.line = script.error?.line ?? 0;
       script.steps = 0;
       script.outcome = null;
-      script.notices = [];
+      script.logs = [];
       return { ok: false, errors: result.diagnostics, applied: [] };
     }
 
@@ -191,7 +195,7 @@ export class ScriptRuntime {
     script.line = 0;
     script.steps = 0;
     script.outcome = null;
-    script.notices = [];
+    script.logs = [];
     return { ok: true, errors: [], applied: [id] };
   }
 
@@ -200,13 +204,25 @@ export class ScriptRuntime {
     this.ensure(id).status = "stopped";
   }
 
-  /** Appends an external notice to one robot's visible log. */
+  /** Appends an external notice to one robot's retained log. */
   notice(id: number, message: string): void {
+    this.ensure(id).logs.push(message);
+  }
+
+  /** Updates how one robot retains ctx.log output and records intents. */
+  setLogOptions(
+    id: number,
+    keepOnlyRecent: boolean,
+    logIntent: boolean
+  ): void {
     const script = this.ensure(id);
-    script.notices.push(message);
-    if (script.notices.length > 10) {
-      script.notices.shift();
-    }
+    script.keepOnlyRecent = keepOnlyRecent;
+    script.logIntent = logIntent;
+  }
+
+  /** Clears one robot's retained log history. */
+  clearLog(id: number): void {
+    this.ensure(id).logs = [];
   }
 
   /** Marks a robot as manually controlled until its order finishes. */
@@ -325,7 +341,9 @@ export class ScriptRuntime {
         line: 0,
         steps: 0,
         outcome: null,
-        notices: [],
+        logs: [],
+        keepOnlyRecent: true,
+        logIntent: true,
       };
       this.robots.set(id, script);
     }
@@ -353,6 +371,9 @@ export class ScriptRuntime {
       ) {
         continue;
       }
+      if (script.keepOnlyRecent) {
+        script.logs = [];
+      }
       const host = this.makeHost(
         world,
         id,
@@ -363,6 +384,14 @@ export class ScriptRuntime {
       );
       const context = createContext(host);
       const outcome = script.instance.run(context);
+      if (script.logIntent && outcome.intent !== null) {
+        script.instance.pushLog(
+          `[${(world.time / 1000).toFixed(1)}s] ${String(outcome.intent)}`,
+          world.tick
+        );
+      }
+      outcome.logs = [...script.instance.logs];
+      script.logs.push(...outcome.logs);
       script.outcome = outcome;
       script.error = outcome.error;
       script.line = outcome.line;
@@ -413,7 +442,9 @@ export class ScriptRuntime {
         status: script.status,
         error: script.error,
         line: script.line,
-        logs: [...(script.instance?.logs ?? []), ...script.notices].slice(-10),
+        logs: [...script.logs],
+        keepOnlyRecent: script.keepOnlyRecent,
+        logIntent: script.logIntent,
         memory: script.instance?.serializeMemory() ?? {},
         steps: script.steps,
       });
