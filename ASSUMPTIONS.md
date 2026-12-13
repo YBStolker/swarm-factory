@@ -1,0 +1,38 @@
+# Assumptions
+
+## Working rule
+
+Do not stop to ask for an implementation choice. Pick the recommended option, or
+the most conservative option consistent with existing behaviour, and continue.
+
+When a request would otherwise need a choice, record it here:
+
+- the options that were considered
+- the option that was chosen
+- a short reason for the choice
+
+## Log
+
+### 2026-12-13 — Workbench production flow
+
+Options:
+
+1. **Robot craft action** — robots deliver materials, then one robot performs a
+   timed craft and receives the product.
+2. **Automatic station** — the workbench crafts into an output buffer like a
+   furnace or assembler.
+
+Chosen: **Robot craft action**. It matches the requirement that a robot finishes
+the product at the workbench.
+
+### 2026-12-13 — Workbench required items
+
+Options:
+
+1. **Recursive base resources** — a pattern lists the fully expanded raw
+   resources, and those are delivered to the bench.
+2. **Immediate recipe inputs** — a pattern lists only its direct recipe inputs;
+   only the craft time uses the recursive tree.
+
+Chosen: **Recursive base resources**. It makes the workbench behave like a plan
+and makes the scannable required/current lists match the craft cost.
