@@ -515,8 +515,6 @@ export function App() {
   const selection = stats.selection;
   const targets = stats.targets;
   const selectedIds = selection.map((robot) => robot.id);
-  const allWandering =
-    selection.length > 0 && selection.every((robot) => robot.wandering);
   const world = stats.world;
   const notice =
     world !== null &&
@@ -771,11 +769,7 @@ export function App() {
                       robot={selection[0]}
                       script={stats.scripts[selection[0].id]}
                     />
-                    <SelectionActions
-                      client={client}
-                      ids={selectedIds}
-                      allWandering={allWandering}
-                    />
+                    <SelectionActions client={client} ids={selectedIds} />
                   </>
                 ) : (
                   <TakeInteractionView
@@ -798,11 +792,7 @@ export function App() {
                   onSelect={(id) => clientRef.current?.focusRobot(id)}
                   onDeselect={(id) => clientRef.current?.deselectRobot(id)}
                 />
-                <SelectionActions
-                  client={client}
-                  ids={selectedIds}
-                  allWandering={allWandering}
-                />
+                <SelectionActions client={client} ids={selectedIds} />
               </div>
             )}
 
@@ -1018,8 +1008,6 @@ function RobotDetails({
         <dd>
           {robot.pathIndex}/{robot.pathLength}
         </dd>
-        <dt>loop</dt>
-        <dd>{robot.wandering ? "wandering" : "manual"}</dd>
         <dt>action</dt>
         <dd>
           {actionName(robot)}
@@ -1237,21 +1225,16 @@ function MultiSelection({
   );
 }
 
-/** Renders the wandering and cancel controls for a selection. */
+/** Renders the cancel control for a selection. */
 function SelectionActions({
   client,
   ids,
-  allWandering,
 }: {
   client: Client | null;
   ids: readonly number[];
-  allWandering: boolean;
 }) {
   return (
     <div className="actions">
-      <button type="button" onClick={() => client?.setWander(ids, !allWandering)}>
-        {allWandering ? "Stop wandering" : "Resume wandering"}
-      </button>
       <button type="button" onClick={() => client?.cancelOrders(ids)}>
         Cancel order
       </button>

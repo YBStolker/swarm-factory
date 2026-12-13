@@ -112,7 +112,6 @@ function placeRobot(world: World, id: number, x: number, y: number): void {
   world.robots.y[id] = center.y;
   world.robots.clearPath(id);
   world.robots.clearAction(id);
-  world.robots.wander[id] = 0;
 }
 
 /** Places a plan, supplies its cost from robot 0, and finishes the furnace. */
@@ -413,7 +412,6 @@ describe("scripting runtime", () => {
     applyOrders(world);
     expect(world.robots.count).toBe(2);
     expect(world.robots.cargoCount(0)).toBe(0);
-    expect(world.robots.wander[1]).toBe(0);
   });
 
   it("builds a robot from cargo through the script API", () => {
@@ -470,7 +468,7 @@ describe("scripting runtime", () => {
       `export function main(ctx: RobotContext): Intent | null {
         return ctx.doMoveTo({ x: ${scriptTarget.x}, y: ${scriptTarget.y} });
       }`,
-      "wanderer",
+      "mover",
       world.seed
     );
     step(world);

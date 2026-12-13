@@ -9,7 +9,6 @@ function placeAt(world: ReturnType<typeof createWorld>, id: number, col: number,
   world.robots.y[id] = center.y;
   world.robots.clearPath(id);
   world.robots.clearAction(id);
-  world.robots.wander[id] = 0;
 }
 
 describe("crowd movement", () => {

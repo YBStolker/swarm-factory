@@ -38,7 +38,6 @@ export function saveWorld(world: World): SaveGame {
         world.robots.busyTile[id] < 0
           ? null
           : world.robots.busyTile[id],
-      wander: world.robots.wander[id],
       goalX: world.robots.goalX[id],
       goalY: world.robots.goalY[id],
       destX: world.robots.destX[id],
@@ -50,7 +49,6 @@ export function saveWorld(world: World): SaveGame {
         x: world.robots.pathX[id * MAX_PATH + index],
         y: world.robots.pathY[id * MAX_PATH + index],
       })),
-      waitTicks: world.robots.waitTicks[id],
       version: world.robots.version[id],
       softX: world.robots.softX[id],
       softY: world.robots.softY[id],
@@ -135,13 +133,11 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
     robots.working[id] = entry.working;
     robots.busy[id] = entry.busy;
     robots.busyTile[id] = entry.busyTile ?? -1;
-    robots.wander[id] = entry.wander;
     robots.goalX[id] = entry.goalX;
     robots.goalY[id] = entry.goalY;
     robots.destX[id] = entry.destX;
     robots.destY[id] = entry.destY;
     robots.destActive[id] = entry.destActive;
-    robots.waitTicks[id] = entry.waitTicks;
     robots.version[id] = entry.version;
     robots.softX[id] = entry.softX;
     robots.softY[id] = entry.softY;

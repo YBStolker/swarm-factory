@@ -53,10 +53,10 @@ export const REASON_NO_PATTERN = 11;
 
 /**
  * Snapshot rows: x, y, kind, id, state, speed, pathIndex, pathLength, goalX,
- * goalY, working, wandering, then inventory counts, action fields, the held
- * item code, and total capacity.
+ * goalY, working, then inventory counts, action fields, the held item code,
+ * and total capacity.
  */
-export const ROBOT_STRIDE = 12 + ITEM_COUNT + 9;
+export const ROBOT_STRIDE = 11 + ITEM_COUNT + 9;
 export const R_X = 0;
 export const R_Y = 1;
 export const R_KIND = 2;
@@ -68,24 +68,22 @@ export const R_PATH_LENGTH = 7;
 export const R_GOAL_X = 8;
 export const R_GOAL_Y = 9;
 export const R_WORKING = 10;
-export const R_WANDER = 11;
-export const R_CARGO = 12;
-export const R_ACTION = 12 + ITEM_COUNT;
-export const R_ACTION_PHASE = 13 + ITEM_COUNT;
-export const R_ACTION_PROGRESS = 14 + ITEM_COUNT;
-export const R_ACTION_X = 15 + ITEM_COUNT;
-export const R_ACTION_Y = 16 + ITEM_COUNT;
-export const R_ACTION_REASON = 17 + ITEM_COUNT;
-export const R_ACTION_ITEM = 18 + ITEM_COUNT;
-export const R_HOLDING = 19 + ITEM_COUNT;
-export const R_CAPACITY = 20 + ITEM_COUNT;
+export const R_CARGO = 11;
+export const R_ACTION = 11 + ITEM_COUNT;
+export const R_ACTION_PHASE = 12 + ITEM_COUNT;
+export const R_ACTION_PROGRESS = 13 + ITEM_COUNT;
+export const R_ACTION_X = 14 + ITEM_COUNT;
+export const R_ACTION_Y = 15 + ITEM_COUNT;
+export const R_ACTION_REASON = 16 + ITEM_COUNT;
+export const R_ACTION_ITEM = 17 + ITEM_COUNT;
+export const R_HOLDING = 18 + ITEM_COUNT;
+export const R_CAPACITY = 19 + ITEM_COUNT;
 
 export type ToWorker =
   | { type: "hello" }
   | { type: "speed"; speed: Speed }
   | { type: "move"; ids: readonly number[]; x: number; y: number }
   | { type: "context"; ids: readonly number[]; x: number; y: number }
-  | { type: "wander"; ids: readonly number[]; enabled: boolean }
   | { type: "mine"; ids: readonly number[]; x: number; y: number }
   | { type: "harvest"; ids: readonly number[]; x: number; y: number }
   | {

@@ -625,6 +625,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   Robots are only immovable while a timed action is in its work phase. The
   `work` order, `pinned` robot flag, snapshot slot, save field, and hash input
   are removed. Old saves still load because extra fields are ignored.
+- 2026-12-13 — Manual wandering is removed. The "Resume/Stop wandering" control
+  and the `wander` order are gone, along with the robot `wander` and `waitTicks`
+  state, the idle wander-goal scheduler, snapshot slots, save fields, and hash
+  inputs. Idle robots now stay put until ordered or controlled by a script.
 
 ## Blocked on
 

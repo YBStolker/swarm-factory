@@ -205,7 +205,7 @@ describe("world", () => {
     }
   });
 
-  it("accepts a move order and leaves wandering mode", () => {
+  it("accepts a move order", () => {
     const world = createWorld(5, 24);
     const id = 0;
     const startX = world.robots.x[id];
@@ -231,7 +231,6 @@ describe("world", () => {
       step(world);
     }
 
-    expect(world.robots.wander[id]).toBe(0);
     expect(world.robots.goalX[id]).toBe(goal.x);
     expect(world.robots.goalY[id]).toBe(goal.y);
     expect(

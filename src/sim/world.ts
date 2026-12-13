@@ -73,7 +73,6 @@ import {
 } from "./protocol";
 import type { CheckResult } from "../vm/context";
 import type { IntentOp } from "../vm/value";
-import { nextMulberry32 } from "./rng";
 import { ScriptRuntime } from "./scripting";
 import {
   GRASS,
@@ -102,7 +101,6 @@ const SUB_STEPS = 4;
 const SEPARATION_CAP = 0.4;
 const CROWD_SLOW = 1.1;
 const SQUISH_SMOOTHING = 0.55;
-const WANDER_RETRY_TICKS = 30;
 const ARRIVE_EPSILON = 0.0001;
 /** One square step, with a tiny tolerance for floating-point centre distances. */
 const INTERACT_RANGE_SQ = HEX_STEP * HEX_STEP + 1e-6;
@@ -118,7 +116,6 @@ const WORKBENCH_TICKS_PER_RESOURCE = 20;
 export type Order =
   | { kind: "move"; ids: readonly number[]; x: number; y: number }
   | { kind: "context"; ids: readonly number[]; x: number; y: number }
-  | { kind: "wander"; ids: readonly number[]; enabled: boolean }
   | { kind: "mine"; ids: readonly number[]; x: number; y: number }
   | { kind: "harvest"; ids: readonly number[]; x: number; y: number }
   | {
@@ -313,9 +310,6 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     const tile = spawnCandidates[id * stride];
     const center = hexCenter(tile.x, tile.y);
     robots.add(center.x, center.y);
-    // The starting crew waits for orders; scripts or wander orders can move it.
-    robots.wander[id] = 0;
-    robots.waitTicks[id] = (id * 7) % 60;
   }
   world.script.initRobots(robots.count);
 
@@ -437,7 +431,6 @@ export function step(world: World): void {
   // snapshot, so the result does not depend on visitation order.
   world.spatial.rebuild(world.robots);
   moveRobots(world);
-  updateIdleRobots(world);
   updateControlledRobots(world);
   updateStructures(world);
 }
@@ -479,11 +472,6 @@ export function applyOrders(world: World): void {
         moveRobotTo(world, id, order.x, order.y, claimed);
       } else if (order.kind === "context") {
         applyContextOrder(world, id, order.x, order.y, claimed);
-      } else if (order.kind === "wander") {
-        robots.wander[id] = order.enabled ? 1 : 0;
-        if (order.enabled && robots.pathLength[id] === 0) {
-          robots.waitTicks[id] = 0;
-        }
       } else if (order.kind === "mine" || order.kind === "harvest") {
         setAction(
           world,
@@ -535,7 +523,6 @@ export function applyOrders(world: World): void {
         robots.clearPath(id);
         robots.clearAction(id);
         robots.working[id] = 0;
-        robots.wander[id] = 0;
         robots.state[id] = STATE_IDLE;
       }
     }
@@ -555,8 +542,6 @@ function moveRobotTo(
   robots.clearPath(id);
   robots.clearAction(id);
   robots.working[id] = 0;
-  robots.wander[id] = 0;
-  robots.waitTicks[id] = 0;
   const destination = resolveMoveDestination(world, id, x, y, claimed);
   setDestinationPoint(world, id, destination.x, destination.y, claimed);
 }
@@ -962,8 +947,6 @@ function setAction(
   robots.actionStartTick[id] = world.tick;
   robots.actionCount[id] = count;
   robots.working[id] = 0;
-  robots.wander[id] = 0;
-  robots.waitTicks[id] = 0;
   world.actionExtra.set(id, extra);
 
   if (action === ACTION_WAIT) {
@@ -1184,8 +1167,7 @@ function updateControlledRobots(world: World): void {
       robots.state[id] !== STATE_IDLE ||
       robots.pending[id] !== 0 ||
       robots.pathIndex[id] < robots.pathLength[id] ||
-      robots.destActive[id] === 1 ||
-      robots.wander[id] === 1
+      robots.destActive[id] === 1
     ) {
       continue;
     }
@@ -1365,8 +1347,6 @@ function setScriptMove(world: World, id: number, x: number, y: number): void {
   robots.clearPath(id);
   robots.clearAction(id);
   robots.working[id] = 0;
-  robots.wander[id] = 0;
-  robots.waitTicks[id] = 0;
   setDestinationPoint(world, id, destination.x, destination.y);
 }
 
@@ -1385,8 +1365,6 @@ function haltRobot(world: World, id: number): void {
   robots.clearPath(id);
   robots.clearAction(id);
   robots.working[id] = 0;
-  robots.wander[id] = 0;
-  robots.waitTicks[id] = 0;
   robots.state[id] = STATE_IDLE;
   world.actionExtra.delete(id);
 }
@@ -1782,7 +1760,6 @@ function processPathRequests(world: World): void {
     if (path === null) {
       robots.destActive[request.id] = 0;
       robots.state[request.id] = STATE_IDLE;
-      robots.waitTicks[request.id] = WANDER_RETRY_TICKS;
       if (robots.actionPhase[request.id] === PHASE_APPROACH) {
         failAction(world, request.id, REASON_UNREACHABLE);
       }
@@ -2039,80 +2016,6 @@ function separation(
     y: (pushY / pushLength) * cap,
     proximity,
   };
-}
-
-/** Assigns wander goals to idle wanderers. */
-function updateIdleRobots(world: World): void {
-  const robots = world.robots;
-
-  for (let id = 0; id < robots.count; id += 1) {
-    if (robots.working[id] === 1) {
-      robots.state[id] = STATE_WORKING;
-      continue;
-    }
-    if (
-      robots.action[id] !== ACTION_NONE &&
-      robots.actionPhase[id] !== PHASE_DONE &&
-      robots.actionPhase[id] !== PHASE_FAILED
-    ) {
-      continue;
-    }
-    if (
-      robots.pathIndex[id] < robots.pathLength[id] ||
-      robots.destActive[id] === 1
-    ) {
-      robots.state[id] = STATE_MOVING;
-      continue;
-    }
-
-    if (robots.wander[id] === 0) {
-      continue;
-    }
-
-    if (robots.waitTicks[id] > 0) {
-      robots.waitTicks[id] -= 1;
-      continue;
-    }
-
-    if (robots.pending[id] === 1) {
-      continue;
-    }
-
-    const goal = wanderGoal(world, id);
-    setDestinationTile(world, id, goal.x, goal.y);
-    robots.waitTicks[id] = WANDER_RETRY_TICKS;
-  }
-}
-
-/** Chooses a distant free tile for one wandering robot. */
-function wanderGoal(world: World, id: number): { x: number; y: number } {
-  const robots = world.robots;
-  let best = nearestFreeTile(
-    world,
-    Math.floor(world.terrain.width / 2),
-    Math.floor(world.terrain.height / 2)
-  );
-
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const rollX = nextMulberry32(world.rngState);
-    world.rngState = rollX.state;
-    const rollY = nextMulberry32(world.rngState);
-    world.rngState = rollY.state;
-    const x = Math.floor(rollX.value * world.terrain.width);
-    const y = Math.floor(rollY.value * world.terrain.height);
-    const center = hexCenter(x, y);
-    if (blockedAt(world, center.x, center.y)) {
-      continue;
-    }
-    const dx = center.x - robots.x[id];
-    const dy = center.y - robots.y[id];
-    if (dx * dx + dy * dy > 100) {
-      return { x, y };
-    }
-    best = { x, y };
-  }
-
-  return best;
 }
 
 /** Advances furnaces and assemblers. */
@@ -2386,8 +2289,6 @@ function spawnRobot(world: World, x: number, y: number): void {
   }
   const center = hexCenter(x, y);
   const id = world.robots.add(center.x, center.y);
-  world.robots.wander[id] = 0;
-  world.robots.waitTicks[id] = 0;
   world.robots.state[id] = STATE_IDLE;
   world.script.initRobot(id);
 }

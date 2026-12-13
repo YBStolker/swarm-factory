@@ -27,7 +27,6 @@ import {
   R_PATH_LENGTH,
   R_SPEED,
   R_STATE,
-  R_WANDER,
   R_WORKING,
   R_X,
   R_Y,
@@ -166,12 +165,6 @@ function toOrder(message: ToWorker): Order | null {
         x: message.x,
         y: message.y,
       };
-    case "wander":
-      return {
-        kind: "wander",
-        ids: message.ids,
-        enabled: message.enabled,
-      };
     case "mine":
       return { kind: "mine", ids: message.ids, x: message.x, y: message.y };
     case "harvest":
@@ -287,8 +280,6 @@ function clearRobotControl(id: number): void {
   world.robots.clearPath(id);
   world.robots.clearAction(id);
   world.robots.working[id] = 0;
-  world.robots.wander[id] = 0;
-  world.robots.waitTicks[id] = 0;
   world.robots.state[id] = STATE_IDLE;
   world.scriptAction.delete(id);
 }
@@ -414,7 +405,6 @@ function postSnapshot(): void {
     entities[offset + R_GOAL_X] = robots.goalX[id];
     entities[offset + R_GOAL_Y] = robots.goalY[id];
     entities[offset + R_WORKING] = robots.working[id];
-    entities[offset + R_WANDER] = robots.wander[id];
     for (let i = 0; i < ITEM_COUNT; i += 1) {
       entities[offset + cargoOffset + i] = robots.cargo[id * ITEM_COUNT + i];
     }

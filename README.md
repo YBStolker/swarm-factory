@@ -87,11 +87,10 @@ Selections are homogeneous by type. A box selects every robot inside it and
 ignores buildings and ore; if it contains no robots, it selects every building
 inside it and ignores ore; only when it contains neither does it select ore.
 Clicking a robot, building, or ore vein narrows the selection to that one
-object. The robot selection view and multiple robots selection view pin the
-selected robots as working (they ignore separation) or resume/stop wandering.
-They show the held item, the separate inventory, and the current executor
-action. A selected robot displays its scan radius on the map; selecting the hub
-shows its larger 40-tile scan field. Structure and ore selection views are
+object. The robot selection view and multiple robots selection view show the
+held item, the separate inventory, and the current executor action. A selected
+robot displays its scan radius on the map; selecting the hub shows its larger
+40-tile scan field. Structure and ore selection views are
 informational: they show buffers, storage contents, fuel, progress, recipe, and
 plan progress. Right-click a structure with robots selected to send every
 selected robot there; each robot carrying items tries to put them into that
@@ -356,8 +355,8 @@ sim worker                               main thread
   postMessage(snapshot + state + scripts, [transferables])
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
                                           React HUD, information view, minimap
-        ◀───────────────────────────────  orders: move/work/wander/mine/context/
-                                          run/stop/write/watch/rename
+        ◀───────────────────────────────  orders: move/mine/context/take/put/
+                                          build/cancel; run/stop/write/rename
 
 lang worker
   real TypeScript parser + checker over virtual lib/api/script files

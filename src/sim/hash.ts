@@ -36,12 +36,10 @@ export function hashWorld(world: World): number {
     mixHashValue(robots.working[id]);
     mixHashValue(robots.busy[id]);
     mixHashValue(robots.busyTile[id]);
-    mixHashValue(robots.wander[id]);
     mixHashValue(robots.goalX[id]);
     mixHashValue(robots.goalY[id]);
     mixHashValue(robots.pathIndex[id]);
     mixHashValue(robots.pathLength[id]);
-    mixHashValue(robots.waitTicks[id]);
     mixHashValue(robots.version[id]);
     mixHashValue(robots.action[id]);
     mixHashValue(robots.actionPhase[id]);

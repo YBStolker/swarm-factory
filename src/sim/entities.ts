@@ -47,9 +47,7 @@ export class Robots {
   readonly busy = new Uint8Array(MAX_ROBOTS);
   /** Tile key of the structure/ore tile this robot has locked, or -1. */
   readonly busyTile = new Int32Array(MAX_ROBOTS);
-  readonly wander = new Uint8Array(MAX_ROBOTS);
   readonly pending = new Uint8Array(MAX_ROBOTS);
-  readonly waitTicks = new Uint16Array(MAX_ROBOTS);
   readonly version = new Uint32Array(MAX_ROBOTS);
   /** Smoothed separation velocity, so crowded robots do not flip direction. */
   readonly softX = new Float32Array(MAX_ROBOTS);
@@ -99,9 +97,7 @@ export class Robots {
     this.working[id] = 0;
     this.busy[id] = 0;
     this.busyTile[id] = -1;
-    this.wander[id] = 1;
     this.pending[id] = 0;
-    this.waitTicks[id] = 0;
     this.version[id] = 0;
     this.action[id] = 0;
     this.actionPhase[id] = 0;
