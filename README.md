@@ -120,7 +120,7 @@ changes.
   highlights the whole vein. Veins render as one connected rounded mass with no
   internal grid lines; a single-tile vein is a circle.
 - **Structures.** The fixed starting hub (3×3 tiles, 600 storage), furnace (6
-  iron plate), assembler (8 iron plate + 4 iron gear + 2 circuit), chest (4 iron
+  stone), assembler (8 iron plate + 4 iron gear + 2 circuit), chest (4 iron
   plate, 200 storage). Every structure tile blocks
   pathfinding and robot movement; the hub cannot be built or deconstructed. A
   robot uses a structure from an entirely free neighbouring square within one
@@ -128,8 +128,8 @@ changes.
   single-tile structure has eight approach squares, but its one busy flag
   allows only one robot to interact at a time; the others wait. Multi-tile
   structures are one selectable object: clicking any covered tile targets the
-  structure. A full square footprint renders as one larger square with no
-  internal grid lines; other footprints render as one connected mass.
+  structure. Footprints render as one connected rounded mass with no internal
+  grid lines.
 - **Busy and interaction time.** Each structure or ore tile has its own busy
   flag. One robot interacts at a time; other robots wait or use another tile of
   the same multi-tile structure. Mining takes 3s, taking 2s, putting 1s,
@@ -177,8 +177,8 @@ changes.
 
 ## Balance
 
-New games start with an empty hub, so the first iron plates are mined and
-hand-crafted one at a time. The base robots can carry only one item each.
+New games start with an empty hub. Mining 6 stone funds the first furnace, then
+the furnace turns ore into plates. The base robots can carry only one item each.
 Right-clicking a stocked structure with one empty robot opens the take
 interaction view; scripts can move exact amounts with `ctx.take` and `ctx.put`.
 Inventory modules are the upgrade path for larger loads; the module item and
@@ -188,7 +188,7 @@ line, which is the intended mid-game goal.
 
 | Item | Cost |
 |---|---|
-| Furnace | 6 iron plate |
+| Furnace | 6 stone |
 | Assembler | 8 iron plate, 4 iron gear, 2 circuit |
 | Chest | 4 iron plate |
 | Robot | 8 iron plate, 4 iron gear, 1 circuit, 2 copper wire |

@@ -118,7 +118,7 @@ function placeRobot(world: World, id: number, x: number, y: number): void {
 /** Places a plan, supplies its cost from robot 0, and finishes the furnace. */
 function placeFurnace(world: World, x: number, y: number): void {
   world.robots.addInventoryCapacity(0, 50);
-  world.robots.addCargo(0, "iron_plate", 6);
+  world.robots.addCargo(0, "stone", 6);
   queueOrder(world, {
     kind: "place",
     ids: [0],
@@ -133,7 +133,7 @@ function placeFurnace(world: World, x: number, y: number): void {
     ids: [0],
     x,
     y,
-    item: "iron_plate",
+    item: "stone",
     count: 6,
   });
   applyOrders(world);

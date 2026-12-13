@@ -66,12 +66,12 @@ describe("content", () => {
   });
 
   it("checks affordability without consuming the inventory", () => {
-    const inventory = inventoryFrom({ iron_plate: 6 });
+    const inventory = inventoryFrom({ stone: 6 });
     expect(canAfford(inventory, STRUCTURE_DEFS_BY_KIND.furnace.cost)).toBe(
       true
     );
-    expect(canAfford(inventory, { iron_plate: 7 })).toBe(false);
-    expect(itemCount(inventory, "iron_plate")).toBe(6);
+    expect(canAfford(inventory, { stone: 7 })).toBe(false);
+    expect(itemCount(inventory, "stone")).toBe(6);
   });
 
   it("pays costs atomically", () => {

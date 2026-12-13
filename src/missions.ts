@@ -32,7 +32,7 @@ export const MISSIONS: readonly Mission[] = [
     id: "build",
     title: "Build a furnace",
     objective: "Place, supply, and finish a furnace with a script.",
-    hint: "The hub starts empty: mine iron ore, hand-craft plates with ctx.craft('iron_plate'), then ctx.build('furnace', point), put the plates into the plan, and ctx.construct.",
+    hint: "The hub starts empty: mine 6 stone, then ctx.build('furnace', point), put the stone into the plan, and ctx.construct.",
     check: (context) =>
       anyStructure(context.world, "furnace", (structure) => !structure.plan),
   },

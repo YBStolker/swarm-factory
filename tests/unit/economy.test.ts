@@ -79,6 +79,7 @@ const TEST_KIT: Partial<Record<ItemKind, number>> = {
   coal: 40,
   iron_ore: 30,
   copper_ore: 15,
+  stone: 40,
 };
 
 /** Stocks the hub with test materials, then collects them into all robots. */
@@ -90,7 +91,7 @@ function claimStartingKit(world: World): void {
   for (const item of ITEM_KINDS) {
     addItem(hub.input, item, TEST_KIT[item] ?? 0);
   }
-  grantInventory(world, 50);
+  grantInventory(world, 200);
   queueOrder(world, {
     kind: "collect",
     ids: allIds(world),

@@ -12,7 +12,7 @@
     },
     {
       "kind": "furnace",
-      "cost": { "iron_plate": 6 },
+      "cost": { "stone": 6 },
       "ticks": 40,
       "fuelPerCraft": 1,
       "inputCap": 20,
