@@ -259,6 +259,10 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   empty, so the three robots must mine and hand-craft their first plates before
   a furnace can be funded. Tests that need stored materials seed the hub
   explicitly.
+- 2026-12-13 — Structure and ore silhouettes now round the corners of their
+  tile-union outline. Ore corners use half a tile, so a single-tile resource is
+  a circle; building corners use 15% of a tile. Both convex and concave corners
+  are filleted, and selection highlights follow the same outline.
 - 2026-12-13 — Page load now opens a menu with "new game" and "load game"
   instead of restoring the autosave automatically. The simulation stays paused
   until a choice, and no autosave is written while the menu is open. The menu

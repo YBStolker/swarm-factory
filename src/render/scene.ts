@@ -74,7 +74,6 @@ import {
   HEX_RENDER_ORIGIN_Y,
   hexCenter,
   hexCornerOffsets,
-  hexDistance,
   hexTileAt,
 } from "../sim/hex";
 import { ROBOT_RADIUS as ROBOT_COLLISION_RADIUS } from "../sim/entities";
@@ -86,6 +85,8 @@ export const HEX_ORIGIN_X = HEX_RENDER_ORIGIN_X * TILE;
 export const HEX_ORIGIN_Y = HEX_RENDER_ORIGIN_Y * TILE;
 const MAP_PX_W = MAP_W * TILE;
 const MAP_PX_H = MAP_H * TILE;
+const RESOURCE_CORNER_RADIUS = TILE * 0.5;
+const BUILDING_CORNER_RADIUS = TILE * 0.15;
 
 const GRID_ALPHA = 0.05;
 const ROBOT_RADIUS = ROBOT_COLLISION_RADIUS * TILE;
@@ -118,18 +119,193 @@ function addHexPath(
   graphic.closePath();
 }
 
-/** Adds the outer square of a full square cluster. */
-function addClusterSquarePath(
+interface PathPoint {
+  x: number;
+  y: number;
+}
+
+interface BoundarySegment {
+  start: PathPoint;
+  end: PathPoint;
+}
+
+/** Stable key for a boundary vertex. */
+function pointKey(point: PathPoint): string {
+  return `${point.x.toFixed(3)},${point.y.toFixed(3)}`;
+}
+
+/** Removes collinear vertices so only real corners remain. */
+function simplifyLoop(points: readonly PathPoint[]): PathPoint[] {
+  let result = points.slice();
+  let changed = true;
+  while (changed && result.length > 3) {
+    changed = false;
+    const next: PathPoint[] = [];
+    for (let index = 0; index < result.length; index += 1) {
+      const previous = result[(index + result.length - 1) % result.length];
+      const current = result[index];
+      const following = result[(index + 1) % result.length];
+      const inX = current.x - previous.x;
+      const inY = current.y - previous.y;
+      const outX = following.x - current.x;
+      const outY = following.y - current.y;
+      const cross = inX * outY - inY * outX;
+      const dot = inX * outX + inY * outY;
+      if (Math.abs(cross) <= 1e-6 && dot > 0) {
+        changed = true;
+        continue;
+      }
+      next.push(current);
+    }
+    result = next;
+  }
+  return result;
+}
+
+/** Adds one closed loop with every corner rounded by a true arc. */
+function addRoundedLoopPath(
   graphic: Graphics,
-  centerX: number,
-  centerY: number,
-  halfSize: number
+  points: readonly PathPoint[],
+  radius: number
 ): void {
-  graphic.moveTo(centerX - halfSize, centerY - halfSize);
-  graphic.lineTo(centerX + halfSize, centerY - halfSize);
-  graphic.lineTo(centerX + halfSize, centerY + halfSize);
-  graphic.lineTo(centerX - halfSize, centerY + halfSize);
+  if (points.length < 3) {
+    return;
+  }
+  for (let index = 0; index < points.length; index += 1) {
+    const current = points[index];
+    const previous = points[(index + points.length - 1) % points.length];
+    const following = points[(index + 1) % points.length];
+    const inX = current.x - previous.x;
+    const inY = current.y - previous.y;
+    const outX = following.x - current.x;
+    const outY = following.y - current.y;
+    const inLength = Math.hypot(inX, inY);
+    const outLength = Math.hypot(outX, outY);
+    if (inLength === 0 || outLength === 0) {
+      continue;
+    }
+    // Two corners cannot consume more than half of the edge between them.
+    const cornerRadius = Math.max(
+      0,
+      Math.min(radius, inLength / 2, outLength / 2)
+    );
+    const startX = current.x - (inX / inLength) * cornerRadius;
+    const startY = current.y - (inY / inLength) * cornerRadius;
+    if (index === 0) {
+      graphic.moveTo(startX, startY);
+    } else {
+      graphic.lineTo(startX, startY);
+    }
+    graphic.arcTo(current.x, current.y, following.x, following.y, cornerRadius);
+  }
   graphic.closePath();
+}
+
+/**
+ * Adds the shared outline of a tile group with rounded convex and concave
+ * corners. Corners are rounded against the union boundary, so internal edges
+ * do not appear.
+ */
+function addRoundedTilesPath(
+  graphic: Graphics,
+  tiles: ReadonlyArray<{ x: number; y: number }>,
+  halfSize: number,
+  radius: number
+): void {
+  if (tiles.length === 0) {
+    return;
+  }
+  const inside = new Set<string>();
+  for (const tile of tiles) {
+    inside.add(`${tile.x},${tile.y}`);
+  }
+
+  const segments: BoundarySegment[] = [];
+  for (const tile of tiles) {
+    const centerX = hexPixelX(tile.x);
+    const centerY = hexPixelY(tile.x, tile.y);
+    const left = centerX - halfSize;
+    const right = centerX + halfSize;
+    const top = centerY - halfSize;
+    const bottom = centerY + halfSize;
+    if (!inside.has(`${tile.x},${tile.y - 1}`)) {
+      segments.push({
+        start: { x: left, y: top },
+        end: { x: right, y: top },
+      });
+    }
+    if (!inside.has(`${tile.x + 1},${tile.y}`)) {
+      segments.push({
+        start: { x: right, y: top },
+        end: { x: right, y: bottom },
+      });
+    }
+    if (!inside.has(`${tile.x},${tile.y + 1}`)) {
+      segments.push({
+        start: { x: right, y: bottom },
+        end: { x: left, y: bottom },
+      });
+    }
+    if (!inside.has(`${tile.x - 1},${tile.y}`)) {
+      segments.push({
+        start: { x: left, y: bottom },
+        end: { x: left, y: top },
+      });
+    }
+  }
+
+  const outgoing = new Map<string, BoundarySegment[]>();
+  for (const segment of segments) {
+    const key = pointKey(segment.start);
+    const bucket = outgoing.get(key);
+    if (bucket === undefined) {
+      outgoing.set(key, [segment]);
+    } else {
+      bucket.push(segment);
+    }
+  }
+
+  const unused = new Set(segments);
+  while (unused.size > 0) {
+    const first = unused.values().next().value;
+    if (first === undefined) {
+      break;
+    }
+    unused.delete(first);
+    const loop: PathPoint[] = [first.start, first.end];
+    let current = first.end;
+    while (pointKey(current) !== pointKey(first.start)) {
+      const candidates = (outgoing.get(pointKey(current)) ?? []).filter(
+        (segment) => unused.has(segment)
+      );
+      if (candidates.length === 0) {
+        break;
+      }
+      let next = candidates[0];
+      if (candidates.length > 1) {
+        const previous = loop[loop.length - 2];
+        const inX = current.x - previous.x;
+        const inY = current.y - previous.y;
+        let bestTurn = Number.NEGATIVE_INFINITY;
+        for (const candidate of candidates) {
+          const outX = candidate.end.x - current.x;
+          const outY = candidate.end.y - current.y;
+          const turn = inX * outY - inY * outX;
+          if (turn > bestTurn) {
+            bestTurn = turn;
+            next = candidate;
+          }
+        }
+      }
+      unused.delete(next);
+      loop.push(next.end);
+      current = next.end;
+    }
+    if (pointKey(loop[loop.length - 1]) === pointKey(loop[0])) {
+      loop.pop();
+    }
+    addRoundedLoopPath(graphic, simplifyLoop(loop), radius);
+  }
 }
 
 const COLORS = {
@@ -463,37 +639,6 @@ export async function createScene(
     }
   }
 
-  /**
-   * Returns the centre and ring radius when a tile group is a full square of
-   * tiles, or null for any other shape.
-   */
-  function squareCluster(
-    tiles: ReadonlyArray<{ x: number; y: number }>
-  ): { x: number; y: number; radius: number } | null {
-    if (tiles.length <= 1) {
-      return null;
-    }
-    for (const candidate of tiles) {
-      let maxDistance = 0;
-      for (const tile of tiles) {
-        const distance = hexDistance(
-          candidate.x,
-          candidate.y,
-          tile.x,
-          tile.y
-        );
-        if (distance > maxDistance) {
-          maxDistance = distance;
-        }
-      }
-      const expected = (2 * maxDistance + 1) * (2 * maxDistance + 1);
-      if (maxDistance >= 1 && tiles.length === expected) {
-        return { x: candidate.x, y: candidate.y, radius: maxDistance };
-      }
-    }
-    return null;
-  }
-
   /** Rebuilds structure graphics from world state. */
   function redrawStructures(): void {
     structureLayer.removeChildren();
@@ -516,68 +661,15 @@ export async function createScene(
   /** Draws one ore vein as a single connected shape. */
   function drawResource(graphic: Graphics, resource: ResourceState): void {
     const color = RESOURCE_COLORS[resource.kind];
-    const cluster = squareCluster(resource.tiles);
-    if (cluster !== null) {
-      // A full square vein becomes one larger square, matching the hub.
-      addClusterSquarePath(
-        graphic,
-        hexPixelX(cluster.x),
-        hexPixelY(cluster.x, cluster.y),
-        (cluster.radius + 0.5) * TILE
-      );
-      graphic
-        .fill({ color, alpha: 1 })
-        .stroke({ width: 1, color: 0x0b0e13, alpha: 0.35 });
-      return;
-    }
-    for (const tile of resource.tiles) {
-      addHexPath(
-        graphic,
-        hexPixelX(tile.x),
-        hexPixelY(tile.x, tile.y),
-        TILE * 0.51
-      );
-    }
-    graphic.fill({ color, alpha: 1 });
-    addTilesOutline(graphic, resource.tiles, TILE * 0.51);
-    graphic.stroke({ width: 1, color: 0x0b0e13, alpha: 0.35 });
-  }
-
-  /** Adds only the outer edges of a group of square tiles. */
-  function addTilesOutline(
-    graphic: Graphics,
-    tiles: ReadonlyArray<{ x: number; y: number }>,
-    radius: number
-  ): void {
-    const inside = new Set<number>();
-    for (const tile of tiles) {
-      inside.add(tileKey(tile.x, tile.y));
-    }
-    for (const tile of tiles) {
-      const cx = hexPixelX(tile.x);
-      const cy = hexPixelY(tile.x, tile.y);
-      const corners = hexCornerOffsets(radius);
-      for (let index = 0; index < corners.length; index += 1) {
-        const a = corners[index];
-        const b = corners[(index + 1) % corners.length];
-        const midX = cx + (a.x + b.x) / 2;
-        const midY = cy + (a.y + b.y) / 2;
-        const neighbor = hexTileAt(
-          (midX + (midX - cx) * 0.01) / TILE - HEX_RENDER_ORIGIN_X,
-          (midY + (midY - cy) * 0.01) / TILE - HEX_RENDER_ORIGIN_Y
-        );
-        if (
-          neighbor.x >= 0 &&
-          neighbor.y >= 0 &&
-          neighbor.x < terrainWidth &&
-          neighbor.y < terrainHeight &&
-          inside.has(tileKey(neighbor.x, neighbor.y))
-        ) {
-          continue;
-        }
-        graphic.moveTo(cx + a.x, cy + a.y).lineTo(cx + b.x, cy + b.y);
-      }
-    }
+    addRoundedTilesPath(
+      graphic,
+      resource.tiles,
+      TILE * 0.5,
+      RESOURCE_CORNER_RADIUS
+    );
+    graphic
+      .fill({ color, alpha: 1 })
+      .stroke({ width: 1, color: 0x0b0e13, alpha: 0.35 });
   }
 
   /** Draws one structure marker, buffer arc, and fuel tint. */
@@ -586,53 +678,21 @@ export async function createScene(
     const plan = structure.plan;
     const centerX = hexPixelX(structure.x);
     const centerY = hexPixelY(structure.x, structure.y);
-    const cluster = squareCluster(structure.tiles);
     const multi = structure.tiles.length > 1;
 
-    if (cluster !== null) {
-      // A full square cluster becomes one larger square. Its edges touch the
-      // outer sides of the surrounding grid squares.
-      addClusterSquarePath(
-        graphic,
-        hexPixelX(cluster.x),
-        hexPixelY(cluster.x, cluster.y),
-        (cluster.radius + 0.5) * TILE
-      );
-      graphic
-        .fill({ color, alpha: plan ? 0.18 : 1 })
-        .stroke({
-          width: 2,
-          color: plan ? 0x9bd7ff : 0x0b0e13,
-          alpha: plan ? 0.9 : 0.8,
-        });
-    } else if (multi) {
-      // Other multi-tile footprints fill as one connected mass. Internal edges
-      // are deliberately not stroked.
-      for (const tile of structure.tiles) {
-        addHexPath(
-          graphic,
-          hexPixelX(tile.x),
-          hexPixelY(tile.x, tile.y),
-          TILE * 0.5
-        );
-      }
-      graphic.fill({ color, alpha: plan ? 0.18 : 0.92 });
-    } else {
-      const tile = structure.tiles[0] ?? { x: structure.x, y: structure.y };
-      addHexPath(
-        graphic,
-        hexPixelX(tile.x),
-        hexPixelY(tile.x, tile.y),
-        TILE * 0.4
-      );
-      graphic
-        .fill({ color, alpha: plan ? 0.18 : 0.92 })
-        .stroke({
-          width: plan ? 2 : 1,
-          color: plan ? 0x9bd7ff : 0x0b0e13,
-          alpha: plan ? 0.9 : 0.8,
-        });
-    }
+    addRoundedTilesPath(
+      graphic,
+      structure.tiles,
+      multi ? TILE * 0.5 : TILE * 0.4,
+      BUILDING_CORNER_RADIUS
+    );
+    graphic
+      .fill({ color, alpha: plan ? 0.18 : multi ? 1 : 0.92 })
+      .stroke({
+        width: plan || multi ? 2 : 1,
+        color: plan ? 0x9bd7ff : 0x0b0e13,
+        alpha: plan ? 0.9 : 0.8,
+      });
 
     if (structure.kind !== "hub") {
       const directions = [
@@ -694,38 +754,16 @@ export async function createScene(
     color: number,
     alpha: number
   ): void {
-    const cluster = squareCluster(structure.tiles);
-    if (cluster !== null) {
-      addClusterSquarePath(
-        graphic,
-        hexPixelX(cluster.x),
-        hexPixelY(cluster.x, cluster.y),
-        (cluster.radius + 0.5) * TILE
-      );
-      graphic.stroke({ width: 2, color, alpha });
-      return;
-    }
-    if (structure.tiles.length > 1) {
-      for (const tile of structure.tiles) {
-        addHexPath(
-          graphic,
-          hexPixelX(tile.x),
-          hexPixelY(tile.x, tile.y),
-          TILE * 0.5
-        );
-      }
-      graphic.fill({ color, alpha: alpha * 0.2 });
-      addTilesOutline(graphic, structure.tiles, TILE * 0.5);
-      graphic.stroke({ width: 2, color, alpha });
-      return;
-    }
-    const tile = structure.tiles[0] ?? { x: structure.x, y: structure.y };
-    addHexPath(
+    const multi = structure.tiles.length > 1;
+    addRoundedTilesPath(
       graphic,
-      hexPixelX(tile.x),
-      hexPixelY(tile.x, tile.y),
-      TILE * 0.46
+      structure.tiles,
+      multi ? TILE * 0.5 : TILE * 0.46,
+      BUILDING_CORNER_RADIUS
     );
+    if (multi) {
+      graphic.fill({ color, alpha: alpha * 0.2 });
+    }
     graphic.stroke({ width: 2, color, alpha });
   }
 
@@ -736,27 +774,13 @@ export async function createScene(
     color: number,
     alpha: number
   ): void {
-    const cluster = squareCluster(resource.tiles);
-    if (cluster !== null) {
-      addClusterSquarePath(
-        graphic,
-        hexPixelX(cluster.x),
-        hexPixelY(cluster.x, cluster.y),
-        (cluster.radius + 0.5) * TILE
-      );
-      graphic.stroke({ width: 2, color, alpha });
-      return;
-    }
-    for (const tile of resource.tiles) {
-      addHexPath(
-        graphic,
-        hexPixelX(tile.x),
-        hexPixelY(tile.x, tile.y),
-        TILE * 0.5
-      );
-    }
+    addRoundedTilesPath(
+      graphic,
+      resource.tiles,
+      TILE * 0.5,
+      RESOURCE_CORNER_RADIUS
+    );
     graphic.fill({ color, alpha: alpha * 0.2 });
-    addTilesOutline(graphic, resource.tiles, TILE * 0.5);
     graphic.stroke({ width: 2, color, alpha });
   }
 
