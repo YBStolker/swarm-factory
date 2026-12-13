@@ -1,11 +1,14 @@
 import {
-  ITEM_INDEX,
   ITEM_KINDS,
   HUB_SCAN_RADIUS,
   SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
+  addItem,
+  canAfford,
+  emptyInventory,
   isStorageKind,
   nextRobotName,
+  type Inventory,
   type ItemKind,
   type RecipeId,
   type StructureKind,
@@ -18,7 +21,7 @@ import {
   actionLabel,
   reasonLabel,
 } from "./protocol";
-import type { ScriptRobotState } from "./protocol";
+import type { ScriptErrorState, ScriptRobotState } from "./protocol";
 import type { OreVein, Structure, World } from "./world";
 import { hexCenter, hexTileAt } from "./hex";
 import {
@@ -66,6 +69,8 @@ interface RobotScript {
   line: number;
   steps: number;
   outcome: RunOutcome | null;
+  /** External notices such as "Alice stopped you", shown with the next logs. */
+  notices: string[];
 }
 
 /** Serialized script state for save files. */
@@ -127,6 +132,7 @@ export class ScriptRuntime {
         script.line = script.error?.line ?? 0;
         script.steps = 0;
         script.outcome = null;
+        script.notices = [];
       }
       return { ok: false, errors: result.diagnostics, applied };
     }
@@ -149,6 +155,7 @@ export class ScriptRuntime {
       script.line = 0;
       script.steps = 0;
       script.outcome = null;
+      script.notices = [];
       applied.push(id);
     }
 
@@ -166,6 +173,7 @@ export class ScriptRuntime {
       script.line = script.error?.line ?? 0;
       script.steps = 0;
       script.outcome = null;
+      script.notices = [];
       return { ok: false, errors: result.diagnostics, applied: [] };
     }
 
@@ -181,12 +189,22 @@ export class ScriptRuntime {
     script.line = 0;
     script.steps = 0;
     script.outcome = null;
+    script.notices = [];
     return { ok: true, errors: [], applied: [id] };
   }
 
   /** Stops polling a robot's script without discarding its source or memory. */
   stop(id: number): void {
     this.ensure(id).status = "stopped";
+  }
+
+  /** Appends an external notice to one robot's visible log. */
+  notice(id: number, message: string): void {
+    const script = this.ensure(id);
+    script.notices.push(message);
+    if (script.notices.length > 10) {
+      script.notices.shift();
+    }
   }
 
   /** Marks a robot as manually controlled until its order finishes. */
@@ -305,6 +323,7 @@ export class ScriptRuntime {
         line: 0,
         steps: 0,
         outcome: null,
+        notices: [],
       };
       this.robots.set(id, script);
     }
@@ -356,9 +375,29 @@ export class ScriptRuntime {
     return intents;
   }
 
+  /** Lists every robot currently stopped by a script error. */
+  errorStates(world: World): ScriptErrorState[] {
+    const result: ScriptErrorState[] = [];
+    for (const [id, script] of this.robots) {
+      if (script.status !== "stopped" || script.error === null) {
+        continue;
+      }
+      if (!Number.isInteger(id) || id < 0 || id >= world.robots.count) {
+        continue;
+      }
+      result.push({
+        id,
+        name: this.nameOf(id),
+        x: world.robots.x[id],
+        y: world.robots.y[id],
+        message: script.error.message,
+      });
+    }
+    return result.sort((a, b) => a.id - b.id);
+  }
+
   /** Builds the inspector payload for the requested robots. */
-  states(ids: readonly number[]): ScriptRobotState[] {
-    const result: ScriptRobotState[] = [];
+  states(ids: readonly number[]): ScriptRobotState[] {    const result: ScriptRobotState[] = [];
     for (const id of ids) {
       const script = this.robots.get(id);
       if (script === undefined) {
@@ -372,7 +411,7 @@ export class ScriptRuntime {
         status: script.status,
         error: script.error,
         line: script.line,
-        logs: script.instance?.logs.slice(-10) ?? [],
+        logs: [...(script.instance?.logs ?? []), ...script.notices].slice(-10),
         memory: script.instance?.serializeMemory() ?? {},
         steps: script.steps,
       });
@@ -479,9 +518,9 @@ export class ScriptRuntime {
         }
         return hexTileAt(robots.x[targetId], robots.y[targetId]);
       },
-      isInRange: (targetId: number) => {
-        const tile = targetTile(world, id, targetId);
-        return tile !== null && inRange(world, id, tile.x, tile.y);
+      isInRange: (x: number, y: number) => {
+        const tile = hexTileAt(x, y);
+        return inRange(world, id, tile.x, tile.y);
       },
       action: () => actionSnapshot(world, id),
       distanceTo: (x: number, y: number) => distanceToPoint(world, id, x, y),
@@ -497,22 +536,6 @@ function structureById(world: World, id: number): Structure | null {
     if (structure.id === id) {
       return structure;
     }
-  }
-  return null;
-}
-
-/** Resolves any scan id to one of its tiles. */
-function targetTile(world: World, id: number, targetId: number): TilePoint | null {
-  const structure = structureById(world, targetId);
-  if (structure !== null) {
-    return { x: structure.x, y: structure.y };
-  }
-  const ore = oreTile(world, id, targetId);
-  if (ore !== null) {
-    return ore;
-  }
-  if (targetId >= 0 && targetId < world.robots.count && targetId !== id) {
-    return hexTileAt(world.robots.x[targetId], world.robots.y[targetId]);
   }
   return null;
 }
@@ -534,7 +557,7 @@ function nearestOreTile(world: World, id: number, ore: OreVein): TilePoint {
   return best;
 }
 
-/** Returns the covered hex of a structure nearest to the robot. */
+/** Returns the covered tile of a structure nearest to the robot. */
 function nearestStructureTile(
   world: World,
   id: number,
@@ -800,11 +823,11 @@ function scanWorld(
 }
 
 /** Returns the exact build-cost inventory for a structure kind. */
-function requiredInventory(kind: StructureKind): number[] {
-  const required = new Array<number>(ITEM_KINDS.length).fill(0);
+function requiredInventory(kind: StructureKind): Inventory {
+  const required = emptyInventory();
   const cost = STRUCTURE_DEFS_BY_KIND[kind].cost;
   for (const item of ITEM_KINDS) {
-    required[ITEM_INDEX[item]] = cost[item] ?? 0;
+    addItem(required, item, cost[item] ?? 0);
   }
   return required;
 }
@@ -812,14 +835,14 @@ function requiredInventory(kind: StructureKind): number[] {
 /** Builds the frozen `data` object for a construction-plan hit. */
 function planData(structure: Structure, busy: boolean): ScriptObject {
   const required = requiredInventory(structure.kind);
-  const complete = ITEM_KINDS.every(
-    (item) =>
-      structure.input[ITEM_INDEX[item]] >= required[ITEM_INDEX[item]]
+  const complete = canAfford(
+    structure.input,
+    STRUCTURE_DEFS_BY_KIND[structure.kind].cost
   );
   return frozenObject([
     ["kind", structure.kind],
-    ["required", inventoryObject(required)],
-    ["stored", inventoryObject(structure.input)],
+    ["required", inventoryArray(required)],
+    ["stored", inventoryArray(structure.input)],
     ["complete", complete],
     ["busy", busy],
   ]);
@@ -830,27 +853,27 @@ function structureData(structure: Structure, busy: boolean): ScriptObject {
   const required = requiredInventory(structure.kind);
   const complete =
     !structure.plan ||
-    ITEM_KINDS.every(
-      (item) =>
-        structure.input[ITEM_INDEX[item]] >= required[ITEM_INDEX[item]]
+    canAfford(
+      structure.input,
+      STRUCTURE_DEFS_BY_KIND[structure.kind].cost
     );
   const planFields = [
     ["plan", structure.plan],
     ["complete", complete],
-    ["required", inventoryObject(required)],
-    ["stored", inventoryObject(structure.input)],
+    ["required", inventoryArray(required)],
+    ["stored", inventoryArray(structure.input)],
   ] as const;
   if (isStorageKind(structure.kind)) {
     return frozenObject([
-      ["contents", inventoryObject(structure.input)],
+      ["contents", inventoryArray(structure.input)],
       ["capacity", STRUCTURE_DEFS_BY_KIND[structure.kind].capacity],
       ["busy", busy],
       ...planFields,
     ]);
   }
   return frozenObject([
-    ["input", inventoryObject(structure.input)],
-    ["output", inventoryObject(structure.output)],
+    ["input", inventoryArray(structure.input)],
+    ["output", inventoryArray(structure.output)],
     ["fuel", structure.fuel],
     ["progress", structure.progress],
     ["recipe", structure.recipe],
@@ -862,19 +885,29 @@ function structureData(structure: Structure, busy: boolean): ScriptObject {
 /** Builds the frozen `data` object for a robot hit. */
 function robotData(world: World, id: number): ScriptObject {
   const robots = world.robots;
-  const carrying = ITEM_KINDS.map((item) => robots.carried(id, item));
+  const carrying: Inventory = [];
+  for (const item of ITEM_KINDS) {
+    addItem(carrying, item, robots.carried(id, item));
+  }
   return frozenObject([
-    ["carrying", inventoryObject(carrying)],
+    ["carrying", inventoryArray(carrying)],
     ["capacity", robots.capacity(id)],
     ["busy", robots.busy[id] === 1],
   ]);
 }
 
-/** Converts a columnar inventory into a frozen item-name record. */
-function inventoryObject(inventory: readonly number[]): ScriptObject {
-  return frozenObject(
-    ITEM_KINDS.map((item) => [item, inventory[ITEM_INDEX[item]] ?? 0] as const)
+/** Converts a sparse inventory into a frozen array of item stacks. */
+function inventoryArray(inventory: Inventory): ScriptArray {
+  const result = new ScriptArray(
+    inventory.map((entry) =>
+      frozenObject([
+        ["item", entry.item],
+        ["count", entry.count],
+      ])
+    )
   );
+  result.frozen = true;
+  return result;
 }
 
 /** Builds the read-only description of the robot's current action. */

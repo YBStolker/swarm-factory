@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  ITEM_INDEX,
   ITEM_KINDS,
   STRUCTURE_DEFS_BY_KIND,
+  addItem,
+  inventoryCount,
+  itemCount,
+  removeItem,
+  type Inventory,
   type ItemKind,
   type StructureKind,
 } from "../../src/content";
@@ -42,9 +46,15 @@ function totalCargo(world: World, item: ItemKind): number {
   return total;
 }
 
-/** Sums every slot in an inventory. */
-function totalItems(inventory: readonly number[]): number {
-  return inventory.reduce((sum, count) => sum + count, 0);
+/** Sums every stack in a sparse inventory. */
+function totalItems(inventory: Inventory): number {
+  return inventoryCount(inventory);
+}
+
+/** Replaces one item stack in a sparse inventory. */
+function setItem(inventory: Inventory, item: ItemKind, count: number): void {
+  removeItem(inventory, item, itemCount(inventory, item));
+  addItem(inventory, item, count);
 }
 
 /** Empties every robot so cargo assertions start from a known state. */
@@ -59,11 +69,26 @@ function grantInventory(world: World, spaces: number): void {
   }
 }
 
-/** Collects the starting hub's kit into all robots. */
+/** Test-only hub stock; new games start with an empty hub. */
+const TEST_KIT: Partial<Record<ItemKind, number>> = {
+  iron_plate: 24,
+  copper_plate: 12,
+  iron_gear: 10,
+  copper_wire: 4,
+  circuit: 3,
+  coal: 40,
+  iron_ore: 30,
+  copper_ore: 15,
+};
+
+/** Stocks the hub with test materials, then collects them into all robots. */
 function claimStartingKit(world: World): void {
   const hub = world.structures.find((structure) => structure.kind === "hub");
   if (hub === undefined) {
     return;
+  }
+  for (const item of ITEM_KINDS) {
+    addItem(hub.input, item, TEST_KIT[item] ?? 0);
   }
   grantInventory(world, 50);
   queueOrder(world, {
@@ -145,7 +170,7 @@ function resourceTile(terrain: Terrain, kind: "iron" | "copper" | "coal") {
   throw new Error(`no ${kind} vein`);
 }
 
-/** Finds the closest resource hex to robot 0. */
+/** Finds the closest resource tile to robot 0. */
 function nearestResourceTile(world: World, kind: "iron" | "copper" | "coal") {
   let closest: { x: number; y: number } | null = null;
   let closestDistanceSq = Number.POSITIVE_INFINITY;
@@ -232,7 +257,7 @@ function collect(world: World, x: number, y: number) {
 /** Reads one item count from a structure's output buffer. */
 function outputCount(world: World, x: number, y: number, item: ItemKind): number {
   const structure = world.structureAt.get(y * world.terrain.width + x);
-  return structure?.output[ITEM_INDEX[item]] ?? 0;
+  return structure === undefined ? 0 : itemCount(structure.output, item);
 }
 
 /** Advances a test world by a fixed number of simulation ticks. */
@@ -243,18 +268,6 @@ function run(world: World, ticks: number) {
 }
 
 describe("economy", () => {
-  it("drill mines the ore tile under it into its output buffer", () => {
-    const world = createWorld(11, 4);
-    const ore = resourceTile(world.terrain, "iron");
-    const before = resourceAmount(world, ore.x, ore.y);
-    place(world, "drill", ore.x, ore.y);
-    deposit(world, ore.x, ore.y, "coal", 10);
-    run(world, 25);
-
-    expect(outputCount(world, ore.x, ore.y, "iron_ore")).toBeGreaterThan(0);
-    expect(resourceAmount(world, ore.x, ore.y)).toBeLessThan(before);
-  });
-
   it("furnace turns ore and coal into plates", () => {
     const world = createWorld(12, 4);
     const tile = freeTile(world);
@@ -287,7 +300,8 @@ describe("economy", () => {
       return;
     }
     world.robots.clearAllCargo();
-    const oreBefore = hub.input[ITEM_INDEX.iron_ore];
+    addItem(hub.input, "iron_ore", 2);
+    const oreBefore = itemCount(hub.input, "iron_ore");
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
@@ -300,7 +314,7 @@ describe("economy", () => {
     run(world, 120);
 
     expect(world.robots.heldItem(0)).toBe("iron_plate");
-    expect(hub.input[ITEM_INDEX.iron_ore]).toBe(oreBefore - 1);
+    expect(itemCount(hub.input, "iron_ore")).toBe(oreBefore - 1);
   });
 
   it("robot can craft while holding one of the recipe inputs", () => {
@@ -311,7 +325,7 @@ describe("economy", () => {
       return;
     }
     world.robots.clearAllCargo();
-    hub.input[ITEM_INDEX.iron_ore] = 0;
+    removeItem(hub.input, "iron_ore", itemCount(hub.input, "iron_ore"));
     world.robots.addCargo(0, "iron_ore", 1);
     world.script.deploy(
       [0],
@@ -336,7 +350,7 @@ describe("economy", () => {
     }
     world.robots.clearAllCargo();
     world.robots.addCargo(0, "coal", 1);
-    const oreBefore = hub.input[ITEM_INDEX.iron_ore];
+    const oreBefore = itemCount(hub.input, "iron_ore");
     world.script.deploy(
       [0],
       `export function main(ctx: RobotContext): Intent | null {
@@ -348,7 +362,7 @@ describe("economy", () => {
     run(world, 10);
 
     expect(world.robots.heldItem(0)).toBe("coal");
-    expect(hub.input[ITEM_INDEX.iron_ore]).toBe(oreBefore);
+    expect(itemCount(hub.input, "iron_ore")).toBe(oreBefore);
     expect(world.robots.actionReason[0]).toBe(REASON_HANDS_BUSY);
   });
 
@@ -376,15 +390,18 @@ describe("economy", () => {
 
   it("stops producing when the output buffer is full", () => {
     const world = createWorld(26, 4);
-    const ore = resourceTile(world.terrain, "iron");
-    place(world, "drill", ore.x, ore.y);
-    deposit(world, ore.x, ore.y, "coal", 50);
-    run(world, 600);
+    const tile = freeTile(world);
+    place(world, "furnace", tile.x, tile.y);
+    deposit(world, tile.x, tile.y, "iron_ore", 20);
+    deposit(world, tile.x, tile.y, "coal", 20);
+    run(world, 800);
 
-    const drill = world.structureAt.get(ore.y * world.terrain.width + ore.x);
-    expect(drill).toBeDefined();
-    expect(totalItems(drill?.output ?? [])).toBe(
-      STRUCTURE_DEFS_BY_KIND.drill.outputCap
+    const furnace = world.structureAt.get(
+      tile.y * world.terrain.width + tile.x
+    );
+    expect(furnace).toBeDefined();
+    expect(totalItems(furnace?.output ?? [])).toBe(
+      STRUCTURE_DEFS_BY_KIND.furnace.outputCap
     );
     expect(world.structures).toHaveLength(2);
   });
@@ -498,7 +515,7 @@ describe("economy", () => {
     queueOrder(world, { kind: "put", ids: [0], x: free.x, y: free.y });
     run(world, 20);
     const chest = world.structureAt.get(free.y * world.terrain.width + free.x);
-    expect(chest?.input[ITEM_INDEX.coal]).toBe(5);
+    expect(itemCount(chest?.input ?? [], "coal")).toBe(5);
     expect(world.robots.cargoCount(0)).toBe(0);
 
     queueOrder(world, { kind: "take", ids: [0], x: free.x, y: free.y });
@@ -537,7 +554,7 @@ describe("economy", () => {
     world.robots.clearAction(0);
     world.robots.addCargo(0, "coal", 5);
 
-    const coalBefore = hub.input[ITEM_INDEX.coal];
+    const coalBefore = itemCount(hub.input, "coal");
     queueOrder(world, {
       kind: "put",
       ids: [0],
@@ -546,7 +563,7 @@ describe("economy", () => {
       item: "coal",
     });
     run(world, 20);
-    expect(hub.input[ITEM_INDEX.coal]).toBe(coalBefore);
+    expect(itemCount(hub.input, "coal")).toBe(coalBefore);
     expect(world.robots.actionReason[0]).toBe(REASON_OUT_OF_RANGE);
 
     let spot: { x: number; y: number } | null = null;
@@ -584,7 +601,7 @@ describe("economy", () => {
       item: "coal",
     });
     run(world, 20);
-    expect(hub.input[ITEM_INDEX.coal]).toBe(coalBefore + 5);
+    expect(itemCount(hub.input, "coal")).toBe(coalBefore + 5);
     expect(world.robots.carried(0, "coal")).toBe(0);
 
     queueOrder(world, {
@@ -622,7 +639,7 @@ describe("economy", () => {
     expect(world.script.statusOf(0)).toBe("stopped");
   });
 
-  it("context order loads and unloads storage", () => {
+  it("context order sends selected robots to unload their cargo", () => {
     const world = createWorld(26, 4);
     const hub = world.structures.find((structure) => structure.kind === "hub");
     if (hub === undefined) {
@@ -630,8 +647,10 @@ describe("economy", () => {
     }
     clearCargo(world);
     world.robots.addInventoryCapacity(0, 20);
+    world.robots.addInventoryCapacity(1, 20);
     world.robots.addCargo(0, "coal", 5);
-    const start = world.terrain.nearestFree(hub.x + 6, hub.y, 16, (x, y) => {
+    world.robots.addCargo(1, "iron_plate", 1);
+    const blocked = (x: number, y: number): boolean => {
       if (
         world.terrain.isBlocked(x, y) ||
         world.structureAt.has(y * world.terrain.width + x)
@@ -645,18 +664,26 @@ describe("economy", () => {
         }
       }
       return false;
-    });
+    };
+    const start = world.terrain.nearestFree(hub.x + 6, hub.y, 16, blocked);
     const center = hexCenter(start.x, start.y);
     world.robots.x[0] = center.x;
     world.robots.y[0] = center.y;
     world.robots.clearPath(0);
     world.robots.clearAction(0);
+    const second = world.terrain.nearestFree(hub.x + 7, hub.y, 16, blocked);
+    const secondCenter = hexCenter(second.x, second.y);
+    world.robots.x[1] = secondCenter.x;
+    world.robots.y[1] = secondCenter.y;
+    world.robots.clearPath(1);
+    world.robots.clearAction(1);
 
-    const coalBefore = hub.input[ITEM_INDEX.coal];
+    const coalBefore = itemCount(hub.input, "coal");
+    const plateBefore = itemCount(hub.input, "iron_plate");
     const hubCenter = hexCenter(hub.x, hub.y);
     queueOrder(world, {
       kind: "context",
-      ids: [0],
+      ids: [0, 1],
       x: hubCenter.x,
       y: hubCenter.y,
     });
@@ -664,34 +691,22 @@ describe("economy", () => {
     expect(world.script.statusOf(0)).toBe("controlled");
 
     let ticks = 0;
-    while (world.robots.cargoCount(0) > 0 && ticks < 3000) {
+    while (
+      (world.robots.cargoCount(0) > 0 || world.robots.cargoCount(1) > 0) &&
+      ticks < 3000
+    ) {
       step(world);
       ticks += 1;
     }
-    expect(hub.input[ITEM_INDEX.coal]).toBe(coalBefore + 5);
+    expect(itemCount(hub.input, "coal")).toBe(coalBefore + 5);
+    expect(itemCount(hub.input, "iron_plate")).toBe(plateBefore + 1);
     expect(world.robots.cargoCount(0)).toBe(0);
-    step(world);
-    expect(world.script.statusOf(0)).toBe("stopped");
-
-    queueOrder(world, {
-      kind: "context",
-      ids: [0],
-      x: hubCenter.x,
-      y: hubCenter.y,
-    });
-    applyOrders(world);
-    expect(world.script.statusOf(0)).toBe("controlled");
-    ticks = 0;
-    while (world.robots.cargoCount(0) === 0 && ticks < 3000) {
-      step(world);
-      ticks += 1;
-    }
-    expect(world.robots.cargoCount(0)).toBeGreaterThan(0);
+    expect(world.robots.cargoCount(1)).toBe(0);
     step(world);
     expect(world.script.statusOf(0)).toBe("stopped");
   });
 
-  it("lets six robots use a single-hex structure from distinct free hexes", () => {
+  it("lets six robots use a single-tile structure from distinct free squares", () => {
     const world = createWorld(27, 8);
     const tile = openTile(world);
     place(world, "chest", tile.x, tile.y);
@@ -726,7 +741,7 @@ describe("economy", () => {
     }
     expect(inRangeAt(world, 7, tile.x, tile.y)).toBe(false);
 
-    // Sharing a neighbour hex means that hex is not entirely free.
+    // Sharing a neighbour square means that square is not entirely free.
     const shared = hexCenter(neighbors[0].x, neighbors[0].y);
     world.robots.x[7] = shared.x + 0.1;
     world.robots.y[7] = shared.y;
@@ -734,12 +749,17 @@ describe("economy", () => {
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
   });
 
-  it("limits interaction to one hex step from the target centre", () => {
+  it("limits interaction to one square step from the target centre", () => {
     const world = createWorld(29, 1);
     const tile = openTile(world);
     place(world, "chest", tile.x, tile.y);
     const target = hexCenter(tile.x, tile.y);
-    const neighbor = hexNeighbors(tile.x, tile.y)[0];
+    const neighbor = hexNeighbors(tile.x, tile.y).find(
+      (entry) => entry.x !== tile.x && entry.y !== tile.y
+    );
+    if (neighbor === undefined) {
+      throw new Error("no diagonal neighbour");
+    }
     const center = hexCenter(neighbor.x, neighbor.y);
     const dx = center.x - target.x;
     const dy = center.y - target.y;
@@ -755,7 +775,7 @@ describe("economy", () => {
       world.robots.clearAction(0);
     };
 
-    // At the neighbour centre the robot is exactly one hex step away.
+    // At the diagonal neighbour centre the robot is exactly one square step away.
     setRobot(center.x, center.y);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(true);
 
@@ -763,13 +783,13 @@ describe("economy", () => {
     setRobot(center.x - outX * 0.4, center.y - outY * 0.4);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(true);
 
-    // The far edge of the same neighbour hex exceeds one hex step.
+    // The far edge of the same neighbour square exceeds one square step.
     setRobot(center.x + outX * 0.6, center.y + outY * 0.6);
     expect(hexTileAt(world.robots.x[0], world.robots.y[0])).toEqual(neighbor);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
   });
 
-  it("waits for a busy structure hex and uses it one robot at a time", () => {
+  it("waits for a busy structure tile and uses it one robot at a time", () => {
     const world = createWorld(30, 2);
     const tile = openTile(world);
     place(world, "chest", tile.x, tile.y);
@@ -825,7 +845,7 @@ describe("economy", () => {
     }
     expect(maxBusy).toBe(1);
     const chest = world.structureAt.get(chestKey);
-    expect(chest?.input[ITEM_INDEX.coal]).toBe(2);
+    expect(itemCount(chest?.input ?? [], "coal")).toBe(2);
     expect(world.robots.cargoCount(0)).toBe(0);
     expect(world.robots.cargoCount(1)).toBe(0);
   });
@@ -884,21 +904,25 @@ describe("economy", () => {
       reason: "robot empty",
     });
 
-    chest.input[ITEM_INDEX.coal] = STRUCTURE_DEFS_BY_KIND.chest.capacity;
+    setItem(
+      chest.input,
+      "coal",
+      STRUCTURE_DEFS_BY_KIND.chest.capacity
+    );
     world.robots.addCargo(0, "coal", 1);
     expect(put("coal")).toMatchObject({
       ok: false,
       reason: "target storage full",
     });
     world.robots.removeCargo(0, "coal", 1);
-    chest.input[ITEM_INDEX.coal] = 0;
+    setItem(chest.input, "coal", 0);
 
     expect(take("coal")).toMatchObject({
       ok: false,
       reason: "target empty",
     });
 
-    chest.input[ITEM_INDEX.coal] = 1;
+    setItem(chest.input, "coal", 1);
     world.robots.addCargo(0, "iron_plate", world.robots.capacity(0));
     expect(take("coal")).toMatchObject({
       ok: false,
@@ -906,8 +930,8 @@ describe("economy", () => {
     });
   });
 
-  it("sends six robots to a single-hex structure and rejects the seventh", () => {
-    const world = createWorld(28, 7);
+  it("sends eight robots to a single-tile structure and rejects the ninth", () => {
+    const world = createWorld(28, 9);
     const tile = openTile(world);
     place(world, "chest", tile.x, tile.y);
     const chest = world.structureAt.get(tile.y * world.terrain.width + tile.x);
@@ -948,15 +972,15 @@ describe("economy", () => {
       y: chestCenter.y,
     });
     applyOrders(world);
-    expect(world.robots.actionPhase[6]).toBe(PHASE_FAILED);
-    expect(world.robots.actionReason[6]).toBe(REASON_OUT_OF_RANGE);
+    expect(world.robots.actionPhase[8]).toBe(PHASE_FAILED);
+    expect(world.robots.actionReason[8]).toBe(REASON_OUT_OF_RANGE);
 
     const chestKey = tile.y * world.terrain.width + tile.x;
     let maxBusy = 0;
     for (let tick = 0; tick < 2000; tick += 1) {
       step(world);
       let busy = 0;
-      for (let id = 0; id < 6; id += 1) {
+      for (let id = 0; id < 8; id += 1) {
         if (
           world.robots.busy[id] === 1 &&
           world.robots.busyTile[id] === chestKey
@@ -967,11 +991,11 @@ describe("economy", () => {
       maxBusy = Math.max(maxBusy, busy);
     }
     expect(maxBusy).toBe(1);
-    expect(chest.input[ITEM_INDEX.coal]).toBeGreaterThanOrEqual(2);
-    expect(world.robots.carried(6, "coal")).toBe(1);
+    expect(itemCount(chest.input, "coal")).toBeGreaterThanOrEqual(2);
+    expect(world.robots.carried(8, "coal")).toBe(1);
   });
 
-  it("groups ore into one-to-seven-hex structures", () => {
+  it("groups ore into one-to-seven-tile structures", () => {
     const world = createWorld(31, 1);
     expect(world.ores.length).toBeGreaterThan(0);
     const ids = new Set<number>();
@@ -991,7 +1015,7 @@ describe("economy", () => {
     }
   });
 
-  it("removes depleted ore forever and makes its hexes walkable", () => {
+  it("removes depleted ore forever and makes its tiles walkable", () => {
     const world = createWorld(32, 1);
     const ore = world.ores[0];
     const tile = ore.tiles[0];
@@ -1054,21 +1078,25 @@ describe("economy", () => {
     const plan = world.structureAt.get(tile.y * world.terrain.width + tile.x);
     expect(plan?.kind).toBe("chest");
     expect(plan?.plan).toBe(true);
-    expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(0);
+    expect(itemCount(plan?.input ?? [], "iron_plate")).toBe(0);
 
     claimStartingKit(world);
     deposit(world, tile.x, tile.y, "coal", 5);
     expect(
-      world.structureAt.get(tile.y * world.terrain.width + tile.x)?.input[
-        ITEM_INDEX.coal
-      ]
+      itemCount(
+        world.structureAt.get(tile.y * world.terrain.width + tile.x)?.input ??
+          [],
+        "coal"
+      )
     ).toBe(0);
 
     deposit(world, tile.x, tile.y, "iron_plate", 10);
     expect(
-      world.structureAt.get(tile.y * world.terrain.width + tile.x)?.input[
-        ITEM_INDEX.iron_plate
-      ]
+      itemCount(
+        world.structureAt.get(tile.y * world.terrain.width + tile.x)?.input ??
+          [],
+        "iron_plate"
+      )
     ).toBe(STRUCTURE_DEFS_BY_KIND.chest.cost.iron_plate);
 
     queueOrder(world, {
@@ -1088,7 +1116,7 @@ describe("economy", () => {
       tile.y * world.terrain.width + tile.x
     );
     expect(built?.plan).toBe(false);
-    expect(built?.input.reduce((sum, count) => sum + count, 0)).toBe(0);
+    expect(inventoryCount(built?.input ?? [])).toBe(0);
   });
 
   it("an incomplete plan cannot be built", () => {
@@ -1118,6 +1146,52 @@ describe("economy", () => {
     expect(
       world.structureAt.get(tile.y * world.terrain.width + tile.x)?.plan
     ).toBe(false);
+  });
+
+  it("takes delivered materials back out of a plan", () => {
+    const world = createWorld(32, 1);
+    const tile = freeTile(world);
+    queueOrder(world, {
+      kind: "place",
+      ids: [0],
+      structure: "chest",
+      x: tile.x,
+      y: tile.y,
+      rotation: 0,
+    });
+    applyOrders(world);
+    const plan = world.structureAt.get(tile.y * world.terrain.width + tile.x);
+    if (plan === undefined || !plan.plan) {
+      throw new Error("no plan");
+    }
+    addItem(plan.input, "iron_plate", 4);
+
+    const spot = hexNeighbors(tile.x, tile.y).find(
+      (entry) =>
+        !world.terrain.isBlocked(entry.x, entry.y) &&
+        !world.structureAt.has(entry.y * world.terrain.width + entry.x)
+    );
+    if (spot === undefined) {
+      throw new Error("no free tile beside the plan");
+    }
+    const center = hexCenter(spot.x, spot.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+
+    queueOrder(world, {
+      kind: "take",
+      ids: [0],
+      x: tile.x,
+      y: tile.y,
+      item: "iron_plate",
+    });
+    applyOrders(world);
+    run(world, 80);
+
+    expect(world.robots.carried(0, "iron_plate")).toBe(1);
+    expect(itemCount(plan.input, "iron_plate")).toBe(3);
   });
 
   it("refuses to place another structure on any hub tile", () => {

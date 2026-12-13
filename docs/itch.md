@@ -7,24 +7,24 @@ placing belts. Mine, smelt, build, and scale a robot swarm in one browser tab.
 
 ## Long description
 
-Swarm Factory starts on a finite flat-top hex map with a seven-hex hub stocked
-with a shared kit and three robots on the ring around it. Collect the kit, place
-a drill, feed it coal, smelt plates, build an assembler, and keep the line
-moving. Then open the info view and teach the robots to do it for you.
+Swarm Factory starts on a finite square map with an empty nine-tile (3×3) hub
+and three robots on the ring around it. Mine ore, hand-craft your first plates,
+build a furnace, smelt, build an assembler, and keep the line moving. Then open
+the information view and teach the robots to do it for you.
 
 Scripts are real TypeScript, typed against the game's API and checked in the
 browser. Write one module with a `main(ctx)` entry point and any helpers you
 like. Each robot gets its own module instance, so top-level state and
 `ctx.memory` belong to that robot alone.
 
-- **Mine and build by hand** with placement ghosts, construction plans,
-  material delivery, and deconstruction into robot cargo.
+- **Mine by hand and build with scripts** using construction plans, material
+  delivery through `ctx.put`, and `ctx.construct`.
 - **Program the swarm** with a sandboxed TypeScript subset: helpers, closures,
   arrays, `Map`/`Set`, logs, and seeded randomness.
-- **Five missions** teach fuel, smelting, programming, assemblers, and robot
-  production.
-- **Grow the factory** by building more robots from plates, gears, circuits,
-  and wire.
+- **Five missions** teach scripting a furnace line, smelting, programming,
+  assemblers, and robot production.
+- **Grow the factory** by scripting robots from plates, gears, circuits, and
+  wire.
 - **Physical storage only**: every item sits in a robot's one-item holding
   slot, its module-backed inventory, or a structure's buffer. The hub stores
   three chests' worth; there is no global player inventory or ground storage.
@@ -36,16 +36,12 @@ like. Each robot gets its own module instance, so top-level state and
 
 | Input | Action |
 |---|---|
-| Left click | Select a robot, structure, drop, or ore tile |
-| Shift + left click | Add or remove one robot |
+| Left click | Select a robot, structure, or ore tile |
 | Left drag | Box select |
 | Middle drag | Pan |
-| Right click | Mine ore, load/unload storage, or move selected robots |
+| Right click | Mine ore, send selected robots to put carried items into a structure, open the take interaction view with one empty robot, or move selected robots |
 | Wheel | Zoom |
-| Build buttons | Place a structure or robot; right click cancels |
-| `R` | Rotate the build ghost |
-| `Escape` | Cancel build mode |
-| `program` | Focus the info view's editor; `Mod+Enter` runs or stops |
+| `program` | Focus the information view's editor; `Mod+Enter` runs or stops |
 
 ## Build
 
@@ -60,7 +56,7 @@ base and contains no absolute asset paths.
 
 ## Technical notes for the page
 
-- 128×128 seeded flat-top hex map, 20 UPS fixed simulation, 60 fps interpolated
+- 128×128 seeded square map, 20 UPS fixed simulation, 60 fps interpolated
   PixiJS rendering.
 - Worker-authoritative deterministic simulation; the main thread only sends
   orders and renders snapshots.

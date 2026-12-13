@@ -2,6 +2,7 @@ import { ITEM_COUNT } from "../content";
 import type { SaveGame } from "../save/schema";
 import type {
   BuildKind,
+  Inventory,
   ItemKind,
   RecipeId,
   ResourceKind,
@@ -176,19 +177,19 @@ export interface StructureState {
   x: number;
   y: number;
   rotation: number;
-  input: number[];
-  output: number[];
+  input: Inventory;
+  output: Inventory;
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
   /** True while this is a construction plan rather than a working building. */
   plan: boolean;
-  /** Every hex covered by the structure. */
+  /** Every square covered by the structure. */
   tiles: Array<{ x: number; y: number }>;
 }
 
 export interface ResourceState {
-  /** Vein id, shared by every covered hex. */
+  /** Vein id, shared by every covered tile. */
   id: number;
   /** Anchor tile used for targeting. */
   x: number;
@@ -196,8 +197,18 @@ export interface ResourceState {
   kind: ResourceKind;
   amount: number;
   max: number;
-  /** Every hex covered by the vein. */
+  /** Every square covered by the vein. */
   tiles: Array<{ x: number; y: number }>;
+}
+
+/** One robot stopped by a script error, shown in the hub's error panel. */
+export interface ScriptErrorState {
+  id: number;
+  name: string;
+  /** Current square coordinate, so the hub panel can centre the camera. */
+  x: number;
+  y: number;
+  message: string;
 }
 
 export interface WorldStateMessage {
@@ -205,6 +216,7 @@ export interface WorldStateMessage {
   tick: number;
   structures: StructureState[];
   resources: ResourceState[];
+  errors: ScriptErrorState[];
   notice: string;
   noticeTick: number;
   /** Number of robots currently polling their scripts. */

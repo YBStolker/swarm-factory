@@ -264,6 +264,17 @@ describe("interpreter", () => {
     expect(instance.serializeMemory()).toEqual({ total: 4, text: "total=4" });
   });
 
+  it("stops the script with ctx.error", () => {
+    const { outcome } = run(`
+      export function main(ctx: RobotContext): Intent | null {
+        ctx.error("Broken drive");
+        return null;
+      }
+    `);
+    expect(outcome.halted).toBe(true);
+    expect(outcome.error?.message).toBe("Broken drive");
+  });
+
   it("returns typed intents for every command", () => {
     const cases: Array<[string, IntentOp]> = [
       ["return ctx.wait(120);", { kind: "wait", ms: 120 }],
@@ -271,7 +282,7 @@ describe("interpreter", () => {
       ["return ctx.mine(1000005);", { kind: "mine", x: -1, y: -1 }],
       ["return ctx.put(12, 'iron_ore');", { kind: "put", x: -1, y: -1, item: "iron_ore", count: null }],
       ["return ctx.take(12, 'coal', 3);", { kind: "take", x: -1, y: -1, item: "coal", count: 3 }],
-      ["return ctx.build('chest', { x: 3, y: 3.4641016151377544 });", { kind: "build", structure: "chest", x: 2, y: 2, recipe: null }],
+      ["return ctx.build('chest', { x: 3, y: 3 });", { kind: "build", structure: "chest", x: 3, y: 3, recipe: null }],
     ];
     for (const [body, expected] of cases) {
       const { outcome } = run(`export function main(ctx: RobotContext): Intent | null { ${body} }`);
@@ -280,7 +291,7 @@ describe("interpreter", () => {
     }
   });
 
-  it("exposes an interaction radius of exactly one hex step", () => {
+  it("exposes an interaction radius of one square step", () => {
     const { instance } = run(`
       export function main(ctx: RobotContext): Intent | null {
         ctx.memory.radius = ctx.interactRadius;
@@ -304,6 +315,7 @@ describe("interpreter", () => {
   });
 
   it("reports action state and carries from the host", () => {
+    let rangePoint: { x: number; y: number } | null = null;
     const action = frozenObject([
       ["kind", "mine"],
       ["progress", 0.5],
@@ -317,7 +329,7 @@ describe("interpreter", () => {
       export function main(ctx: RobotContext): Intent | null {
         ctx.memory.action = ctx.action?.kind;
         ctx.memory.carried = ctx.carrying();
-        ctx.memory.range = ctx.isInRange(3);
+        ctx.memory.range = ctx.isInRange({ x: 4, y: 5 });
         return null;
       }
     `,
@@ -325,12 +337,42 @@ describe("interpreter", () => {
         host: {
           action: () => action,
           heldItem: () => "iron_ore",
-          isInRange: () => true,
+          isInRange: (x, y) => {
+            rangePoint = { x, y };
+            return true;
+          },
         },
       }
     );
     expect(outcome.error).toBeNull();
+    expect(rangePoint).toEqual({ x: 4, y: 5 });
     expect(instance.serializeMemory()).toEqual({ action: "mine", carried: "iron_ore", range: true });
+  });
+
+  it("builds stop intents with an optional message", () => {
+    const seen: IntentOp[] = [];
+    const { outcome } = run(
+      `
+      export function main(ctx: RobotContext): Intent | null {
+        ctx.check(ctx.stop(2, "Hold position"));
+        ctx.check(ctx.stop(3));
+        return null;
+      }
+    `,
+      {
+        host: {
+          check: (op) => {
+            seen.push(op);
+            return { ok: true, possible: true, reason: "Ok" };
+          },
+        },
+      }
+    );
+    expect(outcome.error).toBeNull();
+    expect(seen).toEqual([
+      { kind: "stop", target: 2, message: "Hold position" },
+      { kind: "stop", target: 3, message: null },
+    ]);
   });
 
   it("check returns feasibility for null and intents", () => {

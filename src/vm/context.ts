@@ -56,7 +56,7 @@ export interface ScriptHost {
   structureTile(id: number): TilePoint | null;
   resourceTile(id: number): TilePoint | null;
   robotTile(id: number): TilePoint | null;
-  isInRange(id: number): boolean;
+  isInRange(x: number, y: number): boolean;
   action(): ScriptObject | null;
   distanceTo(x: number, y: number): number;
   intent(op: IntentOp): ScriptIntent;
@@ -93,8 +93,8 @@ export function createContext(host: ScriptHost): ScriptObject {
     return host.scan(kind);
   }));
   context.props.set("isInRange", new ScriptNative("isInRange", (interpreter, args) => {
-    const id = interpreter.number(args[0], "isInRange");
-    return host.isInRange(id);
+    const point = pointArg(interpreter, args[0], "isInRange");
+    return host.isInRange(point.x, point.y);
   }));
   context.props.set("distanceTo", new ScriptNative("distanceTo", (interpreter, args) => {
     const point = pointArg(interpreter, args[0], "distanceTo");
@@ -104,6 +104,14 @@ export function createContext(host: ScriptHost): ScriptObject {
     host.log(formatLogValue(args[0]));
     return undefined;
   }));
+  /** Stops this robot with a script error carrying the supplied message. */
+  context.props.set(
+    "error",
+    new ScriptNative("error", (interpreter, args) => {
+      const message = interpreter.string(args[0], "error");
+      return interpreter.halt(message);
+    })
+  );
   context.props.set("random", new ScriptNative("random", () => host.random()));
   /**
    * Exposes feasibility checks so scripts can inspect range, materials, and
@@ -145,10 +153,13 @@ export function createContext(host: ScriptHost): ScriptObject {
     const tile = host.resourceTile(id);
     return host.intent({ kind: "mine", x: tile?.x ?? -1, y: tile?.y ?? -1 });
   }));
-  /** Builds a put intent; the executor enforces range and excludes moving. */
+  /** Builds a put intent; omitted item/count mean all carried and all legal. */
   context.props.set("put", new ScriptNative("put", (interpreter, args) => {
     const id = interpreter.number(args[0], "put");
-    const item = itemArg(interpreter, args[1], "put");
+    const item =
+      args[1] === undefined || args[1] === null
+        ? null
+        : itemArg(interpreter, args[1], "put");
     const count = optionalCount(interpreter, args[2], "put");
     const tile = host.structureTile(id);
     return host.intent({
@@ -211,6 +222,18 @@ export function createContext(host: ScriptHost): ScriptObject {
       });
     })
   );
+  /** Builds an intent to stop another robot; validation happens in the executor. */
+  context.props.set(
+    "stop",
+    new ScriptNative("stop", (interpreter, args) => {
+      const target = interpreter.number(args[0], "stop");
+      const message =
+        args[1] === undefined || args[1] === null
+          ? null
+          : interpreter.string(args[1], "stop");
+      return host.intent({ kind: "stop", target, message });
+    })
+  );
   context.frozen = true;
   return context;
 }
@@ -257,7 +280,7 @@ function optionalRecipe(
   return value as RecipeId;
 }
 
-/** Reads a Point-shaped object from user code without snapping to a hex. */
+/** Reads a Point-shaped object from user code without snapping to a square. */
 function pointArg(
   interpreter: { halt(message: string): never; number(value: ScriptValue, where: string): number },
   value: ScriptValue,

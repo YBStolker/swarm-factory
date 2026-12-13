@@ -45,7 +45,7 @@ export class Robots {
   readonly working = new Uint8Array(MAX_ROBOTS);
   /** True while the robot is in the work phase of a timed action. */
   readonly busy = new Uint8Array(MAX_ROBOTS);
-  /** Tile key of the structure/ore hex this robot has locked, or -1. */
+  /** Tile key of the structure/ore tile this robot has locked, or -1. */
   readonly busyTile = new Int32Array(MAX_ROBOTS);
   readonly wander = new Uint8Array(MAX_ROBOTS);
   readonly pending = new Uint8Array(MAX_ROBOTS);

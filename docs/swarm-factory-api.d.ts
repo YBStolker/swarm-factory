@@ -26,7 +26,7 @@
  *       return null;
  *     }
  *     const vein = veins[0];
- *     if (!ctx.isInRange(vein.id)) {
+ *     if (!ctx.isInRange(vein.pos)) {
  *       return ctx.moveTo(vein.pos);
  *     }
  *     return ctx.mine(vein.id);
@@ -81,7 +81,7 @@
  * Four kinds of object, split by what they can do:
  *
  *   ItemKind       can be carried        iron_ore, coal, iron_plate, ...
- *   StructureKind  placed, occupies tiles  hub, drill, furnace, assembler, chest
+ *   StructureKind  placed, occupies tiles  hub, furnace, assembler, chest
  *   EntityKind     placed, moves, occupies no tile  robot
  *   ResourceKind   natural, occupies tiles, depletes forever  iron_vein, ...
  *
@@ -113,15 +113,19 @@
  * Congestion is therefore a layout problem, not a script problem. You fix it by
  * spreading the work out, building a second furnace, or moving the ore — not by
  * adding checks to main(). A worked robot (mining, putting, taking) cannot be
- * shoved off its hex, so a crowd will flow around it rather than through it.
+ * shoved off its square, so a crowd will flow around it rather than through it.
  *
- * Interaction is hex-based even though movement is not. To use a structure or
- * mine a vein, the robot must stand in an entirely free hex next to it and
- * within one hex step of its nearest covered hex centre. A single-hex structure
- * has six neighbouring approach hexes, but only one busy flag: one robot
- * interacts at a time and the others wait. ctx.pos is the robot's exact
- * position; scan hits carry exact positions too, so moveTo(hit.pos) walks to
- * the object.
+ * Interaction is square-based even though movement is not. To use a structure
+ * or mine a vein, the robot must stand in an entirely free square next to it
+ * and within one square step of its nearest covered square centre. A
+ * single-tile structure has eight neighbouring approach squares, but only one
+ * busy flag: one robot interacts at a time and the others wait. ctx.pos is the
+ * robot's exact position; scan hits carry exact positions too, so
+ * moveTo(hit.pos) walks to the object.
+ *
+ * The grid is square. Tile (x, y) is centred exactly at position (x, y), so
+ * integer coordinates are square centres and the square spans x ± 0.5. This is
+ * true for robot positions, structure anchors, ore tiles, and scan hit pos.
  *
  * ===========================================================================
  * SCANNING
@@ -144,19 +148,19 @@
  *
  * The scanning robot is not included in its own results.
  *
- * An ore vein is one hit even when it spans several hexes. Its `pos` is the
- * exact centre of the nearest vein hex, and `data.amount` / `data.max` are the
- * current ore and the capacity it regenerates toward. Veins near the hub are
- * single hexes; their size grows with distance, up to seven hexes at the map
- * edge. A multi-hex structure's
- * `pos` is likewise the nearest covered hex centre; a robot's `pos` is its
- * exact position. `moveTo(hit.pos)` therefore walks to the object.
+ * An ore vein is one hit even when it spans several square tiles. Its `pos` is
+ * the exact centre of the nearest vein tile, and `data.amount` / `data.max` are
+ * the current ore and the capacity it regenerates toward. Veins near the hub
+ * are single tiles; their size grows with distance, up to seven tiles at the
+ * map edge. A multi-tile structure's `pos` is likewise the nearest covered
+ * square centre; a robot's `pos` is its exact position. `moveTo(hit.pos)`
+ * therefore walks to the object.
  *
  * `scan("plan")` returns only construction plans. A plan hit's `kind` is
  * "plan"; `data.kind` says which building it will become, `data.required` is
  * the exact build cost, and `data.stored` is what has been delivered so far.
  * `data.complete` is true when the plan can be constructed. Scanning a
- * structure kind such as "drill" also returns drill plans, with `data.plan`
+ * structure kind such as "furnace" also returns furnace plans, with `data.plan`
  * true; use "plan" when you want plans of every kind.
  *
  * Every hit carries a `data` object with the details of that kind of thing:
@@ -232,8 +236,8 @@
  *                   architecture change: every system would write through a
  *                   copy-on-write layer instead of mutating entities.
  *
- * Second, the clone is not expensive. A StructureData is five fields, two of
- * them eight-key records: roughly 100 ns to clone and freeze. Even at 100
+ * Second, the clone is not expensive. A StructureData is a handful of scalars
+ * and short item-stack arrays: roughly 100 ns to clone and freeze. Even at 100
  * robots scanning 30 hits each, 20 times a second, that is about 6 ms of CPU
  * per second — under 1% of the sim budget. Defining an accessor, which is what
  * a per-hit getter costs, is slower than the clone it would defer.
@@ -247,24 +251,25 @@
  * Two ranges are properties of the robot, and one rule is spatial.
  *
  *   ctx.scanRadius      how far it can see (scan)
- *   ctx.interactRadius  exactly one hex step, centre to centre
+ *   ctx.interactRadius  one square step, centre to centre (√2 on the diagonal)
  *
  * Scanning is a circle measured from the robot's centre. Interaction range is
- * exactly one hex step: the distance between adjacent hex centres. A robot can
- * only act on a structure or vein when it stands in an entirely free hex next
- * to it and its centre is within ctx.interactRadius of the nearest covered hex
- * centre. The six hexes around a single-hex structure are six approach slots,
- * one robot each. Each structure hex has its own busy flag, so only one robot
- * may interact with a given hex at a time; the others wait or use another hex
- * of the same structure. A hex is free when it has no other robot in it (or
- * walking into it) and no blocking terrain or structure.
+ * one square step: the maximum distance between the centres of two adjacent
+ * squares, including the diagonal. A robot can only act on a structure or vein
+ * when it stands in an entirely free square next to it and its centre is within
+ * ctx.interactRadius of the nearest covered square centre. The eight squares
+ * around a single-tile structure are eight approach slots, one robot each. Each
+ * structure tile has its own busy flag, so only one robot may interact with a
+ * given tile at a time; the others wait or use another tile of the same
+ * structure. A square is free when it has no other robot in it (or walking into
+ * it) and no blocking terrain or structure.
  *
- * mine(), put(), take(), and construct() refuse to act when the robot is not in
- * such a hex, and fail with "out of range". They do not walk for you.
- * isInRange(id) asks the executor's own question, so a script can look before
- * it leaps:
+ * mine(), put(), take(), construct(), and stop() refuse to act when the robot
+ * is not in such a square, and fail with "out of range". They do not walk for
+ * you. isInRange(point) asks the executor's own question, so a script can look
+ * before it leaps:
  *
- *   if (!ctx.isInRange(vein.id)) {
+ *   if (!ctx.isInRange(vein.pos)) {
  *     return ctx.moveTo(vein.pos);
  *   }
  *   return ctx.mine(vein.id);
@@ -283,11 +288,11 @@
  * ===========================================================================
  * BUSY HEXES AND INTERACTION TIME
  *
- * A structure or ore hex is busy while a robot is interacting with it. Scan
- * hits expose data.busy for the hit's nearest covered hex. A robot's own
+ * A structure or ore tile is busy while a robot is interacting with it. Scan
+ * hits expose data.busy for the hit's nearest covered tile. A robot's own
  * ctx.busy is true while it is in the work phase. Only one robot may interact
- * with a given hex at a time. Other robots wait for it to free up, or choose a
- * different hex of the same multi-hex structure.
+ * with a given tile at a time. Other robots wait for it to free up, or choose a
+ * different tile of the same multi-tile structure.
  *
  * Interaction time starts at 1 second and scales by the action:
  *
@@ -296,9 +301,9 @@
  *   putting         1x   1.0s
  *   constructing    2x   2.0s
  *   building        1x   1.0s
- *   robot-to-robot  2x   2.0s (reserved for a future command)
  *
- * The final time never drops below 0.2 seconds.
+ * The final time never drops below 0.2 seconds. Stopping another robot is an
+ * immediate robot-to-robot command; it does not start a timed action.
  *
  * ===========================================================================
  * THE DESIGN RULE: THE API ANSWERS "HOW", THE SCRIPT ANSWERS "WHAT"
@@ -308,21 +313,21 @@
  *
  *   moveTo(point)       walk to a point and stop there
  *   mine(id)            mine a resource you are already in range of
- *   put(id, item)       insert items into a structure in range
+ *   put(id, item?)      insert carried items into a structure in range
  *   take(id, item)      withdraw items from a structure in range
- *   build(kind, point)  place a construction plan on the containing hex
+ *   build(kind, point)  place a construction plan on the containing square
  *   construct(id)       finish a fully supplied construction plan
  *   craft(recipe)       hand-craft from reachable inputs, holding the product
+ *   stop(id, message?)  stop another robot in range and log who did it
  *
  * Nothing takes a "nearest" or "best" shortcut. scan gives you the list;
  * choosing from it is the script's job. That is why there is no mineNearest,
  * no deliverTo, and no craftNearest: those are the functions the player writes.
  *
- * Structures run themselves. Drills mine the tiles they cover into their own
- * output buffer. Furnaces smelt whatever ore is in their input buffer. An
- * assembler runs the recipe it was built with. Robots move items and build
- * things; they do not "operate" structures. Coal placed into a drill or
- * furnace goes to its fuel slot automatically.
+ * Structures run themselves. Furnaces smelt whatever ore is in their input
+ * buffer. An assembler runs the recipe it was built with. Robots mine ore, move
+ * items, build things, and can stop each other; they do not "operate"
+ * structures. Coal placed into a furnace goes to its fuel slot automatically.
  *
  * ===========================================================================
  * WHAT IS ABSENT, AND WHY
@@ -366,9 +371,9 @@
  */
 
 /**
- * A point in world tile units. Hex centres sit at fractional coordinates; an
- * integer pair is an ordinary point, not a tile index. Use scan hits' `pos` to
- * target a specific object.
+ * A point in world tile units. Square (x, y) is centred exactly at (x, y), so
+ * integer coordinates are square centres and fractional coordinates move
+ * inside or between squares. Use scan hits' `pos` to target a specific object.
  */
 interface Point {
   readonly x: number;
@@ -390,7 +395,7 @@ type ItemKind =
   | "circuit";
 
 /** Objects placed in the world that occupy one or more tiles. */
-type StructureKind = "hub" | "drill" | "furnace" | "assembler" | "chest";
+type StructureKind = "hub" | "furnace" | "assembler" | "chest";
 
 /** Objects placed in the world that move and occupy no tile. */
 type EntityKind = "robot";
@@ -429,45 +434,51 @@ interface ResourceData {
   readonly amount: number;
   /** Capacity the deposit regenerates toward. */
   readonly max: number;
-  /** True while another robot is interacting with the nearest ore hex. */
+  /** True while another robot is interacting with the nearest ore tile. */
   readonly busy: boolean;
 }
 
-/** Details of a drill, furnace, or assembler. */
+/** One positive stack in a sparse inventory. */
+interface InventoryEntry {
+  readonly item: ItemKind;
+  readonly count: number;
+}
+
+/** Details of a furnace or assembler. */
 interface StructureData {
   /** Items waiting to be processed. */
-  readonly input: Readonly<Record<ItemKind, number>>;
+  readonly input: readonly InventoryEntry[];
   /** Finished items waiting to be collected. */
-  readonly output: Readonly<Record<ItemKind, number>>;
+  readonly output: readonly InventoryEntry[];
   /** Fuel units left. Always 0 for structures that do not burn fuel. */
   readonly fuel: number;
   /** 0..1 through the current craft; 0 when idle. */
   readonly progress: number;
-  /** What an assembler was built to make; null for drills and furnaces. */
+  /** What an assembler was built to make; null for furnaces. */
   readonly recipe: RecipeId | null;
-  /** True while another robot is interacting with the nearest covered hex. */
+  /** True while another robot is interacting with the nearest covered tile. */
   readonly busy: boolean;
   /** True when this hit is still a construction plan. */
   readonly plan: boolean;
   /** True for completed buildings; plans are false until fully supplied. */
   readonly complete: boolean;
-  /** Exact build-cost requirements; zero for the fixed hub. */
-  readonly required: Readonly<Record<ItemKind, number>>;
+  /** Exact build-cost requirements; empty for the fixed hub. */
+  readonly required: readonly InventoryEntry[];
   /** Items currently delivered to a plan. */
-  readonly stored: Readonly<Record<ItemKind, number>>;
+  readonly stored: readonly InventoryEntry[];
 }
 
 /** Details of the hub or a chest. */
 interface StorageData {
-  readonly contents: Readonly<Record<ItemKind, number>>;
+  readonly contents: readonly InventoryEntry[];
   readonly capacity: number;
-  /** True while another robot is interacting with the nearest covered hex. */
+  /** True while another robot is interacting with the nearest covered tile. */
   readonly busy: boolean;
   /** True when this hit is still a construction plan. */
   readonly plan: boolean;
   readonly complete: boolean;
-  readonly required: Readonly<Record<ItemKind, number>>;
-  readonly stored: Readonly<Record<ItemKind, number>>;
+  readonly required: readonly InventoryEntry[];
+  readonly stored: readonly InventoryEntry[];
 }
 
 /** Details of a construction plan. */
@@ -475,23 +486,23 @@ interface PlanData {
   /** The structure this plan will become. */
   readonly kind: StructureKind;
   /** Exact build-cost requirements. */
-  readonly required: Readonly<Record<ItemKind, number>>;
+  readonly required: readonly InventoryEntry[];
   /** Items currently delivered to the plan. */
-  readonly stored: Readonly<Record<ItemKind, number>>;
+  readonly stored: readonly InventoryEntry[];
   /** True when every required item has been delivered. */
   readonly complete: boolean;
-  /** True while another robot is interacting with the nearest covered hex. */
+  /** True while another robot is interacting with the nearest covered tile. */
   readonly busy: boolean;
 }
 
 /** Details of another robot. */
 interface RobotData {
   /**
-   * Snapshot of that robot's holding slot plus separate inventory. Plain frozen
-   * data, so it is a record here; ctx.carrying() returns only the held item and
-   * ctx.has() counts the totals.
+   * Snapshot of that robot's holding slot plus separate inventory as positive
+   * item stacks. ctx.carrying() returns only the held item and ctx.has() counts
+   * the totals.
    */
-  readonly carrying: Readonly<Record<ItemKind, number>>;
+  readonly carrying: readonly InventoryEntry[];
   /** Holding slot plus inventory spaces from installed modules. */
   readonly capacity: number;
   /** True while the robot is in the work phase of a timed action. */
@@ -504,7 +515,6 @@ interface ObjectDataMap {
   copper_vein: ResourceData;
   coal_vein: ResourceData;
   hub: StorageData;
-  drill: StructureData;
   furnace: StructureData;
   assembler: StructureData;
   chest: StorageData;
@@ -526,7 +536,7 @@ interface ObjectDataMap {
 interface ScanHit<K extends WorldKind = WorldKind> {
   readonly id: ObjectId;
   readonly kind: K;
-  /** For a multi-tile object, the centre of the nearest covered hex. */
+  /** For a multi-tile object, the centre of the nearest covered tile. */
   readonly pos: Point;
   /** Euclidean distance from the scanner's centre, in tiles. */
   readonly distance: number;
@@ -615,9 +625,9 @@ interface RobotContext {
   readonly scanRadius: number;
 
   /**
-   * How far this robot can act from, in tiles, centre to centre. This is
-   * exactly one hex step - the distance between adjacent hex centres.
-   * Interaction also requires a free adjacent hex; the range is a cap, not a
+   * How far this robot can act from, in tiles, centre to centre. This is one
+   * square step: √2, the distance between diagonal neighbours.
+   * Interaction also requires a free adjacent square; the range is a cap, not a
    * replacement for the slot rule.
    */
   readonly interactRadius: number;
@@ -663,16 +673,16 @@ interface RobotContext {
   scan<K extends WorldKind>(kind: K): ScanHit<K>[];
 
   /**
-   * True when the robot stands in an entirely free hex adjacent to the object
-   * and its centre is within ctx.interactRadius (one hex step) of the object's
-   * nearest covered hex centre. That is the same test the executor applies
-   * before mine(), put(), take(), or construct() will run. It does not test
-   * whether the target hex is busy; inspect the scan hit's data.busy for that.
-   * A single-hex structure has six approach hexes but only one busy flag, so
-   * one robot interacts at a time. Returns false for ids that no longer exist,
-   * so a stale hit is never treated as reachable.
+   * True when the robot stands in an entirely free square adjacent to the
+   * point's square and its centre is within ctx.interactRadius (one square
+   * step) of that square's centre. That is the same test the executor applies
+   * before mine(), put(), take(), construct(), or stop() will run. It does not
+   * test whether the target tile is busy; inspect the scan hit's data.busy for
+   * that. A single-tile structure has eight approach squares but only one busy
+   * flag, so one robot interacts at a time. Returns false for a point outside
+   * the map.
    */
-  isInRange(id: ObjectId): boolean;
+  isInRange(point: Point): boolean;
 
   /** Euclidean distance from the robot's centre to the point, in tiles. */
   distanceTo(point: Point): number;
@@ -698,56 +708,81 @@ interface RobotContext {
 
   /**
    * Walk to an exact point. Robots move continuously, so the robot stops where
-   * you asked instead of snapping to a hex centre. Fails if unreachable. Other
-   * robots never block it; a crowd only slows it down.
+   * you asked. Integer coordinates are exactly the centres of squares; a
+   * fractional point stops inside or between squares. Fails if unreachable.
+   * Other robots never block it; a crowd only slows it down.
    */
   moveTo(point: Point): Intent;
 
   /**
    * Mine a resource you are already in range of. Requires the robot to stand in
-   * an entirely free hex adjacent to the vein and within one hex step of its
-   * nearest covered hex centre; otherwise it fails with "out of
-   * range" and the robot does not move. Use isInRange to check first. Extracts
-   * as much as fits in the holding slot and inventory. Fails if the robot is
-   * full or the resource is exhausted.
+   * an entirely free square adjacent to the vein and within one square step of
+   * its nearest covered centre; otherwise it fails with "out of range" and the
+   * robot does not move. Use isInRange to check first. Extracts as much as fits
+   * in the holding slot and inventory. Fails if the robot is full or the
+   * resource is exhausted.
    */
   mine(id: ObjectId): Intent;
 
   /**
-   * Insert up to n (default: everything carried) of the item into a structure
-   * that is already in interaction range. Coal goes to the fuel slot. Fails
-   * outside range or when the structure is full.
+   * Insert carried items into a structure already in interaction range. Omit
+   * `item` to put every carried item the target accepts; items it does not
+   * accept stay in the robot. `n` defaults to all carried units. Coal goes to
+   * the fuel slot. Fails outside range or when the structure is full.
    */
-  put(id: ObjectId, item: ItemKind, n?: number): Intent;
+  put(id: ObjectId, item?: ItemKind, n?: number): Intent;
 
-  /** Withdraw up to n (default: as much as fits) from a structure in range. */
+  /**
+   * Withdraw up to n (default: as much as fits) from a structure or plan in
+   * range. Storage uses its contents, producers use their output buffer, and a
+   * plan uses the materials delivered to it.
+   */
   take(id: ObjectId, item: ItemKind, n?: number): Intent;
 
   /**
-   * Place a construction plan at the hex containing the point, or build a robot
-   * directly from carried items. Plans are free to place; supplying their exact
-   * build cost and then calling construct finishes them. Assembler plans
+   * Place a construction plan at the square containing the point, or build a
+   * robot directly from carried items. Plans are free to place; supplying their
+   * exact build cost and then calling construct finishes them. Assembler plans
    * require a recipe.
    */
   build(kind: BuildKind, point: Point, recipe?: RecipeId): Intent;
 
   /**
    * Finish a fully supplied construction plan in interaction range. Requires a
-   * free adjacent hex within one hex step of the plan; fails while the plan is
-   * missing materials or the robot is out of range.
+   * free adjacent square within one square step of the plan; fails while the
+   * plan is missing materials or the robot is out of range.
    */
   construct(id: ObjectId): Intent;
 
   /**
    * Hand-craft a recipe. The robot must reach every input through its holding
-   * slot, its inventory, or storage containers adjacent to its free hex and
-   * within one hex step. Its hands must be empty or holding one of the recipe
-   * inputs. The finished
+   * slot, its inventory, or storage containers adjacent to its free square and
+   * within one square step. Its hands must be empty or holding one of the
+   * recipe inputs. The finished
    * product ends up in the holding slot; multi-unit output overflows into free
    * inventory space. Hand-crafting ignores station and fuel requirements;
    * assemblers remain the automated option.
    */
   craft(recipe: RecipeId): Intent;
+
+  /**
+   * Stop another robot. Your robot must stand in an entirely free square
+   * adjacent to the target and within one square step. The target's script and
+   * any manual orders stop immediately; its path and current action are
+   * cleared. Its log gets a timestamped line naming your robot and the optional
+   * message. Stopping a robot that is already stopped does nothing. Fails with
+   * `"no target"` for an invalid id or your own robot, and `"out of range"`
+   * otherwise.
+   */
+  stop(id: ObjectId, message?: string): Intent;
+
+  /**
+   * Stop this robot with a script error carrying the message. The robot's
+   * status becomes Stopped, the message appears in its robot selection view,
+   * and the hub selection view lists it. Use this for unrecoverable states the
+   * player should investigate. This function never returns.
+   */
+  error(message: string): never;
 }
 
 /**

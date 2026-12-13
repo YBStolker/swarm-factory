@@ -4,7 +4,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { acceptCompletion, autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { EditorState } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView, hoverTooltip, keymap } from "@codemirror/view";
 import { oneDark } from "@codemirror/theme-one-dark";
 import type { Client } from "../client";
 import { EMPTY_SCRIPT } from "../sim/scripting";
@@ -19,7 +19,7 @@ import "./script-panel.css";
 
 const LIBRARY_KEY = "swarm-factory-programs";
 
-/** Which way the world view and info view are arranged. */
+/** Which way the world view and information view are arranged. */
 export type SplitOrientation = "horizontal" | "vertical";
 
 interface SavedProgram {
@@ -37,7 +37,7 @@ interface ScriptPanelProps {
 }
 
 /**
- * Code editor inside the info view. Each robot owns one file named after the
+ * Code editor inside the robot selection view. Each robot owns one file named after the
  * robot, and Run starts polling its source through the simulation worker.
  */
 export function ScriptPanel({
@@ -200,6 +200,7 @@ export function ScriptPanel({
           basicSetup,
           oneDark,
           javascript(),
+          EditorState.tabSize.of(2),
           lintGutter(),
           linter(
             async (editor) => {
@@ -212,6 +213,31 @@ export function ScriptPanel({
               return result.diagnostics.map((entry) => toMarker(editor, entry));
             },
             { delay: 500 }
+          ),
+          hoverTooltip(
+            async (view, position) => {
+              const langClient = langRef.current;
+              if (langClient === null) {
+                return null;
+              }
+              const documentation = await langClient.hover(
+                view.state.doc.toString(),
+                position
+              );
+              if (documentation === null) {
+                return null;
+              }
+              return {
+                pos: position,
+                create: () => {
+                  const dom = document.createElement("div");
+                  dom.className = "cm-script-hover";
+                  dom.textContent = documentation;
+                  return { dom };
+                },
+              };
+            },
+            { hideOnChange: true }
           ),
           autocompletion({
             override: [
@@ -246,6 +272,13 @@ export function ScriptPanel({
             ],
           }),
           keymap.of([
+            {
+              key: "Alt-Shift-f",
+              run: () => {
+                void formatProgram();
+                return true;
+              },
+            },
             {
               key: "Tab",
               run: (view) => {
@@ -284,7 +317,7 @@ export function ScriptPanel({
     viewRef.current = view;
     scheduleLintCheck(view);
 
-    // The info view hides the editor when no single robot is selected. Ask
+    // The robot selection view hides the editor when no single robot is selected. Ask
     // CodeMirror to measure after the host becomes visible again.
     const hostResize = new ResizeObserver(() => view.requestMeasure());
     hostResize.observe(host);
@@ -334,7 +367,7 @@ export function ScriptPanel({
     >
       <header className="script-head">
         <h2>
-          info view <span data-testid="script-file">{file}</span>
+          robot selection view <span data-testid="script-file">{file}</span>
         </h2>
         <span
           className={`script-state ${status}`}
@@ -371,7 +404,7 @@ export function ScriptPanel({
             type="button"
             data-testid="split-horizontal"
             aria-pressed={orientation === "horizontal"}
-            title="Horizontal split: info view below the world view"
+            title="Horizontal split: information view below the world view"
             onClick={() => onOrientationChange("horizontal")}
           >
             horizontal
@@ -380,7 +413,7 @@ export function ScriptPanel({
             type="button"
             data-testid="split-vertical"
             aria-pressed={orientation === "vertical"}
-            title="Vertical split: info view beside the world view"
+            title="Vertical split: information view beside the world view"
             onClick={() => onOrientationChange("vertical")}
           >
             vertical

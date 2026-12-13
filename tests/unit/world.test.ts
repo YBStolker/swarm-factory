@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashWorld } from "../../src/sim/hash";
 import { STATE_MOVING, STATE_WORKING } from "../../src/sim/protocol";
-import { ITEM_INDEX, ITEM_KINDS, STARTING_KIT } from "../../src/content";
 import { ROCK, oreNodeSize } from "../../src/sim/terrain";
 import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
 import { createWorld, queueOrder, step } from "../../src/sim/world";
@@ -70,7 +69,7 @@ describe("world", () => {
     expect(world.time).toBe(50);
   });
 
-  it("spawns the three starting robots on free hexes", () => {
+  it("spawns the three starting robots on free squares", () => {
     const world = createWorld(7);
     expect(world.robots.count).toBe(3);
     for (let id = 0; id < world.robots.count; id += 1) {
@@ -80,25 +79,21 @@ describe("world", () => {
     }
   });
 
-  it("starts with a seven-tile hub holding the whole starting kit", () => {
+  it("starts with an empty nine-tile hub", () => {
     const world = createWorld(7);
     const hub = world.structures.find((structure) => structure.kind === "hub");
     expect(hub).toBeDefined();
-    expect(hub?.tiles).toHaveLength(7);
+    expect(hub?.tiles).toHaveLength(9);
     const hubKeys = new Set(
       hub?.tiles.map((tile) => tile.y * world.terrain.width + tile.x)
     );
-    expect(hubKeys.size).toBe(7);
+    expect(hubKeys.size).toBe(9);
     for (const tile of hub?.tiles ?? []) {
       expect(
         world.structureAt.get(tile.y * world.terrain.width + tile.x)?.id
       ).toBe(hub?.id);
     }
-    for (const item of ITEM_KINDS) {
-      expect(hub?.input[ITEM_INDEX[item]]).toBe(
-        STARTING_KIT[ITEM_INDEX[item]]
-      );
-    }
+    expect(hub?.input).toEqual([]);
     expect(world.robots.cargoCount(0)).toBe(0);
     for (let id = 0; id < world.robots.count; id += 1) {
       const tile = hexTileAt(world.robots.x[id], world.robots.y[id]);
@@ -115,7 +110,7 @@ describe("world", () => {
     }
   });
 
-  it("scales ore node size from one hex to seven at the map edge", () => {
+  it("scales ore node size from one tile to seven at the map edge", () => {
     expect(oreNodeSize(0)).toBe(1);
     expect(oreNodeSize(14)).toBe(1);
     expect(oreNodeSize(22)).toBe(1);
@@ -134,7 +129,7 @@ describe("world", () => {
     expect(oreNodeSize(90)).toBe(7);
   });
 
-  it("places small ore nodes near the hub and seven-hex nodes at the edge", () => {
+  it("places small ore nodes near the hub and seven-tile nodes at the edge", () => {
     const world = createWorld(1234, 1);
     const hubX = Math.floor(world.terrain.width / 2);
     const hubY = Math.floor(world.terrain.height / 2);

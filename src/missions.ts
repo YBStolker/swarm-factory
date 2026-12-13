@@ -1,4 +1,4 @@
-import { ITEM_INDEX } from "./content";
+import { itemCount } from "./content";
 import type { WorldStateMessage } from "./sim/protocol";
 
 /** The world facts a mission predicate is allowed to read. */
@@ -26,41 +26,42 @@ function anyStructure(
   return world?.structures.some((structure) => structure.kind === kind && predicate(structure)) ?? false;
 }
 
-/** The five missions that teach the hand-play loop and then scripting. */
+/** The five missions that teach mining, scripting, and scripted production. */
 export const MISSIONS: readonly Mission[] = [
   {
-    id: "power",
-    title: "Power the drill",
-    objective: "Build a drill on an ore tile and give it coal.",
-    hint: "Withdraw 3 iron plate, pick build → drill on an ore tile, deposit the plates into the plan, then Build with selected and fuel it.",
-    check: (context) => anyStructure(context.world, "drill", (structure) => structure.fuel > 0),
+    id: "build",
+    title: "Build a furnace",
+    objective: "Place, supply, and finish a furnace with a script.",
+    hint: "The hub starts empty: mine iron ore, hand-craft plates with ctx.craft('iron_plate'), then ctx.build('furnace', point), put the plates into the plan, and ctx.construct.",
+    check: (context) =>
+      anyStructure(context.world, "furnace", (structure) => !structure.plan),
   },
   {
     id: "smelt",
     title: "Smelt a plate",
-    objective: "Build a furnace and turn ore into a plate.",
-    hint: "Furnaces accept iron ore, copper ore, and coal. Select robots carrying them, open the furnace target, deposit both, then wait.",
+    objective: "Use a script to turn ore into a plate.",
+    hint: "Put iron ore and coal with ctx.put, wait, then ctx.take(furnace.id, 'iron_plate').",
     check: (context) =>
       anyStructure(
         context.world,
         "furnace",
         (structure) =>
-          (structure.output[ITEM_INDEX.iron_plate] ?? 0) > 0 ||
-          (structure.output[ITEM_INDEX.copper_plate] ?? 0) > 0
+          itemCount(structure.output, "iron_plate") > 0 ||
+          itemCount(structure.output, "copper_plate") > 0
       ),
   },
   {
     id: "script",
     title: "Delegate the work",
     objective: "Deploy a program to at least one robot.",
-    hint: "Select robots, open program, keep the miner example, and press deploy.",
+    hint: "Select robots, open the editor, keep the miner example, and press Run.",
     check: (context) => context.scripted > 0,
   },
   {
     id: "assembler",
     title: "Build an assembler",
-    objective: "Place an assembler and choose a recipe.",
-    hint: "Assemblers cost iron plate, iron gear, and circuits. Pick a recipe in the build bar before placing.",
+    objective: "Place an assembler with a script and choose a recipe.",
+    hint: "ctx.build('assembler', point, 'iron_gear'), supply its cost with ctx.put, then ctx.construct.",
     check: (context) =>
       anyStructure(
         context.world,
@@ -71,8 +72,8 @@ export const MISSIONS: readonly Mission[] = [
   {
     id: "swarm",
     title: "Grow the swarm",
-    objective: "Build another robot with the build tool.",
-    hint: "You start with three robots. More cost 8 iron plate, 4 iron gear, 1 circuit, and 2 copper wire. Select build → robot.",
+    objective: "Build another robot with a script.",
+    hint: "ctx.build('robot', point) spends carried parts. More cost 8 iron plate, 4 iron gear, 1 circuit, and 2 copper wire.",
     check: (context) => context.entities >= 4,
   },
 ];

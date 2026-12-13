@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hexCenter, hexTileAt } from "../../src/sim/hex";
 import { applyOrders, createWorld, queueOrder, step } from "../../src/sim/world";
 
-/** Places a robot at one hex centre. */
+/** Places a robot at one square centre. */
 function placeAt(world: ReturnType<typeof createWorld>, id: number, col: number, row: number): void {
   const center = hexCenter(col, row);
   world.robots.x[id] = center.x;
@@ -16,12 +16,12 @@ describe("crowd movement", () => {
   it("sends a group move to the same exact point", () => {
     const world = createWorld(601, 12);
     const ids = Array.from({ length: 12 }, (_value, index) => index);
-    queueOrder(world, { kind: "move", ids, x: 64, y: 64 });
+    queueOrder(world, { kind: "move", ids, x: 60, y: 64 });
     applyOrders(world);
 
     for (const id of ids) {
       expect(world.robots.destActive[id]).toBe(1);
-      expect(world.robots.destX[id]).toBe(64);
+      expect(world.robots.destX[id]).toBe(60);
       expect(world.robots.destY[id]).toBe(64);
     }
   });
@@ -57,7 +57,7 @@ describe("crowd movement", () => {
     const world = createWorld(604, 200);
     const ids = Array.from({ length: 200 }, (_value, index) => index);
     const start = ids.map((id) => ({ x: world.robots.x[id], y: world.robots.y[id] }));
-    queueOrder(world, { kind: "move", ids, x: 64, y: 64 });
+    queueOrder(world, { kind: "move", ids, x: 60, y: 60 });
     applyOrders(world);
 
     for (let tick = 0; tick < 500; tick += 1) {

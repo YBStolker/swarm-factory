@@ -6,22 +6,27 @@ import type {
   StructureState,
   WorldStateMessage,
 } from "./sim/protocol";
-import type {
-  BuildSpec,
-  RobotView,
-  SceneTool,
-  WorldTarget,
-} from "./render/scene";
+import { STATE_IDLE } from "./sim/protocol";
+import type { RobotView, WorldTarget } from "./render/scene";
 import { createScene, type Scene } from "./render/scene";
 import { Minimap } from "./render/minimap";
 import type { ItemKind, RecipeId, StructureKind } from "./content";
+import { inventoryCount, type Inventory } from "./content";
 import type { SaveGame } from "./save/schema";
+import { hexNeighbors, hexTileAt } from "./sim/hex";
 
 export interface TargetView {
   x: number;
   y: number;
   structure: StructureState | null;
   resource: ResourceState | null;
+}
+
+/** The item menu opened after an empty robot reaches a structure. */
+export interface TakeInteraction {
+  robotId: number;
+  structure: StructureState;
+  items: Inventory;
 }
 
 export interface Stats {
@@ -32,8 +37,8 @@ export interface Stats {
   entities: number;
   hash: number;
   selection: RobotView[];
-  /** The robot used by target-panel actions when no robot is visibly selected. */
-  executor: RobotView | null;
+  /** The take menu for the current single empty robot, when it is open. */
+  takeInteraction: TakeInteraction | null;
   world: WorldStateMessage | null;
   /** The primary target, kept for single-target callers. */
   target: TargetView | null;
@@ -46,13 +51,11 @@ export interface Client {
   setSpeed(speed: Speed): void;
   setWork(ids: readonly number[], working: boolean): void;
   setWander(ids: readonly number[], enabled: boolean): void;
-  setTool(tool: SceneTool, build?: BuildSpec | null): void;
-  rotateBuild(): number;
   setColorblind(enabled: boolean): void;
-  collect(x: number, y: number, item?: ItemKind): void;
-  deconstruct(x: number, y: number): void;
-  construct(x: number, y: number): void;
-  deposit(x: number, y: number, item: ItemKind, count: number): void;
+  /** Centres the camera on one square tile. */
+  centerOnTile(x: number, y: number): void;
+  /** Takes one item from the open take interaction view. */
+  takeItem(item: ItemKind): void;
   cancelOrders(ids: readonly number[]): void;
   runScript(id: number, source: string): void;
   stopScript(id: number): void;
@@ -73,13 +76,16 @@ export async function createClient(
   canvas: HTMLCanvasElement,
   minimapCanvas: HTMLCanvasElement,
   host: HTMLElement,
-  onStats: (stats: Stats) => void,
-  onToolChange: (tool: SceneTool) => void = () => {}
+  onStats: (stats: Stats) => void
 ): Promise<Client> {
   let selected = new Set<number>();
-  let lastRobotId: number | null = null;
   let latestSnapshot: WorldStateMessage | null = null;
   let targetTiles: WorldTarget[] = [];
+  let pendingTake: {
+    robotId: number;
+    structureId: number;
+    opened: boolean;
+  } | null = null;
   let scripts: Record<number, ScriptRobotState> = {};
   let nextRequestId = 1;
   const saveWaiters = new Map<number, (data: SaveGame) => void>();
@@ -92,21 +98,42 @@ export async function createClient(
     /** Tracks selected ids and asks the worker for their script state. */
     onSelection(ids): void {
       selected = new Set(ids);
+      pendingTake = null;
       if (ids.length > 0) {
-        lastRobotId = ids[0];
         targetTiles = [];
       }
       worker.postMessage({ type: "watch", ids });
     },
-    /** Resolves a right-click as mine, transfer, or move for the selection. */
-    onContextOrder(x, y): void {
+    /** Resolves a right-click as mine, transfer, move, or take interaction. */
+    onContextOrder(x, y, tileX, tileY): void {
+      pendingTake = null;
       const ids = scene.selection.slice();
+      if (ids.length === 1) {
+        const robot = scene.getRobotViews(ids)[0];
+        const structure = structureAtTile(tileX, tileY);
+        if (
+          robot !== undefined &&
+          structure !== null &&
+          robot.holding === null &&
+          robot.cargo.length === 0 &&
+          withdrawableItems(structure).length > 0
+        ) {
+          pendingTake = {
+            robotId: ids[0],
+            structureId: structure.id,
+            opened: false,
+          };
+          worker.postMessage({ type: "move", ids, x, y });
+          return;
+        }
+      }
       if (ids.length > 0) {
         worker.postMessage({ type: "context", ids, x, y });
       }
     },
     /** Stores the world tiles selected in the scene. */
     onTargets(targets): void {
+      pendingTake = null;
       targetTiles = targets.slice();
       if (targets.length > 0) {
         selected = new Set();
@@ -116,7 +143,7 @@ export async function createClient(
     onPlace(kind, x, y, rotation, recipe): void {
       worker.postMessage({
         type: "place",
-        ids: actionIds(),
+        ids: scene.selection.slice(),
         kind,
         x,
         y,
@@ -127,18 +154,8 @@ export async function createClient(
     /** Returns to select mode after cancelling a build. */
     onCancelBuild(): void {
       scene.setTool("select");
-      onToolChange("select");
     },
   });
-
-  /** Current robot selection, or the last selected robot for target actions. */
-  function actionIds(): number[] {
-    const current = scene.selection.slice();
-    if (current.length > 0) {
-      return current;
-    }
-    return lastRobotId === null ? [] : [lastRobotId];
-  }
 
   const minimap = new Minimap(minimapCanvas);
   const worker = new Worker(new URL("./sim/worker.ts", import.meta.url), {
@@ -187,7 +204,6 @@ export async function createClient(
     }
     if (message.type === "loaded") {
       if (message.ok) {
-        lastRobotId = scene.selection[0] ?? null;
         targetTiles = [];
       }
       loadWaiters.get(message.id)?.({ ok: message.ok, error: message.error });
@@ -199,6 +215,91 @@ export async function createClient(
 
   worker.onmessage = handleWorkerMessage;
   worker.postMessage({ type: "hello" });
+
+  /** Finds one structure by one of its covered tiles. */
+  function structureAtTile(x: number, y: number): StructureState | null {
+    return (
+      latestSnapshot?.structures.find((structure) =>
+        structure.tiles.some((tile) => tile.x === x && tile.y === y)
+      ) ?? null
+    );
+  }
+
+  /** Items a robot can take out of one structure right now. */
+  function withdrawableItems(structure: StructureState): Inventory {
+    const source =
+      structure.plan ||
+      structure.kind === "hub" ||
+      structure.kind === "chest"
+        ? structure.input
+        : structure.output;
+    return source.map((entry) => ({ ...entry }));
+  }
+
+  /** True when a robot has room for at least one more item. */
+  function canCarryMore(robot: RobotView): boolean {
+    return (
+      inventoryCount(robot.cargo) + (robot.holding === null ? 0 : 1) <
+      robot.capacity
+    );
+  }
+
+  /** True when the robot stands in a free neighbour of the structure. */
+  function inTakeRange(robot: RobotView, structure: StructureState): boolean {
+    const robotTile = hexTileAt(robot.x, robot.y);
+    const neighbours = hexNeighbors(robotTile.x, robotTile.y);
+    return structure.tiles.some((tile) =>
+      neighbours.some((neighbour) => neighbour.x === tile.x && neighbour.y === tile.y)
+    );
+  }
+
+  /** Resolves the open take menu, closing it when it no longer applies. */
+  function updateTakeInteraction(): TakeInteraction | null {
+    if (pendingTake === null) {
+      return null;
+    }
+    if (
+      scene.selection.length !== 1 ||
+      scene.selection[0] !== pendingTake.robotId
+    ) {
+      pendingTake = null;
+      return null;
+    }
+    const robot = scene.getRobotViews([pendingTake.robotId])[0];
+    if (robot === undefined || !canCarryMore(robot)) {
+      pendingTake = null;
+      return null;
+    }
+    const structure = latestSnapshot?.structures.find(
+      (entry) => entry.id === pendingTake?.structureId
+    );
+    if (structure === undefined) {
+      pendingTake = null;
+      return null;
+    }
+    const items = withdrawableItems(structure);
+    if (items.length === 0) {
+      pendingTake = null;
+      return null;
+    }
+    if (!inTakeRange(robot, structure)) {
+      if (pendingTake.opened) {
+        pendingTake = null;
+      }
+      return null;
+    }
+    if (!pendingTake.opened) {
+      if (robot.state !== STATE_IDLE) {
+        return null;
+      }
+      pendingTake.opened = true;
+    }
+    return {
+      robotId: pendingTake.robotId,
+      structure,
+      items,
+    };
+  }
 
   /**
    * Runs one browser animation frame: render, then publish throttled FPS,
@@ -233,11 +334,7 @@ export async function createClient(
     if (timestamp - lastStatsAt >= STATS_INTERVAL_MS) {
       lastStatsAt = timestamp;
       const selection = scene.getRobotViews(scene.selection);
-      const executor =
-        selection[0] ??
-        (lastRobotId === null
-          ? null
-          : scene.getRobotViews([lastRobotId])[0] ?? null);
+      const takeInteraction = updateTakeInteraction();
       const targets = resolveTargets(latestSnapshot, targetTiles);
       onStats({
         tick: scene.tick,
@@ -247,7 +344,7 @@ export async function createClient(
         entities: scene.count,
         hash: scene.hash,
         selection,
-        executor,
+        takeInteraction,
         world: latestSnapshot,
         target: targets[0] ?? null,
         targets,
@@ -278,45 +375,31 @@ export async function createClient(
         worker.postMessage({ type: "wander", ids, enabled });
       }
     },
-    /** Changes the scene input tool. */
-    setTool(tool: SceneTool, build: BuildSpec | null = null): void {
-      scene.setTool(tool, build);
-    },
-    /** Rotates the build ghost and returns its new rotation. */
-    rotateBuild(): number {
-      return scene.rotateBuild();
-    },
     /** Switches the renderer to the colorblind-safe robot palette. */
     setColorblind(enabled: boolean): void {
       scene.setColorblind(enabled);
     },
-    /** Collects structure output or one storage item into the executor. */
-    collect(x: number, y: number, item?: ItemKind): void {
+    /** Centres the camera on one square tile. */
+    centerOnTile(x: number, y: number): void {
+      scene.centerOnTile(x, y);
+    },
+    /** Takes one item from the open take interaction view. */
+    takeItem(item: ItemKind): void {
+      if (pendingTake === null) {
+        return;
+      }
+      const structure = latestSnapshot?.structures.find(
+        (entry) => entry.id === pendingTake?.structureId
+      );
+      if (structure === undefined) {
+        return;
+      }
       worker.postMessage({
-        type: "collect",
-        ids: actionIds(),
-        x,
-        y,
+        type: "take",
+        ids: [pendingTake.robotId],
+        x: structure.x,
+        y: structure.y,
         item,
-      });
-    },
-    /** Deconstructs into the executor's cargo. */
-    deconstruct(x: number, y: number): void {
-      worker.postMessage({ type: "deconstruct", ids: actionIds(), x, y });
-    },
-    /** Sends the executor to finish a construction plan. */
-    construct(x: number, y: number): void {
-      worker.postMessage({ type: "construct", ids: actionIds(), x, y });
-    },
-    /** Deposits the executor's items into a structure. */
-    deposit(x: number, y: number, item: ItemKind, count: number): void {
-      worker.postMessage({
-        type: "deposit",
-        ids: actionIds(),
-        x,
-        y,
-        item,
-        count,
       });
     },
     /** Cancels executor actions for the selection. */
@@ -403,7 +486,7 @@ function resolveTarget(
     world.resources.find(
       (entry) =>
         (entry.x === tile.x && entry.y === tile.y) ||
-        entry.tiles.some((hex) => hex.x === tile.x && hex.y === tile.y)
+        entry.tiles.some((square) => square.x === tile.x && square.y === tile.y)
     ) ?? null;
   if (structure === null && resource === null) {
     return null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ITEM_INDEX } from "../../src/content";
+import { addItem, type ItemKind } from "../../src/content";
 import { hashWorld } from "../../src/sim/hash";
 import { hexTileAt } from "../../src/sim/hex";
 import { STATE_MOVING } from "../../src/sim/protocol";
@@ -29,7 +29,7 @@ const MINER = `
       return null;
     }
     const vein = veins[0];
-    if (!ctx.isInRange(vein.id)) {
+    if (!ctx.isInRange(vein.pos)) {
       return ctx.moveTo(vein.pos);
     }
     return ctx.mine(vein.id);
@@ -52,6 +52,9 @@ describe("save and load", () => {
     }
     const hub = world.structures.find((structure) => structure.kind === "hub");
     if (hub !== undefined) {
+      addItem(hub.input, "iron_plate", 8);
+      addItem(hub.input, "coal", 8);
+      addItem(hub.input, "circuit", 2);
       queueOrder(world, { kind: "collect", ids, x: hub.x, y: hub.y });
     }
     const buildTile = world.terrain.nearestFree(
@@ -96,7 +99,7 @@ describe("save and load", () => {
 
     const restored = restoreWorld(parsed.save!);
     const hubSave = save.structures.find((entry) => entry.kind === "hub");
-    expect(hubSave?.tiles).toHaveLength(7);
+    expect(hubSave?.tiles).toHaveLength(9);
     expect(save.structures.some((entry) => entry.plan)).toBe(true);
     expect(save.robots.some((entry) => entry.holding !== null)).toBe(true);
     expect(save.robots.every((entry) => entry.inventoryBonus === 50)).toBe(true);
@@ -182,12 +185,34 @@ describe("save and load", () => {
         structures: [{ ...save.structures[0], tiles: [] }],
       })
     ).toBe(false);
+    expect(
+      validateSave({
+        ...save,
+        structures: [
+          { ...save.structures[0], input: [{ item: "coal", count: 0 }] },
+        ],
+      })
+    ).toBe(false);
+    expect(
+      validateSave({
+        ...save,
+        structures: [
+          {
+            ...save.structures[0],
+            output: [
+              { item: "coal", count: 1 },
+              { item: "coal", count: 2 },
+            ],
+          },
+        ],
+      })
+    ).toBe(false);
     expect(validateSave(save)).toBe(true);
   });
 });
 
 /** Sums one item across every robot's cargo. */
-function totalCargo(world: World, item: keyof typeof ITEM_INDEX): number {
+function totalCargo(world: World, item: ItemKind): number {
   let total = 0;
   for (let id = 0; id < world.robots.count; id += 1) {
     total += world.robots.carried(id, item);

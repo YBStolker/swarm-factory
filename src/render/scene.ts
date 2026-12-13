@@ -10,13 +10,14 @@ import {
 import {
   ITEM_INDEX,
   ITEM_KINDS,
-  ITEM_COUNT,
   HUB_SCAN_RADIUS,
   RECIPES_BY_ID,
   SCAN_RADIUS,
   STRUCTURE_DEFS_BY_KIND,
   buildCost,
+  inventoryCount,
   type BuildKind,
+  type Inventory,
   type ItemKind,
   type RecipeId,
   type ResourceKind,
@@ -69,11 +70,8 @@ import {
   ROCK,
 } from "../sim/terrain";
 import {
-  HEX_HEIGHT,
   HEX_RENDER_ORIGIN_X,
   HEX_RENDER_ORIGIN_Y,
-  HEX_STEP,
-  HEX_WIDTH,
   hexCenter,
   hexCornerOffsets,
   hexDistance,
@@ -86,8 +84,8 @@ import { alphaFor, lerp, unitDirection } from "./interpolate";
 export const TILE = 32;
 export const HEX_ORIGIN_X = HEX_RENDER_ORIGIN_X * TILE;
 export const HEX_ORIGIN_Y = HEX_RENDER_ORIGIN_Y * TILE;
-const MAP_PX_W = HEX_ORIGIN_X + (MAP_W - 1) * HEX_WIDTH * TILE + TILE;
-const MAP_PX_H = HEX_ORIGIN_Y + (MAP_H - 0.5) * HEX_HEIGHT * TILE + (HEX_HEIGHT / 2) * TILE;
+const MAP_PX_W = MAP_W * TILE;
+const MAP_PX_H = MAP_H * TILE;
 
 const GRID_ALPHA = 0.05;
 const ROBOT_RADIUS = ROBOT_COLLISION_RADIUS * TILE;
@@ -95,17 +93,17 @@ const PICK_RADIUS = 0.5;
 const DRAG_THRESHOLD = 5;
 const TERRAIN_SCALE = 0.5;
 
-/** Converts a logical hex tile into render-space pixels. */
+/** Converts a logical square tile into render-space pixels. */
 function hexPixelX(col: number): number {
   return HEX_ORIGIN_X + hexCenter(col, 0).x * TILE;
 }
 
-/** Converts a logical hex tile into render-space pixels. */
+/** Converts a logical square tile into render-space pixels. */
 function hexPixelY(col: number, row: number): number {
   return HEX_ORIGIN_Y + hexCenter(col, row).y * TILE;
 }
 
-/** Adds one flat-top hexagon to a Pixi graphics path. */
+/** Adds one square tile to a Pixi graphics path. */
 function addHexPath(
   graphic: Graphics,
   centerX: number,
@@ -120,24 +118,17 @@ function addHexPath(
   graphic.closePath();
 }
 
-/** Adds a regular pointy-top hexagon, turned 30 degrees from the grid. */
-function addTurnedHexPath(
+/** Adds the outer square of a full square cluster. */
+function addClusterSquarePath(
   graphic: Graphics,
   centerX: number,
   centerY: number,
-  radius: number
+  halfSize: number
 ): void {
-  const turn = Math.PI / 6;
-  for (let index = 0; index < 6; index += 1) {
-    const angle = turn + (Math.PI / 3) * index;
-    const x = centerX + Math.cos(angle) * radius;
-    const y = centerY + Math.sin(angle) * radius;
-    if (index === 0) {
-      graphic.moveTo(x, y);
-    } else {
-      graphic.lineTo(x, y);
-    }
-  }
+  graphic.moveTo(centerX - halfSize, centerY - halfSize);
+  graphic.lineTo(centerX + halfSize, centerY - halfSize);
+  graphic.lineTo(centerX + halfSize, centerY + halfSize);
+  graphic.lineTo(centerX - halfSize, centerY + halfSize);
   graphic.closePath();
 }
 
@@ -175,7 +166,6 @@ const COLORBLIND_ROBOT_COLORS = {
 
 const STRUCTURE_COLORS: Readonly<Record<StructureKind, number>> = {
   hub: 0x38bdf8,
-  drill: 0x2dd4bf,
   furnace: 0xf59e0b,
   assembler: 0xa78bfa,
   chest: 0xb08968,
@@ -235,7 +225,7 @@ export interface RobotView {
   actionItem: number;
   holding: ItemKind | null;
   capacity: number;
-  cargo: number[];
+  cargo: Inventory;
 }
 
 export interface Viewport {
@@ -247,7 +237,7 @@ export interface Viewport {
 
 export interface SceneEvents {
   onSelection(ids: readonly number[]): void;
-  onContextOrder(x: number, y: number): void;
+  onContextOrder(x: number, y: number, tileX: number, tileY: number): void;
   onTargets(targets: readonly WorldTarget[]): void;
   onPlace(
     kind: BuildKind,
@@ -270,6 +260,8 @@ export interface Scene {
   getRobotViews(ids: readonly number[]): RobotView[];
   getAllRobotViews(): RobotView[];
   getViewport(): Viewport;
+  /** Centres the camera on one square tile. */
+  centerOnTile(x: number, y: number): void;
   readonly selection: readonly number[];
   readonly tick: number;
   readonly time: number;
@@ -472,10 +464,10 @@ export async function createScene(
   }
 
   /**
-   * Returns the centre and ring radius when a tile group is a full hexagon of
-   * hexes, or null for any other shape.
+   * Returns the centre and ring radius when a tile group is a full square of
+   * tiles, or null for any other shape.
    */
-  function hexagonCluster(
+  function squareCluster(
     tiles: ReadonlyArray<{ x: number; y: number }>
   ): { x: number; y: number; radius: number } | null {
     if (tiles.length <= 1) {
@@ -494,7 +486,7 @@ export async function createScene(
           maxDistance = distance;
         }
       }
-      const expected = 3 * maxDistance * (maxDistance + 1) + 1;
+      const expected = (2 * maxDistance + 1) * (2 * maxDistance + 1);
       if (maxDistance >= 1 && tiles.length === expected) {
         return { x: candidate.x, y: candidate.y, radius: maxDistance };
       }
@@ -524,15 +516,14 @@ export async function createScene(
   /** Draws one ore vein as a single connected shape. */
   function drawResource(graphic: Graphics, resource: ResourceState): void {
     const color = RESOURCE_COLORS[resource.kind];
-    const hexagon = hexagonCluster(resource.tiles);
-    if (hexagon !== null) {
-      // A full hexagonal vein becomes one larger pointy-top hexagon, matching
-      // the hub. Its corners touch the outer sides of the confining hexes.
-      addTurnedHexPath(
+    const cluster = squareCluster(resource.tiles);
+    if (cluster !== null) {
+      // A full square vein becomes one larger square, matching the hub.
+      addClusterSquarePath(
         graphic,
-        hexPixelX(hexagon.x),
-        hexPixelY(hexagon.x, hexagon.y),
-        (hexagon.radius + 0.5) * HEX_STEP * TILE
+        hexPixelX(cluster.x),
+        hexPixelY(cluster.x, cluster.y),
+        (cluster.radius + 0.5) * TILE
       );
       graphic
         .fill({ color, alpha: 1 })
@@ -544,15 +535,15 @@ export async function createScene(
         graphic,
         hexPixelX(tile.x),
         hexPixelY(tile.x, tile.y),
-        TILE * 1.01
+        TILE * 0.51
       );
     }
     graphic.fill({ color, alpha: 1 });
-    addTilesOutline(graphic, resource.tiles, TILE * 1.01);
+    addTilesOutline(graphic, resource.tiles, TILE * 0.51);
     graphic.stroke({ width: 1, color: 0x0b0e13, alpha: 0.35 });
   }
 
-  /** Adds only the outer edges of a group of flat-top hexes. */
+  /** Adds only the outer edges of a group of square tiles. */
   function addTilesOutline(
     graphic: Graphics,
     tiles: ReadonlyArray<{ x: number; y: number }>,
@@ -566,9 +557,9 @@ export async function createScene(
       const cx = hexPixelX(tile.x);
       const cy = hexPixelY(tile.x, tile.y);
       const corners = hexCornerOffsets(radius);
-      for (let index = 0; index < 6; index += 1) {
+      for (let index = 0; index < corners.length; index += 1) {
         const a = corners[index];
-        const b = corners[(index + 1) % 6];
+        const b = corners[(index + 1) % corners.length];
         const midX = cx + (a.x + b.x) / 2;
         const midY = cy + (a.y + b.y) / 2;
         const neighbor = hexTileAt(
@@ -595,17 +586,17 @@ export async function createScene(
     const plan = structure.plan;
     const centerX = hexPixelX(structure.x);
     const centerY = hexPixelY(structure.x, structure.y);
-    const hexagon = hexagonCluster(structure.tiles);
+    const cluster = squareCluster(structure.tiles);
     const multi = structure.tiles.length > 1;
 
-    if (hexagon !== null) {
-      // A hexagonal cluster becomes one larger pointy-top hexagon. Its corners
-      // touch the outer sides of the surrounding grid hexes.
-      addTurnedHexPath(
+    if (cluster !== null) {
+      // A full square cluster becomes one larger square. Its edges touch the
+      // outer sides of the surrounding grid squares.
+      addClusterSquarePath(
         graphic,
-        hexPixelX(hexagon.x),
-        hexPixelY(hexagon.x, hexagon.y),
-        (hexagon.radius + 0.5) * HEX_STEP * TILE
+        hexPixelX(cluster.x),
+        hexPixelY(cluster.x, cluster.y),
+        (cluster.radius + 0.5) * TILE
       );
       graphic
         .fill({ color, alpha: plan ? 0.18 : 1 })
@@ -615,14 +606,14 @@ export async function createScene(
           alpha: plan ? 0.9 : 0.8,
         });
     } else if (multi) {
-      // Other multi-hex footprints fill as one connected mass. Internal edges
+      // Other multi-tile footprints fill as one connected mass. Internal edges
       // are deliberately not stroked.
       for (const tile of structure.tiles) {
         addHexPath(
           graphic,
           hexPixelX(tile.x),
           hexPixelY(tile.x, tile.y),
-          TILE
+          TILE * 0.5
         );
       }
       graphic.fill({ color, alpha: plan ? 0.18 : 0.92 });
@@ -632,7 +623,7 @@ export async function createScene(
         graphic,
         hexPixelX(tile.x),
         hexPixelY(tile.x, tile.y),
-        TILE * 0.8
+        TILE * 0.4
       );
       graphic
         .fill({ color, alpha: plan ? 0.18 : 0.92 })
@@ -663,7 +654,7 @@ export async function createScene(
       for (const item of ITEM_KINDS) {
         requiredTotal += required[item] ?? 0;
       }
-      const storedTotal = structure.input.reduce((sum, count) => sum + count, 0);
+      const storedTotal = inventoryCount(structure.input);
       const fill =
         requiredTotal > 0 ? Math.min(1, storedTotal / requiredTotal) : 1;
       graphic
@@ -696,20 +687,20 @@ export async function createScene(
     }
   }
 
-  /** Highlights every hex of a structure as one selection. */
+  /** Highlights every tile of a structure as one selection. */
   function addStructureHighlight(
     graphic: Graphics,
     structure: StructureState,
     color: number,
     alpha: number
   ): void {
-    const hexagon = hexagonCluster(structure.tiles);
-    if (hexagon !== null) {
-      addTurnedHexPath(
+    const cluster = squareCluster(structure.tiles);
+    if (cluster !== null) {
+      addClusterSquarePath(
         graphic,
-        hexPixelX(hexagon.x),
-        hexPixelY(hexagon.x, hexagon.y),
-        (hexagon.radius + 0.5) * HEX_STEP * TILE
+        hexPixelX(cluster.x),
+        hexPixelY(cluster.x, cluster.y),
+        (cluster.radius + 0.5) * TILE
       );
       graphic.stroke({ width: 2, color, alpha });
       return;
@@ -720,11 +711,11 @@ export async function createScene(
           graphic,
           hexPixelX(tile.x),
           hexPixelY(tile.x, tile.y),
-          TILE
+          TILE * 0.5
         );
       }
       graphic.fill({ color, alpha: alpha * 0.2 });
-      addTilesOutline(graphic, structure.tiles, TILE);
+      addTilesOutline(graphic, structure.tiles, TILE * 0.5);
       graphic.stroke({ width: 2, color, alpha });
       return;
     }
@@ -733,34 +724,39 @@ export async function createScene(
       graphic,
       hexPixelX(tile.x),
       hexPixelY(tile.x, tile.y),
-      TILE * 0.92
+      TILE * 0.46
     );
     graphic.stroke({ width: 2, color, alpha });
   }
 
-  /** Highlights every hex of an ore vein as one selection. */
+  /** Highlights every tile of an ore vein as one selection. */
   function addResourceHighlight(
     graphic: Graphics,
     resource: ResourceState,
     color: number,
     alpha: number
   ): void {
-    const hexagon = hexagonCluster(resource.tiles);
-    if (hexagon !== null) {
-      addTurnedHexPath(
+    const cluster = squareCluster(resource.tiles);
+    if (cluster !== null) {
+      addClusterSquarePath(
         graphic,
-        hexPixelX(hexagon.x),
-        hexPixelY(hexagon.x, hexagon.y),
-        (hexagon.radius + 0.5) * HEX_STEP * TILE
+        hexPixelX(cluster.x),
+        hexPixelY(cluster.x, cluster.y),
+        (cluster.radius + 0.5) * TILE
       );
       graphic.stroke({ width: 2, color, alpha });
       return;
     }
     for (const tile of resource.tiles) {
-      addHexPath(graphic, hexPixelX(tile.x), hexPixelY(tile.x, tile.y), TILE);
+      addHexPath(
+        graphic,
+        hexPixelX(tile.x),
+        hexPixelY(tile.x, tile.y),
+        TILE * 0.5
+      );
     }
     graphic.fill({ color, alpha: alpha * 0.2 });
-    addTilesOutline(graphic, resource.tiles, TILE);
+    addTilesOutline(graphic, resource.tiles, TILE * 0.5);
     graphic.stroke({ width: 2, color, alpha });
   }
 
@@ -774,54 +770,13 @@ export async function createScene(
     return structureTiles.get(tileKey(x, y)) ?? null;
   }
 
-  /** True when a world point lies inside a pointy-top hexagon. */
-  function pointInTurnedHex(
-    x: number,
-    y: number,
-    centerX: number,
-    centerY: number,
-    radius: number
-  ): boolean {
-    const dx = x - centerX;
-    const dy = y - centerY;
-    const inradius = radius * Math.cos(Math.PI / 6);
-    for (let index = 0; index < 6; index += 1) {
-      const angle = (Math.PI / 3) * index;
-      if (Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) > inradius) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /** Finds the structure under a world point, including the hub's large hex. */
+  /** Finds the structure under a world point. */
   function structureAtPoint(x: number, y: number): StructureState | null {
     const tile = hexTileAt(
       x / TILE - HEX_RENDER_ORIGIN_X,
       y / TILE - HEX_RENDER_ORIGIN_Y
     );
-    const byTile = structureAtTile(tile.x, tile.y);
-    if (byTile !== null) {
-      return byTile;
-    }
-    for (const structure of worldState?.structures ?? []) {
-      const hexagon = hexagonCluster(structure.tiles);
-      if (hexagon === null) {
-        continue;
-      }
-      if (
-        pointInTurnedHex(
-          x,
-          y,
-          hexPixelX(hexagon.x),
-          hexPixelY(hexagon.x, hexagon.y),
-          (hexagon.radius + 0.5) * HEX_STEP * TILE
-        )
-      ) {
-        return structure;
-      }
-    }
-    return null;
+    return structureAtTile(tile.x, tile.y);
   }
 
   /** Finds a resource on a selected tile. */
@@ -870,8 +825,9 @@ export async function createScene(
       return false;
     }
     if (
-      spec.kind !== "drill" &&
-      (terrainKind === IRON || terrainKind === COPPER || terrainKind === COAL)
+      terrainKind === IRON ||
+      terrainKind === COPPER ||
+      terrainKind === COAL
     ) {
       return false;
     }
@@ -893,12 +849,6 @@ export async function createScene(
     }
     if (spec.kind === "robot" && !canAffordSelection(buildCost(spec.kind))) {
       return false;
-    }
-    if (spec.kind === "drill") {
-      const resource = resourceAtTile(x, y);
-      if (resource === null || resource.amount <= 0) {
-        return false;
-      }
     }
     if (spec.kind === "assembler") {
       if (spec.recipe === null) {
@@ -1087,7 +1037,7 @@ export async function createScene(
                 buildLayer,
                 hexPixelX(target.x),
                 hexPixelY(target.x, target.y),
-                TILE * 0.92
+                TILE * 0.46
               );
               buildLayer.stroke({
                 width: 2,
@@ -1104,7 +1054,7 @@ export async function createScene(
       const color = valid ? 0x4ade80 : 0xef4444;
       const cx = hexPixelX(hoverTile.x);
       const cy = hexPixelY(hoverTile.x, hoverTile.y);
-      addHexPath(buildLayer, cx, cy, TILE * 0.9);
+      addHexPath(buildLayer, cx, cy, TILE * 0.45);
       buildLayer
         .fill({ color, alpha: 0.3 })
         .stroke({ width: 2, color, alpha: 0.9 });
@@ -1296,7 +1246,7 @@ export async function createScene(
     };
   }
 
-  /** Converts a screen point into a logical hex tile coordinate. */
+  /** Converts a screen point into a logical square tile coordinate. */
   function tileAtPoint(x: number, y: number): WorldTarget {
     const point = worldPointAt(x, y);
     return hexTileAt(point.x, point.y);
@@ -1426,7 +1376,7 @@ export async function createScene(
         events.onCancelBuild();
       } else if (selectedOrder.length > 0) {
         const worldPoint = worldPointAt(point.x, point.y);
-        events.onContextOrder(worldPoint.x, worldPoint.y);
+        events.onContextOrder(worldPoint.x, worldPoint.y, tile.x, tile.y);
       }
     } else if (dragMode === "pan") {
       // Middle-button pan ends here; it never issues a world command.
@@ -1613,6 +1563,13 @@ export async function createScene(
       if (!wanted.has(id)) {
         continue;
       }
+      const cargo: Inventory = [];
+      for (let index = 0; index < ITEM_KINDS.length; index += 1) {
+        const count = current[offset + R_CARGO + index];
+        if (count > 0) {
+          cargo.push({ item: ITEM_KINDS[index], count });
+        }
+      }
       views.push({
         id,
         x: current[offset + R_X],
@@ -1638,9 +1595,7 @@ export async function createScene(
             ? null
             : ITEM_KINDS[current[offset + R_HOLDING] - 1] ?? null,
         capacity: current[offset + R_CAPACITY],
-        cargo: Array.from(
-          current.subarray(offset + R_CARGO, offset + R_CARGO + ITEM_COUNT)
-        ),
+        cargo,
       });
     }
     views.sort((a, b) => a.id - b.id);
@@ -1650,6 +1605,11 @@ export async function createScene(
   /** Returns the visible world rectangle. */
   function getViewport(): Viewport {
     return camera.visibleBounds(app.screen.width, app.screen.height);
+  }
+
+  /** Centres the camera on one square tile. */
+  function centerOnTile(x: number, y: number): void {
+    camera.centerOn(hexPixelX(x), hexPixelY(x, y));
   }
 
   /** Reads interpolated views for every robot. */
@@ -1686,6 +1646,7 @@ export async function createScene(
     getRobotViews,
     getAllRobotViews,
     getViewport,
+    centerOnTile,
     get selection(): readonly number[] {
       return selectedOrder;
     },
@@ -1705,15 +1666,15 @@ export async function createScene(
   };
 }
 
-/** Renders one hex terrain chunk into a half-resolution canvas texture. */
+/** Renders one square terrain chunk into a half-resolution canvas texture. */
 function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
   const tiles = new Uint8Array(chunk.tiles);
   const colStart = chunk.cx * chunk.size;
   const rowStart = chunk.cy * chunk.size;
   const x = hexPixelX(colStart) - TILE;
-  const y = hexPixelY(colStart, rowStart) - (HEX_HEIGHT / 2) * TILE;
-  const width = (chunk.size - 1) * HEX_WIDTH * TILE + 2 * TILE;
-  const height = (chunk.size + 0.5) * HEX_HEIGHT * TILE;
+  const y = hexPixelY(colStart, rowStart) - 0.5 * TILE;
+  const width = (chunk.size - 1) * TILE + 2 * TILE;
+  const height = (chunk.size + 1) * TILE;
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.ceil(width * TERRAIN_SCALE));
   canvas.height = Math.max(1, Math.ceil(height * TERRAIN_SCALE));
@@ -1736,7 +1697,7 @@ function buildTerrainChunk(chunk: ChunkMessage): ChunkSprite {
       const row = rowStart + ly;
       const cx = (hexPixelX(col) - x) * TERRAIN_SCALE;
       const cy = (hexPixelY(col, row) - y) * TERRAIN_SCALE;
-      const radius = TILE * TERRAIN_SCALE;
+      const radius = TILE * TERRAIN_SCALE * 0.5;
       const corners = hexCornerOffsets(radius);
       context.beginPath();
       context.moveTo(cx + corners[0].x, cy + corners[0].y);

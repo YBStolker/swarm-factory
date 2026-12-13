@@ -24,6 +24,30 @@ async function selectStartingRobots(page: Page): Promise<void> {
   await expect(page.getByTestId("world-panel")).toBeHidden();
 }
 
+/** Clicks the starting robot two squares above the hub centre. */
+async function clickAlice(page: Page): Promise<void> {
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(
+    box.x + box.width / 2 + 14,
+    box.y + box.height / 2 - 43
+  );
+}
+
+/** Clicks the starting robot two squares right of the hub centre. */
+async function clickAdam(page: Page): Promise<void> {
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(
+    box.x + box.width / 2 + 72,
+    box.y + box.height / 2 + 14
+  );
+}
+
 /** Selects exactly one starting robot by narrowing a box selection. */
 async function selectSingleStartingRobot(page: Page): Promise<void> {
   await selectStartingRobots(page);
@@ -31,10 +55,61 @@ async function selectSingleStartingRobot(page: Page): Promise<void> {
   await expect(page.getByTestId("robot-list")).toContainText("Alice");
   await expect(page.getByTestId("script-panel")).toBeHidden();
 
-  await page.mouse.click(665, 129);
+  await clickAlice(page);
   await expect(page.getByTestId("world-panel")).toBeHidden();
   await expect(page.getByTestId("robot-list")).toBeHidden();
   await expect(page.getByTestId("script-panel")).toBeVisible();
+}
+
+interface TestStack {
+  item: string;
+  count: number;
+}
+
+/**
+ * Seeds the hub in the autosave slot and loads it. New games start empty, so
+ * tests that need stored items write their own stock through the save system.
+ */
+async function stockHub(page: Page, stacks: TestStack[]): Promise<void> {
+  await expect(page.getByTestId("entities")).toHaveText("3");
+  await page.getByTestId("save-game").click();
+  await expect(page.getByTestId("save-status")).toContainText(
+    /saved at tick \d+/
+  );
+  await page.evaluate(async (entries) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("swarm-factory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const save = await new Promise<{
+      structures: Array<{
+        kind: string;
+        input: Array<{ item: string; count: number }>;
+      }>;
+    }>((resolve, reject) => {
+      const transaction = db.transaction("saves", "readonly");
+      const request = transaction.objectStore("saves").get("autosave");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const hub = save.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("autosave has no hub");
+    }
+    hub.input = entries;
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("saves", "readwrite");
+      transaction.objectStore("saves").put(save, "autosave");
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+  }, stacks);
+  await page.getByTestId("load-game").click();
+  await expect(page.getByTestId("save-status")).toContainText(
+    /loaded tick \d+/
+  );
 }
 
 /** Middle-drags the map sideways from a point clear of the HUD and inspector. */
@@ -98,7 +173,7 @@ test("4x advances four times as fast", async ({ page }) => {
   expect(after - before).toBeGreaterThan(40);
 });
 
-test("selecting any hex of the hub selects the whole structure", async ({
+test("selecting any tile of the hub selects the whole structure", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -109,13 +184,34 @@ test("selecting any hex of the hub selects the whole structure", async ({
   if (box === null) {
     throw new Error("canvas has no bounding box");
   }
-  // Inside the hub's single larger hexagon, outside its centre tile.
+  // Inside the hub's right-middle square, outside its centre square.
   await page.mouse.click(
-    box.x + box.width / 2 + 65,
-    box.y + box.height / 2 - 11
+    box.x + box.width / 2 + 45,
+    box.y + box.height / 2
   );
   await expect(page.getByTestId("target")).toContainText("hub");
   await expect(page.getByTestId("target")).toContainText("tile 64, 64");
+});
+
+test("names the selection view for the current selection", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect(page.getByTestId("entities")).toHaveText("3");
+  const label = page.getByTestId("selection-view-label");
+  await expect(label).toHaveText("no selection view");
+
+  await selectStartingRobots(page);
+  await expect(label).toHaveText("multiple robots selection view");
+
+  await clickAlice(page);
+  await expect(label).toHaveText("robot selection view");
+
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(label).toHaveText("hub selection view");
 });
 
 test("robots craft from storage in range and hold the product", async ({
@@ -124,6 +220,7 @@ test("robots craft from storage in range and hold the product", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
+  await stockHub(page, [{ item: "iron_ore", count: 4 }]);
   await selectSingleStartingRobot(page);
 
   await page.getByRole("button", { name: "example: crafter" }).click();
@@ -133,14 +230,14 @@ test("robots craft from storage in range and hold the product", async ({
     "running"
   );
 
-  await page.mouse.click(665, 129);
+  await clickAlice(page);
   await expect(page.getByTestId("robot-holding")).toHaveText("iron_plate", {
     timeout: 10_000,
   });
   await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
 
-test("keeps the info view docked and runs or stops a script", async ({
+test("keeps the information view docked and runs or stops a script", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -199,13 +296,13 @@ test("gives each robot its own editable script file", async ({ page }) => {
   await page.getByRole("button", { name: "example: crafter" }).click();
   await expect(editor).toContainText("ctx.craft");
 
-  await page.mouse.click(745, 227);
+  await clickAdam(page);
   await expect(page.getByTestId("world-panel")).toBeHidden();
   await expect(page.getByTestId("script-file")).toHaveText("Adam.ts");
   await expect(editor).toContainText("return null");
   await expect(editor).not.toContainText("ctx.craft");
 
-  await page.mouse.click(665, 129);
+  await clickAlice(page);
   await expect(page.getByTestId("script-file")).toHaveText("Alice.ts");
   await expect(editor).toContainText("ctx.craft");
 });
@@ -225,6 +322,7 @@ test("inserts a tab character in the editor instead of moving focus", async ({
   await page.keyboard.type("b");
 
   await expect(editor).toBeFocused();
+  await expect(editor).toHaveCSS("tab-size", "2");
   const text = await editor.evaluate((element) => element.textContent ?? "");
   expect(text).toContain("a\tb");
 });
@@ -252,6 +350,87 @@ test("formats the script from the editor header", async ({ page }) => {
   const text = await editor.evaluate((element) => element.textContent ?? "");
   expect(text).toContain("ctx: RobotContext");
   expect(text).toContain("Intent | null");
+});
+
+test("formats the script with Alt+Shift+F while focused", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(
+    "export function main(ctx:RobotContext):Intent|null{return null}"
+  );
+  await page.keyboard.press("Alt+Shift+KeyF");
+
+  await expect
+    .poll(async () => await editor.evaluate((element) => element.textContent ?? ""))
+    .toContain("ctx: RobotContext");
+  await expect(editor).toBeFocused();
+});
+
+/** Moves the mouse over the first occurrence of text inside the editor. */
+async function hoverEditorText(page: Page, needle: string): Promise<void> {
+  const point = await page.evaluate((text) => {
+    const root = document.querySelector(".cm-content");
+    if (root === null) {
+      return null;
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Array<{ node: Text; start: number }> = [];
+    let combined = "";
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      nodes.push({ node, start: combined.length });
+      combined += node.textContent ?? "";
+    }
+    const index = combined.indexOf(text);
+    if (index < 0) {
+      return null;
+    }
+    let current = nodes[0];
+    for (const entry of nodes) {
+      if (entry.start <= index) {
+        current = entry;
+      }
+    }
+    const range = document.createRange();
+    const offset = index - current.start;
+    range.setStart(current.node, offset);
+    range.setEnd(current.node, offset + 1);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.x + 2, y: rect.y + rect.height / 2 };
+  }, needle);
+  if (point === null) {
+    throw new Error(`no editor text ${needle}`);
+  }
+  await page.mouse.move(Math.max(0, point.x - 40), point.y);
+  await page.mouse.move(point.x, point.y, { steps: 4 });
+}
+
+test("shows TypeScript docs when hovering a ctx member", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(
+    "export function main(ctx: RobotContext): Intent | null {\n  ctx.scan;\n  return null;\n}"
+  );
+
+  // A completed lint check means the language worker is ready to answer.
+  await expect(page.getByTestId("script-panel").getByText("clean")).toBeVisible({
+    timeout: 15_000,
+  });
+  await hoverEditorText(page, "scan");
+
+  const tooltip = page.locator(".cm-script-hover");
+  await expect(tooltip).toBeVisible({ timeout: 10_000 });
+  await expect(tooltip).toContainText("Every object of the given kind");
 });
 
 test("autocompletes ctx members after a dot", async ({ page }) => {
@@ -283,10 +462,62 @@ test("autocompletes ctx members after a dot", async ({ page }) => {
   )
     .trim()
     .split(/\s+/)[0];
+  // Let a pending asynchronous completion query settle before accepting.
+  await page.waitForTimeout(150);
   await page.keyboard.press("Tab");
   await expect(tooltip).toBeHidden();
   const text = await editor.evaluate((element) => element.textContent ?? "");
   expect(text).toContain(`ctx.${selectedLabel}`);
+});
+
+test("lists errored robots on the hub and centres the camera", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect
+    .poll(async () => Number(await page.getByTestId("tick").textContent()), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(5);
+  await page.getByRole("button", { name: "pause" }).click();
+  await selectSingleStartingRobot(page);
+
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(
+    "export function main(ctx: RobotContext): Intent | null {\n  ctx.error(\"Broken drive\");\n  return null;\n}"
+  );
+  await page.getByTestId("script-run").click();
+  await expect(page.getByTestId("script-state")).toHaveAttribute(
+    "data-status",
+    "stopped"
+  );
+  await expect(page.getByTestId("script-panel")).toContainText("Broken drive");
+
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId("target")).toContainText("hub");
+  const errors = page.getByTestId("error-robots");
+  await expect(errors).toContainText("Alice");
+  await expect(errors).toContainText("Broken drive");
+
+  await panMap(page);
+  const clip = { x: 400, y: 100, width: 400, height: 300 };
+  await page.mouse.move(400, 100);
+  await page.waitForTimeout(150);
+  const before = await page.screenshot({ clip });
+  await errors
+    .getByRole("button", { name: "Center camera on Alice" })
+    .click();
+  await page.mouse.move(400, 100);
+  await page.waitForTimeout(200);
+  const after = await page.screenshot({ clip });
+  expect(after.equals(before)).toBe(false);
 });
 
 test("marks a manual order as controlled until it finishes", async ({ page }) => {
@@ -306,7 +537,7 @@ test("marks a manual order as controlled until it finishes", async ({ page }) =>
   await page.getByRole("button", { name: "pause" }).click();
 
   // Select Alice again and issue a manual order while paused.
-  await page.mouse.click(665, 129);
+  await clickAlice(page);
   await page.mouse.click(750, 250, { button: "right" });
   await expect(state).toHaveAttribute("data-status", "controlled");
   await expect(state).toContainText("Controlled");
@@ -330,7 +561,17 @@ test("right-click ore walks there and mines", async ({ page }) => {
   const holding = page.getByTestId("robot-holding");
   await expect(holding).toHaveText("empty");
   await panMap(page);
-  await page.mouse.click(990, 160, { button: "right" });
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  // The stable iron node sits 15 tiles right and 2 tiles up from the hub.
+  // panMap moves the camera 300 screen pixels right, so aim with those offsets.
+  await page.mouse.click(
+    box.x + box.width / 2 + 146,
+    box.y + box.height / 2 - 43,
+    { button: "right" }
+  );
   await expect(holding).not.toHaveText("empty", { timeout: 15_000 });
   await expect(page.getByTestId("script-state")).toHaveAttribute(
     "data-status",
@@ -339,29 +580,45 @@ test("right-click ore walks there and mines", async ({ page }) => {
   );
 });
 
-test("right-click storage takes all it can and then puts it back", async ({
+test("right-click storage opens the take interaction view", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  await stockHub(page, [{ item: "iron_plate", count: 2 }]);
   await selectSingleStartingRobot(page);
 
   const holding = page.getByTestId("robot-holding");
   await expect(holding).toHaveText("empty");
 
-  await page.mouse.click(640, 220, { button: "right" });
-  await expect(holding).not.toHaveText("empty", { timeout: 10_000 });
-  await expect(page.getByTestId("script-state")).toHaveAttribute(
-    "data-status",
-    "stopped",
-    { timeout: 10_000 }
+  const box = await page.locator("canvas").first().boundingBox();
+  if (box === null) {
+    throw new Error("canvas has no bounding box");
+  }
+  const hubX = box.x + box.width / 2;
+  const hubY = box.y + box.height / 2;
+  await page.mouse.click(hubX, hubY, { button: "right" });
+
+  const takeView = page.getByTestId("take-interaction");
+  await expect(takeView).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("selection-view-label")).toHaveText(
+    "take interaction view"
+  );
+  await expect(page.getByTestId("take-iron_plate")).toBeVisible();
+  await page.getByTestId("take-iron_plate").click();
+
+  await expect(holding).toHaveText("iron_plate", { timeout: 10_000 });
+  await expect(takeView).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByTestId("selection-view-label")).toHaveText(
+    "robot selection view"
   );
 
-  await page.mouse.click(640, 220, { button: "right" });
+  // Carrying the plate, the next right-click unloads it.
+  await page.mouse.click(hubX, hubY, { button: "right" });
   await expect(holding).toHaveText("empty", { timeout: 10_000 });
 });
 
-test("switches the split orientation and resizes the info view", async ({
+test("switches the split orientation and resizes the information view", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -448,7 +705,7 @@ test("middle-drag pans and right-drag does not", async ({ page }) => {
   expect((await page.screenshot({ clip })).equals(before)).toBe(false);
 });
 
-test("default robots hold one item each", async ({ page }) => {
+test("starts with an empty hub and empty robots", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("entities")).toHaveText("3");
@@ -459,15 +716,13 @@ test("default robots hold one item each", async ({ page }) => {
   }
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByTestId("target")).toContainText("hub");
+  await expect(page.getByTestId("target")).toContainText("contents");
+  await expect(page.getByTestId("target")).toContainText("empty");
 
-  await page.getByTestId("withdraw-iron_plate").click();
-  await page.getByTestId("withdraw-coal").click();
-  await expect(page.getByTestId("notice")).toContainText("Nothing to collect");
-
-  // Selecting the robot clears the hub target and shows its held item.
-  await page.mouse.click(665, 129);
+  // Selecting the robot clears the hub target and shows its empty hands.
+  await clickAlice(page);
   await expect(page.getByTestId("target")).toBeHidden();
-  await expect(page.getByTestId("robot-holding")).toHaveText("iron_plate");
+  await expect(page.getByTestId("robot-holding")).toHaveText("empty");
   await expect(page.getByTestId("robot-inventory")).toContainText("empty (0/0)");
 });
 
@@ -492,9 +747,9 @@ test("shows missions and settings", async ({ page }) => {
   await page.goto("/");
   await expect(
     page.getByTestId("info-view").getByTestId("missions")
-  ).toContainText("Power the drill");
+  ).toContainText("Build a furnace");
   await page.getByTestId("missions").getByRole("button", { name: "hint" }).click();
-  await expect(page.getByTestId("missions")).toContainText("build → drill");
+  await expect(page.getByTestId("missions")).toContainText("ctx.build");
 
   await page.getByRole("button", { name: "settings" }).click();
   const dialog = page.getByRole("dialog", { name: "settings" });
@@ -502,74 +757,6 @@ test("shows missions and settings", async ({ page }) => {
   await dialog.getByLabel("colorblind-safe robot palette").check();
   await dialog.getByRole("button", { name: "close" }).click();
   await expect(dialog).toBeHidden();
-});
-
-test("builds a drill on ore, fuels it, and collects output", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
-  await expect(page.getByTestId("entities")).toHaveText("3");
-  await selectStartingRobots(page);
-  const box = await page.locator("canvas").first().boundingBox();
-  if (box === null) {
-    throw new Error("canvas has no bounding box");
-  }
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.getByTestId("target")).toContainText("hub");
-  await page.getByTestId("withdraw-iron_plate").click();
-  await expect(page.getByTestId("notice")).toContainText("Collected storage");
-
-  // Clear the hub target so the world panel with the build tools is visible.
-  await page.mouse.click(400, 300);
-  await expect(page.getByTestId("world-panel")).toBeVisible();
-
-  // Pan the iron patch into the clickable area with a middle-button drag.
-  await panMap(page);
-
-  await page.getByTestId("build-drill").click();
-  await page.mouse.click(990, 160);
-  await page.waitForTimeout(300);
-  await page.keyboard.press("Escape");
-  await page.mouse.click(990, 160);
-  await expect(page.getByTestId("target")).toContainText("drill plan");
-  await page.getByTestId("deposit-iron_plate").click();
-  for (let trip = 0; trip < 2; trip += 1) {
-    await page.mouse.click(370, 220);
-    await expect(page.getByTestId("target")).toContainText("hub");
-    await page.getByTestId("withdraw-iron_plate").click();
-    await expect(page.getByTestId("notice")).toContainText("Collected storage");
-    await page.mouse.click(990, 160);
-    await expect(page.getByTestId("target")).toContainText("drill plan");
-    await page.getByTestId("deposit-iron_plate").click();
-  }
-  // Clear the plan target so the speed control is visible.
-  await page.mouse.click(400, 300);
-  await expect(page.getByTestId("world-panel")).toBeVisible();
-  await page.getByRole("button", { name: /^4/ }).click();
-
-  // Fetch coal before the crew moves, while the hub is still easy to click.
-  await page.mouse.click(370, 220);
-  await expect(page.getByTestId("target")).toContainText("hub");
-  await page.getByTestId("withdraw-coal").click();
-  await expect(page.getByTestId("notice")).toContainText("Collected storage");
-  await page.mouse.click(990, 160);
-  await expect(page.getByTestId("target")).toContainText("drill plan");
-
-  await page.mouse.click(990, 160, { button: "right" });
-  await page.waitForTimeout(2500);
-  await page.getByTestId("construct-plan").click();
-  await expect(page.getByTestId("target")).toContainText("drill #", {
-    timeout: 15_000,
-  });
-  await page.getByTestId("deposit-coal").click();
-
-  await expect(page.getByTestId("target")).toContainText("iron_ore", {
-    timeout: 10_000,
-  });
-
-  await page.getByRole("button", { name: "Collect output" }).click();
-  await expect(page.getByTestId("notice")).toContainText("Collected output");
 });
 
 test("box select fills the inspector and right-click moves the selection", async ({

@@ -226,6 +226,35 @@ function format(source: string): string {
   return applyTextChanges(source, edits);
 }
 
+/** Returns signature and documentation for the symbol at one offset. */
+function hover(source: string, position: number): string | null {
+  setSource(source);
+  const info = service.getQuickInfoAtPosition(SCRIPT_FILE, position);
+  if (info === undefined) {
+    return null;
+  }
+  const parts: string[] = [];
+  const signature = ts.displayPartsToString(info.displayParts ?? []);
+  if (signature !== "") {
+    parts.push(signature);
+  }
+  const documentation = ts.displayPartsToString(info.documentation ?? []);
+  if (documentation !== "") {
+    parts.push(documentation);
+  }
+  for (const tag of info.tags ?? []) {
+    const text =
+      typeof tag.text === "string"
+        ? tag.text
+        : ts.displayPartsToString(tag.text ?? []);
+    const line = `${tag.name}${text === "" ? "" : ` ${text}`}`.trim();
+    if (line !== "") {
+      parts.push(line);
+    }
+  }
+  return parts.length === 0 ? null : parts.join("\n\n");
+}
+
 /** Dispatches one language-worker request and posts the matching reply id. */
 function handleLanguageRequest(event: MessageEvent<LangRequest>): void {
   const request = event.data;
@@ -244,11 +273,17 @@ function handleLanguageRequest(event: MessageEvent<LangRequest>): void {
       type: "completed",
       entries: complete(request.source, request.position),
     };
-  } else {
+  } else if (request.type === "format") {
     reply = {
       id: request.id,
       type: "formatted",
       source: format(request.source),
+    };
+  } else {
+    reply = {
+      id: request.id,
+      type: "hovered",
+      documentation: hover(request.source, request.position),
     };
   }
   scope.postMessage(reply);

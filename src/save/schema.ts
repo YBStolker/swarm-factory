@@ -1,9 +1,9 @@
 import {
-  ITEM_COUNT,
   ITEM_KINDS,
   RECIPES_BY_ID,
   STRUCTURE_DEFS_BY_KIND,
   type BuildKind,
+  type Inventory,
   type ItemKind,
   type RecipeId,
   type ResourceKind,
@@ -12,7 +12,7 @@ import {
 import type { ScriptSave } from "../sim/scripting";
 
 /** Increment when the save shape changes in a breaking way. */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 12;
 
 /** One robot's executor and cargo state. */
 export interface RobotSave {
@@ -28,7 +28,7 @@ export interface RobotSave {
   pinned: number;
   goalX: number;
   goalY: number;
-  /** Exact continuous destination, even when it is not a hex centre. */
+  /** Exact continuous destination, even when it is not a square centre. */
   destX: number;
   destY: number;
   destActive: number;
@@ -43,7 +43,7 @@ export interface RobotSave {
   holding: ItemKind | null;
   /** Inventory spaces installed by upgrade modules. */
   inventoryBonus: number;
-  cargo: number[];
+  cargo: Inventory;
   action: number;
   actionPhase: number;
   actionProgress: number;
@@ -67,8 +67,8 @@ export interface StructureSave {
   x: number;
   y: number;
   rotation: number;
-  input: number[];
-  output: number[];
+  input: Inventory;
+  output: Inventory;
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
@@ -184,13 +184,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Reads a fixed-size item count array. */
-function isInventory(value: unknown): value is number[] {
-  return (
-    Array.isArray(value) &&
-    value.length === ITEM_COUNT &&
-    value.every(isNonNegativeInt)
-  );
+/** Reads a sparse inventory of positive item stacks. */
+function isInventory(value: unknown): value is Inventory {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.item !== "string" ||
+      !ITEM_KINDS.includes(entry.item as ItemKind) ||
+      !isPositiveInt(entry.count)
+    ) {
+      return false;
+    }
+    if (seen.has(entry.item)) {
+      return false;
+    }
+    seen.add(entry.item);
+  }
+  return true;
+}
+
+/** Reads a positive whole number. */
+function isPositiveInt(value: unknown): value is number {
+  return isNonNegativeInt(value) && value > 0;
 }
 
 /** Reads an array of non-negative whole numbers. */
@@ -256,14 +275,14 @@ function isStructureSave(value: unknown): value is StructureSave {
   );
 }
 
-/** Reads a structure footprint: seven tiles for the hub, one otherwise. */
+/** Reads a structure footprint: nine tiles for the hub, one otherwise. */
 function isStructureTiles(
   value: unknown,
   kind: StructureKind
 ): value is Array<{ x: number; y: number }> {
   if (
     !Array.isArray(value) ||
-    value.length !== (kind === "hub" ? 7 : 1)
+    value.length !== (kind === "hub" ? 9 : 1)
   ) {
     return false;
   }

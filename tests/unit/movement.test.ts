@@ -90,7 +90,7 @@ describe("direct movement", () => {
     ).toBeLessThan(0.1);
   });
 
-  it("stops at an exact point instead of snapping to the hex centre", () => {
+  it("stops at an exact point instead of snapping to the square centre", () => {
     const world = createWorld(502, 1);
     const start = { x: world.robots.x[0], y: world.robots.y[0] };
     const target = { x: start.x + 0.13, y: start.y - 0.09 };

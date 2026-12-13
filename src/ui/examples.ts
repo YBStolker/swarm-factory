@@ -15,7 +15,7 @@ function mineNearest(ctx: RobotContext): Intent | null {
     return null;
   }
   const vein = veins[0];
-  if (!ctx.isInRange(vein.id)) {
+  if (!ctx.isInRange(vein.pos)) {
     return ctx.moveTo(vein.pos);
   }
   return ctx.mine(vein.id);
@@ -27,7 +27,7 @@ function deliver(ctx: RobotContext): Intent | null {
     return null;
   }
   const furnace = furnaces[0];
-  if (!ctx.isInRange(furnace.id)) {
+  if (!ctx.isInRange(furnace.pos)) {
     return ctx.moveTo(furnace.pos);
   }
   return ctx.put(furnace.id, "iron_ore", 1);

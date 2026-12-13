@@ -58,6 +58,13 @@ export class Camera {
     };
   }
 
+  /** Centres the camera on a world point. */
+  centerOn(x: number, y: number): void {
+    this.cx = x;
+    this.cy = y;
+    this.clampCenter();
+  }
+
   /** Applies the camera transform to a Pixi container. */
   apply(container: Container, viewWidth: number, viewHeight: number): void {
     container.scale.set(this.zoom);

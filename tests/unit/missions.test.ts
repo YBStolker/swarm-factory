@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ITEM_INDEX } from "../../src/content";
+import { addItem } from "../../src/content";
 import { MISSIONS } from "../../src/missions";
 import type { StructureState, WorldStateMessage } from "../../src/sim/protocol";
 
@@ -10,6 +10,7 @@ function worldWith(structures: StructureState[] = []): WorldStateMessage {
     tick: 0,
     structures,
     resources: [],
+    errors: [],
     notice: "",
     noticeTick: -1,
     scripted: 0,
@@ -24,8 +25,8 @@ function structure(kind: StructureState["kind"]): StructureState {
     x: 1,
     y: 1,
     rotation: 0,
-    input: new Array(8).fill(0),
-    output: new Array(8).fill(0),
+    input: [],
+    output: [],
     fuel: 0,
     progress: 0,
     recipe: null,
@@ -40,22 +41,29 @@ describe("missions", () => {
     expect(new Set(MISSIONS.map((mission) => mission.id)).size).toBe(5);
   });
 
-  it("completes power when a drill has fuel", () => {
+  it("completes building when a furnace is finished", () => {
     const mission = MISSIONS[0];
     expect(mission.check({ world: worldWith(), entities: 200, scripted: 0 })).toBe(
       false
     );
-    const drill = structure("drill");
-    drill.fuel = 10;
+    const plan = structure("furnace");
+    plan.plan = true;
     expect(
-      mission.check({ world: worldWith([drill]), entities: 200, scripted: 0 })
+      mission.check({ world: worldWith([plan]), entities: 200, scripted: 0 })
+    ).toBe(false);
+    expect(
+      mission.check({
+        world: worldWith([structure("furnace")]),
+        entities: 200,
+        scripted: 0,
+      })
     ).toBe(true);
   });
 
   it("completes smelting when a furnace outputs a plate", () => {
     const mission = MISSIONS[1];
     const furnace = structure("furnace");
-    furnace.output[ITEM_INDEX.iron_plate] = 1;
+    addItem(furnace.output, "iron_plate", 1);
     expect(
       mission.check({ world: worldWith([furnace]), entities: 200, scripted: 0 })
     ).toBe(true);

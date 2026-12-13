@@ -1,8 +1,6 @@
 import { mulberry32 } from "./rng";
 import type { ResourceKind } from "../content";
 import {
-  HEX_HEIGHT,
-  HEX_WIDTH,
   hexCenter,
   hexDistance,
   hexNeighbors,
@@ -12,9 +10,9 @@ import {
 export const MAP_W = 128;
 export const MAP_H = 128;
 export const CHUNK_SIZE = 32;
-/** Simulation-space span of the hex map, including edge padding. */
-export const MAP_SPAN_W = MAP_W * HEX_WIDTH + 2;
-export const MAP_SPAN_H = (MAP_H + 0.5) * HEX_HEIGHT + 2;
+/** Simulation-space span of the square map, including edge padding. */
+export const MAP_SPAN_W = MAP_W + 2;
+export const MAP_SPAN_H = MAP_H + 2;
 
 export const GRASS = 0;
 export const IRON = 1;
@@ -109,7 +107,7 @@ export class Terrain {
     return kind === ROCK || isOreKind(kind);
   }
 
-  /** Reports whether a fractional world position is inside a blocked hex. */
+  /** Reports whether a fractional world position is inside a blocked square. */
   isBlockedAt(x: number, y: number): boolean {
     const tile = hexTileAt(x, y);
     return this.isBlocked(tile.x, tile.y);
@@ -125,7 +123,7 @@ export class Terrain {
     }));
   }
 
-  /** Searches the hex ring around a tile for the nearest unblocked tile. */
+  /** Searches the square ring around a tile for the nearest unblocked tile. */
   nearestFree(
     tx: number,
     ty: number,
@@ -133,8 +131,8 @@ export class Terrain {
     blockedAt: (x: number, y: number) => boolean = (x, y) =>
       this.isBlocked(x, y)
   ): { x: number; y: number } {
-    const cx = Math.floor(tx);
-    const cy = Math.floor(ty);
+    const cx = Math.round(tx);
+    const cy = Math.round(ty);
     if (!blockedAt(cx, cy)) {
       return { x: cx, y: cy };
     }
@@ -239,8 +237,8 @@ export function generateTerrain(seed: number): Terrain {
   // A clear starting yard keeps the first 200 robots out of the rocks and ore.
   terrain.clearRect(cx - 12, cy - 12, 24, 24);
 
-  // Keep one stable iron node beside the opening yard. It is the drill site the
-  // tutorial and smoke tests use, and it is deliberately a single hex.
+  // Keep one stable iron node beside the opening yard. It is the first mining
+  // site the tutorial and smoke tests use, and it is deliberately a single tile.
   const startX = cx + 15;
   const startY = cy - 2;
   for (const tile of [

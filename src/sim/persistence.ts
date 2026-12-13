@@ -1,4 +1,9 @@
-import { ITEM_COUNT, ITEM_INDEX, type RecipeId } from "../content";
+import {
+  ITEM_COUNT,
+  ITEM_INDEX,
+  ITEM_KINDS,
+  type RecipeId,
+} from "../content";
 import type {
   SaveGame,
   OreSave,
@@ -52,9 +57,10 @@ export function saveWorld(world: World): SaveGame {
       softY: world.robots.softY[id],
       holding: world.robots.heldItem(id),
       inventoryBonus: world.robots.inventoryBonus[id],
-      cargo: Array.from(
-        world.robots.cargo.slice(id * ITEM_COUNT, (id + 1) * ITEM_COUNT)
-      ),
+      cargo: ITEM_KINDS.map((item, index) => ({
+        item,
+        count: world.robots.cargo[id * ITEM_COUNT + index],
+      })).filter((entry) => entry.count > 0),
       action: world.robots.action[id],
       actionPhase: world.robots.actionPhase[id],
       actionProgress: world.robots.actionProgress[id],
@@ -81,8 +87,8 @@ export function saveWorld(world: World): SaveGame {
     x: structure.x,
     y: structure.y,
     rotation: structure.rotation,
-    input: [...structure.input],
-    output: [...structure.output],
+    input: structure.input.map((entry) => ({ ...entry })),
+    output: structure.output.map((entry) => ({ ...entry })),
     fuel: structure.fuel,
     progress: structure.progress,
     recipe: structure.recipe,
@@ -161,8 +167,8 @@ export function restoreWorld(save: SaveGame, activeScripts = true): World {
     robots.actionItem[id] = entry.actionItem;
     robots.actionStartTick[id] = entry.actionStartTick;
     robots.actionCount[id] = entry.actionCount;
-    for (let item = 0; item < entry.cargo.length; item += 1) {
-      robots.cargo[id * ITEM_COUNT + item] = entry.cargo[item];
+    for (const cargo of entry.cargo) {
+      robots.cargo[id * ITEM_COUNT + ITEM_INDEX[cargo.item]] = cargo.count;
     }
     if (entry.actionExtra !== null) {
       world.actionExtra.set(id, {
@@ -258,8 +264,8 @@ function restoreStructure(entry: StructureSave): Structure {
     x: entry.x,
     y: entry.y,
     rotation: entry.rotation,
-    input: [...entry.input],
-    output: [...entry.output],
+    input: entry.input.map((item) => ({ ...item })),
+    output: entry.output.map((item) => ({ ...item })),
     fuel: entry.fuel,
     progress: entry.progress,
     recipe: entry.recipe,

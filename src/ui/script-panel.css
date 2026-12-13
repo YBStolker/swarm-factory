@@ -135,6 +135,16 @@
   font-size: 12px;
 }
 
+.cm-script-hover {
+  max-width: 420px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px 10px;
+  color: #d6e4f2;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+}
+
 .script-editor .cm-scroller {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

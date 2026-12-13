@@ -22,7 +22,7 @@ export const ITEM_INDEX: Readonly<Record<ItemKind, number>> = Object.freeze(
 export const STRUCTURE_KINDS = structuresData.structures.map(
   (structure) => structure.kind
 ) as readonly StructureKind[];
-export type StructureKind = "hub" | "drill" | "furnace" | "assembler" | "chest";
+export type StructureKind = "hub" | "furnace" | "assembler" | "chest";
 export type Station = "furnace" | "assembler";
 /** Structures that are placed as storage and share the chest deposit rules. */
 export type StorageKind = "hub" | "chest";
@@ -100,8 +100,6 @@ export const PUT_TICKS = interactionTicks(1);
 export const CONSTRUCT_TICKS = interactionTicks(2);
 /** Placing a plan or building a robot takes one interaction period. */
 export const BUILD_TICKS = interactionTicks(1);
-/** Reserved for robot-to-robot interaction. */
-export const ROBOT_INTERACTION_TICKS = interactionTicks(2);
 
 /** Everything the build tool and `ctx.build` can create; the hub is fixed. */
 export type BuildKind = Exclude<StructureKind, "hub"> | "robot";
@@ -231,80 +229,97 @@ export const RESOURCE_ITEM: Readonly<Record<ResourceKind, ItemKind>> =
     coal_vein: "coal",
   });
 
-/** Items loaded into the starting robots; there is no player inventory. */
+/** Items loaded into the starting hub; empty, so new games begin with nothing. */
 export const STARTING_KIT = inventoryFrom(
   startingInventoryData.inventory as Partial<Record<ItemKind, number>>
 );
 
-/** Creates a zero-filled inventory indexed by ITEM_INDEX. */
-export function emptyInventory(): number[] {
-  return new Array<number>(ITEM_COUNT).fill(0);
+/** One stack in a sparse inventory. */
+export interface InventoryEntry {
+  item: ItemKind;
+  count: number;
 }
 
-/** Builds a columnar inventory from a partial item record. */
+/** A sparse inventory; zero and negative stacks are removed automatically. */
+export type Inventory = InventoryEntry[];
+
+/** Creates an empty sparse inventory. */
+export function emptyInventory(): Inventory {
+  return [];
+}
+
+/** Builds a sparse inventory from a partial item record. */
 export function inventoryFrom(
   record: Partial<Record<ItemKind, number>>
-): number[] {
-  const inventory = emptyInventory();
+): Inventory {
+  const inventory: Inventory = [];
   for (const item of ITEM_KINDS) {
-    inventory[ITEM_INDEX[item]] = Math.max(0, record[item] ?? 0);
+    addItem(inventory, item, record[item] ?? 0);
   }
   return inventory;
 }
 
-/** Converts a columnar inventory into a complete item record. */
-export function inventoryToRecord(
-  inventory: readonly number[]
-): Record<ItemKind, number> {
-  const record = {} as Record<ItemKind, number>;
-  for (const item of ITEM_KINDS) {
-    record[item] = inventory[ITEM_INDEX[item]] ?? 0;
-  }
-  return record;
+/** Finds one stack in a sparse inventory. */
+export function inventoryEntry(
+  inventory: Inventory,
+  item: ItemKind
+): InventoryEntry | undefined {
+  return inventory.find((entry) => entry.item === item);
 }
 
-/** Adds a non-negative count of one item. */
+/** Adds a non-negative count, creating a stack only when it is positive. */
 export function addItem(
-  inventory: number[],
+  inventory: Inventory,
   item: ItemKind,
   count: number
 ): void {
-  inventory[ITEM_INDEX[item]] += Math.max(0, count);
-}
-
-/** Removes a count without going below zero. */
-export function removeItem(
-  inventory: number[],
-  item: ItemKind,
-  count: number
-): void {
-  inventory[ITEM_INDEX[item]] = Math.max(
-    0,
-    inventory[ITEM_INDEX[item]] - Math.max(0, count)
-  );
-}
-
-/** Reads one item count from a columnar inventory. */
-export function itemCount(inventory: readonly number[], item: ItemKind): number {
-  return inventory[ITEM_INDEX[item]] ?? 0;
-}
-
-/** Counts all items in either an array or a record. */
-export function inventoryCount(
-  inventory: readonly number[] | Readonly<Record<string, number>>
-): number {
-  if (Array.isArray(inventory)) {
-    return inventory.reduce((sum, count) => sum + count, 0);
+  const amount = Math.max(0, count);
+  if (amount === 0) {
+    return;
   }
-  return Object.values(inventory).reduce(
-    (sum, count) => sum + (typeof count === "number" ? count : 0),
+  const entry = inventoryEntry(inventory, item);
+  if (entry === undefined) {
+    inventory.push({ item, count: amount });
+    return;
+  }
+  entry.count += amount;
+}
+
+/** Removes a count and drops the stack when its count reaches zero. */
+export function removeItem(
+  inventory: Inventory,
+  item: ItemKind,
+  count: number
+): void {
+  const entry = inventoryEntry(inventory, item);
+  if (entry === undefined) {
+    return;
+  }
+  entry.count -= Math.max(0, count);
+  if (entry.count <= 0) {
+    const index = inventory.indexOf(entry);
+    if (index >= 0) {
+      inventory.splice(index, 1);
+    }
+  }
+}
+
+/** Reads one item count from a sparse inventory. */
+export function itemCount(inventory: Inventory, item: ItemKind): number {
+  return inventoryEntry(inventory, item)?.count ?? 0;
+}
+
+/** Counts all items and ignores any non-positive stack defensively. */
+export function inventoryCount(inventory: Inventory): number {
+  return inventory.reduce(
+    (sum, entry) => sum + Math.max(0, entry.count),
     0
   );
 }
 
 /** Checks an item cost without mutating the inventory. */
 export function canAfford(
-  inventory: readonly number[],
+  inventory: Inventory,
   cost: Readonly<Partial<Record<ItemKind, number>>>
 ): boolean {
   for (const item of ITEM_KINDS) {
@@ -317,7 +332,7 @@ export function canAfford(
 
 /** Pays a cost atomically when the inventory can afford it. */
 export function payCost(
-  inventory: number[],
+  inventory: Inventory,
   cost: Readonly<Partial<Record<ItemKind, number>>>
 ): boolean {
   if (!canAfford(inventory, cost)) {
@@ -331,7 +346,7 @@ export function payCost(
 
 /** Adds a cost bundle back to an inventory. */
 export function grantCost(
-  inventory: number[],
+  inventory: Inventory,
   cost: Readonly<Partial<Record<ItemKind, number>>>
 ): void {
   for (const item of ITEM_KINDS) {

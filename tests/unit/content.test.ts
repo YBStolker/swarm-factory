@@ -13,18 +13,18 @@ import {
   PUT_TICKS,
   RECIPES,
   RECIPES_BY_ID,
-  ROBOT_INTERACTION_TICKS,
-  STARTING_KIT,
   STRUCTURE_DEFS,
   STRUCTURE_DEFS_BY_KIND,
   TAKE_TICKS,
   addItem,
   canAfford,
   interactionTicks,
+  inventoryCount,
   inventoryFrom,
   itemCount,
   nextRobotName,
   payCost,
+  removeItem,
   validateContent,
 } from "../../src/content";
 
@@ -33,7 +33,7 @@ describe("content", () => {
     expect(() => validateContent()).not.toThrow();
     expect(ITEM_KINDS).toHaveLength(8);
     expect(RECIPES).toHaveLength(5);
-    expect(STRUCTURE_DEFS).toHaveLength(5);
+    expect(STRUCTURE_DEFS).toHaveLength(4);
   });
 
   it("gives the fixed hub three chests of storage", () => {
@@ -55,13 +55,13 @@ describe("content", () => {
     expect(RECIPES_BY_ID.circuit.inputs.iron_plate).toBe(1);
   });
 
-  it("can afford the starting drill and furnace", () => {
-    expect(canAfford(STARTING_KIT, STRUCTURE_DEFS_BY_KIND.drill.cost)).toBe(
+  it("checks affordability without consuming the inventory", () => {
+    const inventory = inventoryFrom({ iron_plate: 6 });
+    expect(canAfford(inventory, STRUCTURE_DEFS_BY_KIND.furnace.cost)).toBe(
       true
     );
-    expect(canAfford(STARTING_KIT, STRUCTURE_DEFS_BY_KIND.furnace.cost)).toBe(
-      true
-    );
+    expect(canAfford(inventory, { iron_plate: 7 })).toBe(false);
+    expect(itemCount(inventory, "iron_plate")).toBe(6);
   });
 
   it("pays costs atomically", () => {
@@ -73,10 +73,20 @@ describe("content", () => {
     expect(itemCount(inventory, "iron_plate")).toBe(1);
   });
 
-  it("adds items into the right slots", () => {
+  it("keeps sparse inventory stacks positive", () => {
     const inventory = inventoryFrom({});
+    addItem(inventory, "circuit", 0);
+    addItem(inventory, "circuit", -3);
+    expect(inventory).toEqual([]);
+
     addItem(inventory, "circuit", 4);
-    expect(inventory[ITEM_INDEX.circuit]).toBe(4);
+    expect(inventory).toEqual([{ item: "circuit", count: 4 }]);
+    removeItem(inventory, "circuit", 1);
+    expect(itemCount(inventory, "circuit")).toBe(3);
+
+    removeItem(inventory, "circuit", 5);
+    expect(inventory).toEqual([]);
+    expect(inventoryCount(inventory)).toBe(0);
   });
 
   it("ships three female and three male names for every initial", () => {
@@ -135,6 +145,5 @@ describe("content", () => {
     expect(PUT_TICKS).toBe(20);
     expect(CONSTRUCT_TICKS).toBe(40);
     expect(BUILD_TICKS).toBe(20);
-    expect(ROBOT_INTERACTION_TICKS).toBe(40);
   });
 });

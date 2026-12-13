@@ -1,4 +1,4 @@
-import { ITEM_COUNT, ITEM_KINDS } from "../content";
+import { ITEM_COUNT, ITEM_KINDS, itemCount } from "../content";
 import type { World } from "./world";
 
 /**
@@ -87,11 +87,11 @@ export function hashWorld(world: World): number {
     mixHashValue(structure.fuel);
     mixHashValue(Math.round(structure.progress * 100000));
     mixHashText(structure.recipe ?? "");
-    for (const count of structure.input) {
-      mixHashValue(count);
+    for (const item of ITEM_KINDS) {
+      mixHashValue(itemCount(structure.input, item));
     }
-    for (const count of structure.output) {
-      mixHashValue(count);
+    for (const item of ITEM_KINDS) {
+      mixHashValue(itemCount(structure.output, item));
     }
     for (const tile of structure.tiles) {
       mixHashValue(tile.x);

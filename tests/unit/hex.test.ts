@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  HEX_HEIGHT,
   hexCenter,
   hexDistance,
   hexNeighbors,
   hexTileAt,
 } from "../../src/sim/hex";
 
-describe("hex geometry", () => {
-  it("round-trips every hex centre through pixel-to-tile conversion", () => {
+describe("square geometry", () => {
+  it("round-trips every square centre through point-to-tile conversion", () => {
     for (let row = 0; row < 128; row += 1) {
       for (let col = 0; col < 128; col += 1) {
         const center = hexCenter(col, row);
@@ -18,7 +17,7 @@ describe("hex geometry", () => {
     }
   });
 
-  it("returns six reciprocal neighbours at distance one", () => {
+  it("returns eight reciprocal neighbours at distance one", () => {
     for (const [col, row] of [
       [10, 10],
       [11, 10],
@@ -26,7 +25,7 @@ describe("hex geometry", () => {
       [65, 64],
     ] as const) {
       const neighbours = hexNeighbors(col, row);
-      expect(neighbours).toHaveLength(6);
+      expect(neighbours).toHaveLength(8);
       for (const neighbour of neighbours) {
         expect(hexDistance(col, row, neighbour.x, neighbour.y)).toBe(1);
         expect(
@@ -38,10 +37,10 @@ describe("hex geometry", () => {
     }
   });
 
-  it("uses the expected flat-top row offset", () => {
-    expect(hexCenter(0, 0).y).toBe(0);
-    expect(hexCenter(1, 0).y).toBeCloseTo(HEX_HEIGHT / 2);
-    expect(hexCenter(2, 0).y).toBe(0);
-    expect(hexCenter(0, 1).y).toBeCloseTo(HEX_HEIGHT);
+  it("puts every square centre on integer coordinates and rounds inside it", () => {
+    expect(hexCenter(0, 0)).toEqual({ x: 0, y: 0 });
+    expect(hexCenter(3, 4)).toEqual({ x: 3, y: 4 });
+    expect(hexTileAt(3.49, 4.49)).toEqual({ x: 3, y: 4 });
+    expect(hexTileAt(3.51, 4.49)).toEqual({ x: 4, y: 4 });
   });
 });

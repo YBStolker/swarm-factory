@@ -1,5 +1,16 @@
 import type { Terrain } from "./terrain";
-import { hexDistance, hexNeighbors } from "./hex";
+
+const SQRT2 = Math.SQRT2;
+const DIRS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+] as const;
 
 export interface Path {
   /** Flat x, y tile pairs, excluding the start tile and including the goal. */
@@ -12,9 +23,9 @@ export interface Path {
 }
 
 /**
- * A* over the six walkable neighbours of a flat-top hex grid. The heuristic is
- * hex distance. The open list is a binary heap ordered by (f, h, node index),
- * which makes equal paths resolve identically on every run.
+ * A* over the eight walkable neighbours of a square grid. The heuristic is
+ * octile distance. The open list is a binary heap ordered by (f, h, node
+ * index), which makes equal paths resolve identically on every run.
  */
 export function findPath(
   terrain: Terrain,
@@ -84,11 +95,17 @@ export function findPath(
     const cy = (current - cx) / width;
     const currentG = gScore[current];
 
-    for (const neighbor of hexNeighbors(cx, cy)) {
-      const nx = neighbor.x;
-      const ny = neighbor.y;
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx;
+      const ny = cy + dy;
       if (blockedAt(nx, ny)) {
         continue;
+      }
+      if (dx !== 0 && dy !== 0) {
+        // No corner cutting: both orthogonal neighbours must be open.
+        if (blockedAt(cx + dx, cy) || blockedAt(cx, cy + dy)) {
+          continue;
+        }
       }
 
       const next = ny * width + nx;
@@ -96,7 +113,8 @@ export function findPath(
         continue;
       }
 
-      const tentative = currentG + 1;
+      const stepCost = dx !== 0 && dy !== 0 ? SQRT2 : 1;
+      const tentative = currentG + stepCost;
       if (tentative >= gScore[next]) {
         continue;
       }
@@ -153,9 +171,13 @@ function reconstruct(
   };
 }
 
-/** Hex-grid distance estimate from one tile to the goal. */
+/** Square-grid octile distance estimate from one tile to the goal. */
 function heuristic(ax: number, ay: number, bx: number, by: number): number {
-  return hexDistance(ax, ay, bx, by);
+  const dx = Math.abs(ax - bx);
+  const dy = Math.abs(ay - by);
+  const min = dx < dy ? dx : dy;
+  const max = dx > dy ? dx : dy;
+  return max + (SQRT2 - 1) * min;
 }
 
 interface Scratch {

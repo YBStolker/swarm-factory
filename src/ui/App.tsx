@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createClient, type Client, type Stats, type TargetView } from "../client";
+import type { TakeInteraction } from "../client";
 import { createLangClient, type LangClient } from "../lang/client";
 import { parseSave, stringifySave } from "../save/schema";
 import { readAutosave, writeAutosave } from "../save/storage";
@@ -13,19 +14,19 @@ import { MissionPanel } from "./MissionPanel";
 import { ScriptPanel, type SplitOrientation } from "./ScriptPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import {
-  BUILD_KINDS,
-  ITEM_INDEX,
   ITEM_KINDS,
-  RECIPES,
-  RECIPES_BY_ID,
   STRUCTURE_DEFS_BY_KIND,
-  buildCost,
+  addItem,
+  inventoryCount,
   itemCount,
-  type BuildKind,
+  type Inventory,
   type ItemKind,
-  type RecipeId,
 } from "../content";
-import type { ScriptRobotState, StructureState } from "../sim/protocol";
+import type {
+  ScriptErrorState,
+  ScriptRobotState,
+  StructureState,
+} from "../sim/protocol";
 import {
   PHASE_APPROACH,
   PHASE_FAILED,
@@ -38,15 +39,12 @@ import {
   scriptStatusLabel,
   type Speed,
 } from "../sim/protocol";
-import type { RobotView, SceneTool } from "../render/scene";
+import type { RobotView } from "../render/scene";
 
 const SPEEDS: readonly Speed[] = [0, 1, 2, 4];
 const SPLIT_KEY = "swarm-factory-split";
 const SPLIT_MIN = 28;
 const SPLIT_MAX = 72;
-const ASSEMBLER_RECIPES = RECIPES.filter(
-  (recipe) => recipe.station === "assembler"
-);
 
 interface SplitLayout {
   orientation: SplitOrientation;
@@ -63,14 +61,47 @@ const EMPTY_STATS: Stats = {
   entities: 0,
   hash: 0,
   selection: [],
-  executor: null,
+  takeInteraction: null,
   world: null,
   target: null,
   targets: [],
   scripts: {},
 };
 
-/** Composes the world view, its HUD and inspector, and the info view. */
+/** Names the selection view currently shown inside the information view. */
+function selectionViewName(
+  mode: "empty" | "single" | "multi" | "target",
+  targets: readonly TargetView[]
+): string {
+  if (mode === "empty") {
+    return "no selection view";
+  }
+  if (mode === "single") {
+    return "robot selection view";
+  }
+  if (mode === "multi") {
+    return "multiple robots selection view";
+  }
+  if (targets.length > 1) {
+    if (targets.every((target) => target.structure !== null)) {
+      return "multiple structures selection view";
+    }
+    if (targets.every((target) => target.resource !== null)) {
+      return "multiple ore veins selection view";
+    }
+    return "multiple targets selection view";
+  }
+  const target = targets[0];
+  if (target?.structure !== undefined && target.structure !== null) {
+    return `${target.structure.kind} selection view`;
+  }
+  if (target?.resource !== undefined && target.resource !== null) {
+    return `${target.resource.kind.replace("_vein", "")} vein selection view`;
+  }
+  return "selection view";
+}
+
+/** Composes the world view, its HUD and inspector, and the information view. */
 export function App() {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -90,10 +121,6 @@ export function App() {
   const [settings, setSettings] = useState(readSettings);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bootLoaded = useRef(false);
-  const [tool, setTool] = useState<SceneTool>("select");
-  const [buildKind, setBuildKind] = useState<BuildKind>("drill");
-  const [buildRecipe, setBuildRecipe] = useState<RecipeId>("iron_gear");
-  const [rotation, setRotation] = useState(0);
 
   // Boot the canvas, workers, and minimap once. The cleanup guard prevents an
   // async scene boot from attaching after React has already unmounted.
@@ -113,8 +140,7 @@ export function App() {
       canvas,
       minimap,
       host,
-      setStats,
-      (nextTool): void => setTool(nextTool)
+      setStats
     ).then((created) => {
       if (!alive) {
         created.destroy();
@@ -347,49 +373,6 @@ export function App() {
     clientRef.current?.setSpeed(nextSpeed);
   };
 
-  /** Changes the active map tool and clears stale React state. */
-  const selectSceneTool = (nextTool: SceneTool): void => {
-    setTool(nextTool);
-    clientRef.current?.setTool(nextTool);
-  };
-
-  /** Pushes a complete build specification into the scene's placement ghost. */
-  const armBuildTool = (
-    kind: BuildKind,
-    recipe: RecipeId,
-    nextRotation: number
-  ): void => {
-    clientRef.current?.setTool("build", {
-      kind,
-      recipe: kind === "assembler" ? recipe : null,
-      rotation: nextRotation,
-    });
-  };
-
-  /** Selects a structure or robot type and enters placement mode. */
-  const selectBuildKind = (kind: BuildKind): void => {
-    setBuildKind(kind);
-    setTool("build");
-    armBuildTool(kind, buildRecipe, rotation);
-  };
-
-  /** Rotates the scene's build ghost and mirrors its rotation in React. */
-  const rotateBuildGhost = (): void => {
-    if (tool !== "build") {
-      return;
-    }
-    const nextRotation = clientRef.current?.rotateBuild() ?? rotation;
-    setRotation(nextRotation);
-  };
-
-  /** Updates the assembler recipe while a build ghost is active. */
-  const selectBuildRecipe = (recipe: RecipeId): void => {
-    setBuildRecipe(recipe);
-    if (tool === "build" && buildKind === "assembler") {
-      armBuildTool(buildKind, recipe, rotation);
-    }
-  };
-
   const selection = stats.selection;
   const targets = stats.targets;
   const selectedIds = selection.map((robot) => robot.id);
@@ -398,10 +381,6 @@ export function App() {
   const allWandering =
     selection.length > 0 && selection.every((robot) => robot.wandering);
   const world = stats.world;
-  const executorName =
-    stats.executor === null
-      ? null
-      : stats.scripts[stats.executor.id]?.name ?? `robot ${stats.executor.id}`;
   const notice =
     world !== null &&
     world.notice !== "" &&
@@ -410,7 +389,7 @@ export function App() {
       : null;
   const worldViewRatio =
     split.orientation === "vertical" ? split.vertical : split.horizontal;
-  const infoMode =
+  const infoMode: "empty" | "single" | "multi" | "target" =
     selection.length > 0
       ? selection.length === 1
         ? "single"
@@ -418,6 +397,10 @@ export function App() {
       : targets.length > 0
         ? "target"
         : "empty";
+  const selectionViewLabel =
+    stats.takeInteraction === null
+      ? selectionViewName(infoMode, targets)
+      : "take interaction view";
 
   return (
     <div className="app">
@@ -472,14 +455,25 @@ export function App() {
         <section
           className={`info-view ${split.orientation} ${infoMode}`}
           data-testid="info-view"
-          aria-label="info view"
+          aria-label="information view"
         >
-          <div className="info-selection" data-testid="inspector">
+          <div
+            className="info-selection"
+            data-testid="inspector"
+            data-view={selectionViewLabel}
+            aria-label={selectionViewLabel}
+          >
+            <h2
+              className="info-heading"
+              data-testid="selection-view-label"
+            >
+              {selectionViewLabel}
+            </h2>
             {infoMode === "empty" && (
               <div className="info-default">
                 <header className="hud" data-testid="world-panel">
                   <h1>
-                    swarm factory <span>world view · v1.0 hex colony</span>
+                    swarm factory <span>world view · v1.0 square colony</span>
                   </h1>
 
                   <div className="speeds" role="group" aria-label="simulation speed">
@@ -550,51 +544,10 @@ export function App() {
                     </dd>
                   </dl>
 
-                  <div className="builds" role="group" aria-label="build">
-                    {BUILD_KINDS.map((kind) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        data-testid={`build-${kind}`}
-                        className={tool === "build" && buildKind === kind ? "on" : ""}
-                        onClick={() => selectBuildKind(kind)}
-                      >
-                        {kind} <small>{formatCost(buildCost(kind))}</small>
-                      </button>
-                    ))}
-                  </div>
-
-                  {tool === "build" && (
-                    <div className="build-options">
-                      {buildKind === "assembler" && (
-                        <label>
-                          recipe{" "}
-                          <select
-                            value={buildRecipe}
-                            onChange={(event) =>
-                              selectBuildRecipe(event.target.value as RecipeId)
-                            }
-                          >
-                            {ASSEMBLER_RECIPES.map((recipe) => (
-                              <option key={recipe.id} value={recipe.id}>
-                                {recipe.id}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      <button type="button" onClick={rotateBuildGhost}>
-                        rotate ({rotation})
-                      </button>
-                      <button type="button" onClick={() => selectSceneTool("select")}>
-                        cancel
-                      </button>
-                    </div>
-                  )}
-
                   <p className="hint">
                     left-click select · middle-drag pan · right-click ore to mine,
-                    storage to load or unload, or ground to move · R rotate ghost
+                    a structure to send the crew and put cargo, or ground to move.
+                    Build through scripts with ctx.build.
                   </p>
                 </header>
 
@@ -610,24 +563,36 @@ export function App() {
 
             {infoMode === "single" && (
               <div className="info-single">
-                <h2 className="info-heading">selection</h2>
-                <RobotDetails
-                  robot={selection[0]}
-                  script={stats.scripts[selection[0].id]}
-                  onRename={(name) =>
-                    clientRef.current?.rename(selection[0].id, name)
-                  }
-                />
-                <Diagnostics
-                  robot={selection[0]}
-                  script={stats.scripts[selection[0].id]}
-                />
-                <SelectionActions
-                  client={client}
-                  ids={selectedIds}
-                  allWorking={allWorking}
-                  allWandering={allWandering}
-                />
+                {stats.takeInteraction === null ? (
+                  <>
+                    <RobotDetails
+                      robot={selection[0]}
+                      script={stats.scripts[selection[0].id]}
+                      onRename={(name) =>
+                        clientRef.current?.rename(selection[0].id, name)
+                      }
+                    />
+                    <Diagnostics
+                      robot={selection[0]}
+                      script={stats.scripts[selection[0].id]}
+                    />
+                    <SelectionActions
+                      client={client}
+                      ids={selectedIds}
+                      allWorking={allWorking}
+                      allWandering={allWandering}
+                    />
+                  </>
+                ) : (
+                  <TakeInteractionView
+                    interaction={stats.takeInteraction}
+                    robotName={
+                      stats.scripts[stats.takeInteraction.robotId]?.name ??
+                      `robot ${stats.takeInteraction.robotId}`
+                    }
+                    onTake={(item) => clientRef.current?.takeItem(item)}
+                  />
+                )}
               </div>
             )}
 
@@ -651,32 +616,8 @@ export function App() {
                 {targets.length === 1 ? (
                   <TargetDetails
                     target={targets[0]}
-                    executor={stats.executor}
-                    executorName={executorName}
-                    onCollect={(item) =>
-                      clientRef.current?.collect(
-                        targets[0].x,
-                        targets[0].y,
-                        item
-                      )
-                    }
-                    onDeconstruct={() =>
-                      clientRef.current?.deconstruct(
-                        targets[0].x,
-                        targets[0].y
-                      )
-                    }
-                    onConstruct={() =>
-                      clientRef.current?.construct(targets[0].x, targets[0].y)
-                    }
-                    onDeposit={(item) =>
-                      clientRef.current?.deposit(
-                        targets[0].x,
-                        targets[0].y,
-                        item,
-                        10
-                      )
-                    }
+                    errors={world?.errors ?? []}
+                    onCenter={(x, y) => clientRef.current?.centerOnTile(x, y)}
                   />
                 ) : (
                   <TargetList targets={targets} />
@@ -722,11 +663,8 @@ function RobotDetails({
   script?: ScriptRobotState;
   onRename(name: string): void;
 }) {
-  const cargo = ITEM_KINDS.map((item) => ({
-    item,
-    count: robot.cargo[ITEM_INDEX[item]] ?? 0,
-  })).filter((entry) => entry.count > 0);
-  const inventoryCount = cargo.reduce((sum, entry) => sum + entry.count, 0);
+  const cargo = robot.cargo;
+  const cargoTotal = cargo.reduce((sum, entry) => sum + entry.count, 0);
   const inventoryCapacity = Math.max(0, robot.capacity - 1);
 
   return (
@@ -784,7 +722,7 @@ function RobotDetails({
             ? `empty (0/${inventoryCapacity})`
             : `${cargo
                 .map((entry) => `${entry.item} ×${entry.count}`)
-                .join(", ")} (${inventoryCount}/${inventoryCapacity})`}
+                .join(", ")} (${cargoTotal}/${inventoryCapacity})`}
         </dd>
         {script !== undefined && (
           <>
@@ -838,13 +776,13 @@ function Diagnostics({
     message = actionFailureHelp(robot.actionReason);
     tone = "error";
   } else if (script === undefined) {
-    message = "This robot has no program. Deploy one from the info view.";
+    message = "This robot has no program. Deploy one from the robot selection view.";
   } else if (robot.working || robot.state === STATE_WORKING) {
     message = "Working as instructed.";
   } else if (robot.state === STATE_IDLE) {
     message = "The script returned null or has no current target.";
   } else if (
-    robot.cargo.reduce((sum, count) => sum + count, 0) +
+    inventoryCount(robot.cargo) +
       (robot.holding === null ? 0 : 1) >=
     robot.capacity
   ) {
@@ -867,7 +805,7 @@ function Diagnostics({
 function actionFailureHelp(reason: number): string {
   switch (reason) {
     case 1:
-      return "Out of range. Stand in a free hex next to it; ctx.mine does not walk.";
+      return "Out of range. Stand in a free square next to it; ctx.mine does not walk.";
     case 2:
       return "No target there. The resource may be empty or the structure removed.";
     case 3:
@@ -885,7 +823,7 @@ function actionFailureHelp(reason: number): string {
     case 9:
       return "Plan incomplete. Deliver every required material before building.";
     case 10:
-      return "Busy. Another robot is interacting with that hex.";
+      return "Busy. Another robot is interacting with that tile.";
     default:
       return "The last action failed. Check the target and try again.";
   }
@@ -989,7 +927,7 @@ function SelectionActions({
 function TargetList({ targets }: { targets: readonly TargetView[] }) {
   return (
     <section className="target" data-testid="target">
-      <h2>targets</h2>
+      <h2 className="info-heading">{targets.length} targets</h2>
       <p className="muted">{targets.length} selected</p>
       <ul className="target-list" data-testid="target-list">
         {targets.map((target) => {
@@ -1007,44 +945,33 @@ function TargetList({ targets }: { targets: readonly TargetView[] }) {
           );
         })}
       </ul>
-      <p className="muted">Click a target on the map to act on it.</p>
+      <p className="muted">
+        Target views are informational. Select robots and right-click the map,
+        or use a script, to act.
+      </p>
     </section>
   );
 }
 
 interface TargetDetailsProps {
   target: NonNullable<Stats["target"]>;
-  executor: RobotView | null;
-  executorName: string | null;
-  onCollect(item?: ItemKind): void;
-  onDeconstruct(): void;
-  onConstruct(): void;
-  onDeposit(item: ItemKind): void;
+  errors: readonly ScriptErrorState[];
+  onCenter(x: number, y: number): void;
 }
 
 /** Renders the selected tile's structure or resource. */
 function TargetDetails({
   target,
-  executor,
-  executorName,
-  onCollect,
-  onDeconstruct,
-  onConstruct,
-  onDeposit,
+  errors,
+  onCenter,
 }: TargetDetailsProps) {
   const { structure, resource } = target;
-  const inventory = emptySelectedInventory(executor === null ? [] : [executor]);
-  const hasExecutor = executor !== null;
 
   return (
     <section className="target" data-testid="target">
-      <h2>target</h2>
       <p className="muted">
         tile {target.x}, {target.y}
       </p>
-      {executorName !== null && (
-        <p className="muted">active robot: {executorName}</p>
-      )}
 
       {resource !== null && (
         <>
@@ -1059,41 +986,84 @@ function TargetDetails({
         </>
       )}
 
-      {structure !== null && (
-        <StructureDetails
-          structure={structure}
-          inventory={inventory}
-          hasExecutor={hasExecutor}
-          onCollect={onCollect}
-          onDeconstruct={onDeconstruct}
-          onConstruct={onConstruct}
-          onDeposit={onDeposit}
-        />
+      {structure !== null && <StructureDetails structure={structure} />}
+
+      {structure !== null && structure.kind === "hub" && (
+        <StoppedRobotsPanel errors={errors} onCenter={onCenter} />
       )}
     </section>
   );
 }
 
-interface StructureDetailsProps {
-  structure: StructureState;
-  inventory: readonly number[];
-  hasExecutor: boolean;
-  onCollect(item?: ItemKind): void;
-  onDeconstruct(): void;
-  onConstruct(): void;
-  onDeposit(item: ItemKind): void;
+/** Lists the items the selected robot can take from a reached structure. */
+function TakeInteractionView({
+  interaction,
+  robotName,
+  onTake,
+}: {
+  interaction: TakeInteraction;
+  robotName: string;
+  onTake(item: ItemKind): void;
+}) {
+  return (
+    <div className="take-interaction" data-testid="take-interaction">
+      <p className="muted">
+        {robotName} at {interaction.structure.kind} #
+        {interaction.structure.id}
+      </p>
+      <div className="deposit">
+        <h3>take an item</h3>
+        {interaction.items.map((entry) => (
+          <button
+            key={entry.item}
+            type="button"
+            data-testid={`take-${entry.item}`}
+            onClick={() => onTake(entry.item)}
+          >
+            {entry.item} ×{entry.count}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-/** Renders structure buffers, fuel, recipe, and player actions. */
-function StructureDetails({
-  structure,
-  inventory,
-  hasExecutor,
-  onCollect,
-  onDeconstruct,
-  onConstruct,
-  onDeposit,
-}: StructureDetailsProps) {
+/** Lists robots stopped by script errors; clicking one centres the camera. */
+function StoppedRobotsPanel({
+  errors,
+  onCenter,
+}: {
+  errors: readonly ScriptErrorState[];
+  onCenter(x: number, y: number): void;
+}) {
+  return (
+    <div className="deposit error-robots" data-testid="error-robots">
+      <h3>stopped with errors</h3>
+      {errors.length === 0 ? (
+        <p className="muted">none</p>
+      ) : (
+        errors.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            aria-label={`Center camera on ${entry.name}`}
+            title={entry.message}
+            onClick={() => onCenter(entry.x, entry.y)}
+          >
+            <b>{entry.name}</b> <span>{entry.message}</span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
+interface StructureDetailsProps {
+  structure: StructureState;
+}
+
+/** Renders structure buffers, fuel, recipe, and plan progress. */
+function StructureDetails({ structure }: StructureDetailsProps) {
   const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
   const plan = structure.plan;
   const storage =
@@ -1101,11 +1071,7 @@ function StructureDetails({
   const required = structureRequirements(structure.kind);
   const complete = ITEM_KINDS.every(
     (item) =>
-      structure.input[ITEM_INDEX[item]] >= (required[ITEM_INDEX[item]] ?? 0)
-  );
-  const relevant = depositItems(structure);
-  const stored = ITEM_KINDS.filter(
-    (item) => (structure.input[ITEM_INDEX[item]] ?? 0) > 0
+      itemCount(structure.input, item) >= itemCount(required, item)
   );
   const input = formatItems(structure.input);
   const output = formatItems(structure.output);
@@ -1127,11 +1093,9 @@ function StructureDetails({
             <dd>
               {complete
                 ? "ready to build"
-                : `${ITEM_KINDS.reduce(
-                    (sum, item) =>
-                      sum + (structure.input[ITEM_INDEX[item]] ?? 0),
-                    0
-                  )} / ${required.reduce((sum, count) => sum + count, 0)}`}
+                : `${inventoryCount(structure.input)} / ${inventoryCount(
+                    required
+                  )}`}
             </dd>
             {structure.recipe !== null && (
               <>
@@ -1167,154 +1131,44 @@ function StructureDetails({
           </>
         )}
       </dl>
-
-      <div className="actions">
-        {!plan && (
-          <button
-            type="button"
-            disabled={!hasExecutor}
-            onClick={() => onCollect()}
-          >
-            {storage ? "Collect storage" : "Collect output"}
-          </button>
-        )}
-        {plan && (
-          <button
-            type="button"
-            data-testid="construct-plan"
-            disabled={!hasExecutor || !complete}
-            onClick={onConstruct}
-          >
-            Build with robot
-          </button>
-        )}
-        {structure.kind !== "hub" && (
-          <button
-            type="button"
-            disabled={!hasExecutor && !plan}
-            title={
-              plan
-                ? "Cancels the plan; delivered materials are lost"
-                : "Refunds the build cost; stored contents are lost"
-            }
-            onClick={onDeconstruct}
-          >
-            {plan ? "Cancel plan" : "Deconstruct"}
-          </button>
-        )}
-      </div>
-
-      {storage && stored.length > 0 && (
-        <div className="deposit">
-          <h3>withdraw to active robot</h3>
-          {stored.map((item) => (
-            <button
-              key={item}
-              type="button"
-              data-testid={`withdraw-${item}`}
-              disabled={!hasExecutor}
-              onClick={() => onCollect(item)}
-            >
-              {item} ×{Math.min(10, structure.input[ITEM_INDEX[item]] ?? 0)}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {relevant.length > 0 && (
-        <div className="deposit">
-          <h3>deposit from active robot cargo</h3>
-          {relevant.map((item) => {
-            const count = itemCount(inventory, item);
-            return (
-              <button
-                key={item}
-                type="button"
-                data-testid={`deposit-${item}`}
-                disabled={count <= 0}
-                onClick={() => onDeposit(item)}
-              >
-                {item} ×{Math.min(10, count)}
-              </button>
-            );
-          })}
-        </div>
-      )}
     </>
   );
 }
 
-/** Lists the items a structure accepts from selected robot cargo. */
-function depositItems(structure: StructureState): ItemKind[] {
-  if (structure.plan) {
-    const required = structureRequirements(structure.kind);
-    return ITEM_KINDS.filter(
-      (item) =>
-        (required[ITEM_INDEX[item]] ?? 0) >
-        (structure.input[ITEM_INDEX[item]] ?? 0)
-    );
-  }
-  if (structure.kind === "hub" || structure.kind === "chest") {
-    return [...ITEM_KINDS];
-  }
-  if (structure.kind === "drill") {
-    return ["coal"];
-  }
-  if (structure.kind === "furnace") {
-    return ["iron_ore", "copper_ore", "coal"];
-  }
-  if (structure.kind === "assembler") {
-    const recipe =
-      structure.recipe === null ? null : RECIPES_BY_ID[structure.recipe];
-    if (recipe === null) {
-      return [];
-    }
-    return ITEM_KINDS.filter((item) => (recipe.inputs[item] ?? 0) > 0);
-  }
-  return [...ITEM_KINDS];
-}
-
 /** Exact build-cost inventory for a structure kind. */
-function structureRequirements(kind: StructureState["kind"]): number[] {
-  const required = new Array<number>(ITEM_KINDS.length).fill(0);
+function structureRequirements(kind: StructureState["kind"]): Inventory {
+  const required: Inventory = [];
   const cost = STRUCTURE_DEFS_BY_KIND[kind].cost;
   for (const item of ITEM_KINDS) {
-    required[ITEM_INDEX[item]] = cost[item] ?? 0;
+    addItem(required, item, cost[item] ?? 0);
   }
   return required;
 }
 
 /** Sums the cargo of every selected robot for crafting and deposits. */
-function emptySelectedInventory(selection: readonly RobotView[]): number[] {
-  const total = new Array<number>(ITEM_KINDS.length).fill(0);
+function emptySelectedInventory(selection: readonly RobotView[]): Inventory {
+  const total: Inventory = [];
   for (const robot of selection) {
-    for (const item of ITEM_KINDS) {
-      total[ITEM_INDEX[item]] += robot.cargo[ITEM_INDEX[item]] ?? 0;
+    for (const entry of robot.cargo) {
+      addItem(total, entry.item, entry.count);
     }
     if (robot.holding !== null) {
-      total[ITEM_INDEX[robot.holding]] += 1;
+      addItem(total, robot.holding, 1);
     }
   }
   return total;
 }
 
-/** Formats a cargo array as readable item counts. */
-function formatItems(items: readonly number[]): string {
+/** Formats a sparse inventory as readable item counts. */
+function formatItems(items: Inventory): string {
   const parts: string[] = [];
   for (const item of ITEM_KINDS) {
-    const count = items[ITEM_INDEX[item]] ?? 0;
+    const count = itemCount(items, item);
     if (count > 0) {
       parts.push(`${item} ×${count}`);
     }
   }
   return parts.length === 0 ? "empty" : parts.join(", ");
-}
-
-/** Formats a cost record as a readable list. */
-function formatCost(cost: Readonly<Partial<Record<ItemKind, number>>>): string {
-  return ITEM_KINDS.filter((item) => (cost[item] ?? 0) > 0)
-    .map((item) => `${cost[item]} ${item}`)
-    .join(" + ");
 }
 
 /** Names a robot's current action, including failure. */
@@ -1328,7 +1182,7 @@ function actionName(robot: RobotView): string {
   return actionLabel(robot.action);
 }
 
-/** Keeps the world view from collapsing or hiding the info view. */
+/** Keeps the world view from collapsing or hiding the information view. */
 function clampSplitRatio(ratio: number): number {
   return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Math.round(ratio * 10) / 10));
 }

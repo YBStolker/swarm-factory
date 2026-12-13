@@ -26,7 +26,8 @@ export interface LangCompletion {
 export type LangRequest =
   | { id: number; type: "check"; source: string }
   | { id: number; type: "complete"; source: string; position: number }
-  | { id: number; type: "format"; source: string };
+  | { id: number; type: "format"; source: string }
+  | { id: number; type: "hover"; source: string; position: number };
 
 /** Replies the worker sends back. */
 export type LangReply =
@@ -37,4 +38,5 @@ export type LangReply =
       outline: LangOutlineEntry[];
     }
   | { id: number; type: "completed"; entries: LangCompletion[] }
-  | { id: number; type: "formatted"; source: string };
+  | { id: number; type: "formatted"; source: string }
+  | { id: number; type: "hovered"; documentation: string | null };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ITEM_INDEX } from "../../src/content";
+import { addItem, itemCount } from "../../src/content";
 import { hashWorld } from "../../src/sim/hash";
 import { ROCK } from "../../src/sim/terrain";
 import { hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
@@ -25,7 +25,7 @@ const MINE_AND_DELIVER = `
       return null;
     }
     const vein = veins[0];
-    if (!ctx.isInRange(vein.id)) {
+    if (!ctx.isInRange(vein.pos)) {
       return ctx.moveTo(vein.pos);
     }
     return ctx.mine(vein.id);
@@ -36,7 +36,7 @@ const MINE_AND_DELIVER = `
       return null;
     }
     const furnace = furnaces[0];
-    if (!ctx.isInRange(furnace.id)) {
+    if (!ctx.isInRange(furnace.pos)) {
       return ctx.moveTo(furnace.pos);
     }
     return ctx.put(furnace.id, "iron_ore", 1);
@@ -71,7 +71,7 @@ function findMineSite(world: World): {
     throw new Error("no iron vein");
   }
 
-  /** True when a hex can host a robot and is not part of a structure. */
+  /** True when a square can host a robot and is not part of a structure. */
   const free = (tile: { x: number; y: number }): boolean =>
     !world.terrain.isBlocked(tile.x, tile.y) &&
     !world.structureAt.has(tile.y * world.terrain.width + tile.x);
@@ -200,7 +200,7 @@ describe("scripting runtime", () => {
 
     const script = world.script.states([0])[0];
     expect(script.error).toBeNull();
-    expect(world.robots.cargoCount(0) + (furnace?.input[ITEM_INDEX.iron_ore] ?? 0)).toBeGreaterThan(0);
+    expect(world.robots.cargoCount(0) + itemCount(furnace?.input ?? [], "iron_ore")).toBeGreaterThan(0);
   });
 
   it("preserves progress when the same intent is re-issued", () => {
@@ -284,13 +284,13 @@ describe("scripting runtime", () => {
           const furnaces = ctx.scan("furnace");
           if (furnaces.length === 0) { return null; }
           const furnace = furnaces[0];
-          if (!ctx.isInRange(furnace.id)) { return ctx.moveTo(furnace.pos); }
+          if (!ctx.isInRange(furnace.pos)) { return ctx.moveTo(furnace.pos); }
           return ctx.put(furnace.id, "iron_ore", 1);
         }
         const veins = ctx.scan("iron_vein");
         if (veins.length === 0) { return null; }
         const vein = veins[0];
-        if (!ctx.isInRange(vein.id)) { return ctx.moveTo(vein.pos); }
+        if (!ctx.isInRange(vein.pos)) { return ctx.moveTo(vein.pos); }
         return ctx.mine(vein.id);
       }
     `;
@@ -696,6 +696,179 @@ describe("scripting runtime", () => {
     });
   });
 
+  it("put with no item deposits every legal carried item", () => {
+    const world = createWorld(118, 1);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("no hub");
+    }
+    const spot = hub.tiles
+      .flatMap((tile) => hexNeighbors(tile.x, tile.y))
+      .find(
+        (tile) =>
+          !world.terrain.isBlocked(tile.x, tile.y) &&
+          !world.structureAt.has(tile.y * world.terrain.width + tile.x)
+      );
+    if (spot === undefined) {
+      throw new Error("no free hub perimeter");
+    }
+    placeRobot(world, 0, spot.x, spot.y);
+    world.robots.clearAllCargo();
+    grantInventory(world, 0, 2);
+    world.robots.addCargo(0, "iron_ore", 1);
+    world.robots.addCargo(0, "coal", 1);
+    const oreBefore = itemCount(hub.input, "iron_ore");
+    const coalBefore = itemCount(hub.input, "coal");
+
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        const hub = ctx.scan("hub")[0];
+        return hub === undefined ? null : ctx.put(hub.id);
+      }`,
+      "put-all",
+      world.seed
+    );
+    for (let tick = 0; tick < 120; tick += 1) {
+      step(world);
+    }
+
+    expect(world.robots.cargoCount(0)).toBe(0);
+    expect(itemCount(hub.input, "iron_ore")).toBe(oreBefore + 1);
+    expect(itemCount(hub.input, "coal")).toBe(coalBefore + 1);
+  });
+
+  it("scan returns sparse item stacks for storage and robots", () => {
+    const world = createWorld(119, 2);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("no hub");
+    }
+    addItem(hub.input, "iron_plate", 3);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        const hub = ctx.scan("hub")[0];
+        ctx.memory.contents = hub === undefined ? null : hub.data.contents;
+        const other = ctx.scan("robot")[0];
+        ctx.memory.carrying = other === undefined ? null : other.data.carrying;
+        return null;
+      }`,
+      "inventory-scanner",
+      world.seed
+    );
+    step(world);
+    const memory = world.script.states([0])[0].memory as {
+      contents: Array<{ item: string; count: number }> | null;
+      carrying: Array<{ item: string; count: number }> | null;
+    };
+    expect(Array.isArray(memory.contents)).toBe(true);
+    expect(
+      memory.contents?.find((entry) => entry.item === "iron_plate")?.count
+    ).toBe(3);
+    expect(memory.carrying).toEqual([]);
+  });
+
+  it("stops another robot in range and logs who did it", () => {
+    const world = createWorld(120, 2);
+    const targetTile = hexTileAt(world.robots.x[0], world.robots.y[0]);
+    const spot = hexNeighbors(targetTile.x, targetTile.y).find(
+      (tile) =>
+        !world.terrain.isBlocked(tile.x, tile.y) &&
+        !world.structureAt.has(tile.y * world.terrain.width + tile.x)
+    );
+    if (spot === undefined) {
+      throw new Error("no free tile beside the target robot");
+    }
+    placeRobot(world, 1, spot.x, spot.y);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        return ctx.wait(60000);
+      }`,
+      "waiter",
+      world.seed
+    );
+    world.script.deploy(
+      [1],
+      `export function main(ctx: RobotContext): Intent | null {
+        const other = ctx.scan("robot")[0];
+        if (other === undefined || !ctx.isInRange(other.pos)) { return null; }
+        return ctx.stop(other.id, "Hold position");
+      }`,
+      "stopper",
+      world.seed
+    );
+
+    step(world);
+
+    expect(world.script.statusOf(0)).toBe("stopped");
+    expect(world.robots.busy[0]).toBe(0);
+    expect(world.robots.pathLength[0]).toBe(0);
+    expect(world.robots.state[0]).toBe(STATE_IDLE);
+    expect(world.script.statusOf(1)).toBe("running");
+    expect(world.script.states([0])[0].logs).toContainEqual(
+      expect.stringMatching(
+        /^\[\d+\.\d+s\] Adam stopped you: Hold position$/
+      )
+    );
+  });
+
+  it("rejects stop targets that are not another robot in range", () => {
+    const world = createWorld(121, 2);
+    world.robots.x[1] = world.robots.x[0] + 10;
+    world.robots.y[1] = world.robots.y[0];
+    world.robots.clearPath(1);
+    world.robots.clearAction(1);
+    world.script.deploy(
+      [1],
+      `export function main(ctx: RobotContext): Intent | null {
+        const other = ctx.scan("robot")[0];
+        ctx.memory.self = ctx.check(ctx.stop(ctx.id));
+        ctx.memory.far = other === undefined ? null : ctx.check(ctx.stop(other.id));
+        return null;
+      }`,
+      "range-checker",
+      world.seed
+    );
+
+    step(world);
+
+    const memory = world.script.states([1])[0].memory as {
+      self: { ok: boolean; reason: string };
+      far: { ok: boolean; reason: string } | null;
+    };
+    expect(memory.self).toMatchObject({ ok: false, reason: "no target" });
+    expect(memory.far).toMatchObject({ ok: false, reason: "out of range" });
+  });
+
+  it("stops itself with ctx.error and reports the message", () => {
+    const world = createWorld(122, 1);
+    world.script.deploy(
+      [0],
+      `export function main(ctx: RobotContext): Intent | null {
+        ctx.error("Broken drive");
+        return null;
+      }`,
+      "erroring",
+      world.seed
+    );
+
+    step(world);
+
+    expect(world.script.statusOf(0)).toBe("stopped");
+    expect(world.script.states([0])[0].error?.message).toBe("Broken drive");
+    expect(world.script.errorStates(world)).toEqual([
+      {
+        id: 0,
+        name: "Alice",
+        x: world.robots.x[0],
+        y: world.robots.y[0],
+        message: "Broken drive",
+      },
+    ]);
+  });
+
   it("stops a running script when its source is edited", () => {
     const world = createWorld(116, 1);
     const source = `export function main(ctx: RobotContext): Intent | null {
@@ -845,15 +1018,19 @@ describe("scripting runtime", () => {
     const scan = world.script.states([0])[0].memory as {
       planCount: number;
       kind: string;
-      required: Record<string, number>;
-      stored: Record<string, number>;
+      required: Array<{ item: string; count: number }>;
+      stored: Array<{ item: string; count: number }>;
       complete: boolean;
       id: number;
     };
     expect(scan.planCount).toBe(1);
     expect(scan.kind).toBe("chest");
-    expect(scan.required.iron_plate).toBe(4);
-    expect(scan.stored.iron_plate).toBe(0);
+    expect(
+      scan.required.find((entry) => entry.item === "iron_plate")?.count
+    ).toBe(4);
+    expect(
+      scan.stored.find((entry) => entry.item === "iron_plate")?.count ?? 0
+    ).toBe(0);
     expect(scan.complete).toBe(false);
     expect(scan.id).toBe(plan?.id);
 
@@ -868,15 +1045,17 @@ describe("scripting runtime", () => {
       count: 4,
     });
     applyOrders(world);
-    expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(4);
+    expect(itemCount(plan?.input ?? [], "iron_plate")).toBe(4);
 
     world.script.deploy([0], scanSource, "plan-scanner", world.seed);
     step(world);
     const after = world.script.states([0])[0].memory as {
-      stored: Record<string, number>;
+      stored: Array<{ item: string; count: number }>;
       complete: boolean;
     };
-    expect(after.stored.iron_plate).toBe(4);
+    expect(
+      after.stored.find((entry) => entry.item === "iron_plate")?.count ?? 0
+    ).toBe(4);
     expect(after.complete).toBe(true);
 
     world.script.deploy(
@@ -892,7 +1071,7 @@ describe("scripting runtime", () => {
       step(world);
     }
     expect(plan?.plan).toBe(false);
-    expect(plan?.input[ITEM_INDEX.iron_plate]).toBe(0);
+    expect(itemCount(plan?.input ?? [], "iron_plate")).toBe(0);
   });
 
   // The hub scan field legitimately widens each scan, so this deterministic

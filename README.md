@@ -7,7 +7,7 @@ The design documents live in [`docs/`](./docs): the plan, the scripting API
 contract, the M0 spike, and the escape suite.
 
 **Status: v1.0 - shipped.** The worker owns a fixed-step world with a finite
-flat-top hex map, a seven-tile starting hub, 3 starting robots (hundreds
+square map, a nine-tile (3×3) starting hub, 3 starting robots (hundreds
 supported), structures, fuel, crafting, and executor actions. Items live only in
 a robot's holding slot, its module-backed inventory, or structure buffers. A sandboxed TypeScript subset interpreter
 runs one module per robot: helpers, closures, arrays, module state, seeded
@@ -50,41 +50,51 @@ port; install the browser matrix once with `npx playwright install`.
 | Left click | Select a robot or a world object; click empty ground to clear |
 | Left drag | Box select all robots, else all buildings, else all ore in the box |
 | Middle drag | Pan the camera |
-| Right click | Ore: move and mine. Storage carrying items: move and unload. Storage empty-handed: move and take as much as fits. Other ground or structure: move. |
+| Right click | Ore: move and mine. Structure with selected robots: every robot moves there and each one carrying items tries to put them. One empty robot reaching a structure with takeable items opens the take interaction view. Other ground: move. |
 | Wheel | Zoom |
-| Build buttons | Choose a structure or robot; left click places a plan or robot, right click cancels |
-| `R` | Rotate the placement ghost |
-| `Escape` | Cancel build mode |
 | `Mod-Enter` | Run or stop the selected robot's script |
-| horizontal / vertical | Switch the world view/info view split; drag the bar to resize |
+| horizontal / vertical | Switch the world view/information view split; drag the bar to resize |
 | save / load | Write or restore the local autosave slot |
 | export / import | Download or load a JSON save file |
 | settings | Colorblind palette, UI scale, autosave, keybind reference |
 
-The world view shows the map, buildings, and robots. The info view shows the
-world panel, world information, and missions when nothing is selected; robot
-details plus the code editor when robots are selected; and target details when
-a building or ore vein is selected. The world panel holds simulation speed,
-save/load/export/import/settings, diagnostics, and the build tools. Both views
-share one workspace: the info view is always docked, a single draggable bar sets
-the split, and the editor header switches between a horizontal (stacked) and
-vertical (side-by-side) orientation. The chosen layout is remembered in
-localStorage.
+The world view shows the map, buildings, and robots. The information view shows
+one **selection view** for the current selection:
+**no selection view** when nothing is selected, a **robot selection view** for
+one robot, a **multiple robots selection view** for more than one robot, and the
+matching object selection view for a building or ore vein, such as the **hub
+selection view** or **iron vein selection view**. When more than one building or
+vein is selected it is the **multiple structures selection view** or **multiple
+ore veins selection view**. The no selection view holds the world panel, world
+information, and missions. The world panel holds simulation speed,
+save/load/export/import/settings, and diagnostics. Both views
+share one workspace: the information view is always docked, a single draggable
+bar sets the split, and the editor header switches between a horizontal
+(stacked) and vertical (side-by-side) orientation. The chosen layout is
+remembered in localStorage.
 
 Selections are homogeneous by type. A box selects every robot inside it and
 ignores buildings and ore; if it contains no robots, it selects every building
 inside it and ignores ore; only when it contains neither does it select ore.
 Clicking a robot, building, or ore vein narrows the selection to that one
-object. The selection panel pins the selected robots as working (they ignore
-separation) or resumes/stops wandering. It shows the held item, the separate
-inventory, and the current executor action. A selected robot displays its scan
-radius on the map; selecting the hub shows its larger 40-tile scan field.
-Selecting buildings or ore clears the robot selection; the
-target panel shows structure buffers, storage contents, fuel, progress, and
-recipe, or a list when multiple targets are selected. Target actions use the
-active robot (the last robot selected): collect output, withdraw a chosen item
-from storage, deposit from its carried items, or send it to mine/take/put.
-Hubs and chests show their shared storage capacity instead of processing state.
+object. The robot selection view and multiple robots selection view pin the
+selected robots as working (they ignore separation) or resume/stop wandering.
+They show the held item, the separate inventory, and the current executor
+action. A selected robot displays its scan radius on the map; selecting the hub
+shows its larger 40-tile scan field. Structure and ore selection views are
+informational: they show buffers, storage contents, fuel, progress, recipe, and
+plan progress. Right-click a structure with robots selected to send every
+selected robot there; each robot carrying items tries to put them into that
+structure, while empty robots just move into range. Use scripts for building,
+supplying, and construction.
+
+When exactly one empty robot right-clicks a hub, chest, plan, furnace,
+assembler, or another structure with takeable items, the robot walks there and
+the robot selection view becomes the **take interaction view**. It lists the
+items the take command can withdraw: storage contents, plan input, or producer
+output. Clicking one sends a take order. The view closes when the robot cannot
+carry more, the items are gone, the robot leaves range, or the selection
+changes.
 
 ## Economy
 
@@ -92,43 +102,41 @@ Hubs and chests show their shared storage capacity instead of processing state.
   copper wire, circuit. Every item lives in a robot's holding slot, its separate
   inventory, or a structure's input, output, or fuel buffer. There is no player
   inventory and no ground storage.
-- **Resources.** Iron, copper, and coal form 1-7 hex veins that block movement
-  and most building placement; drills are the exception and sit on the vein.
-  Node size scales with distance from the starting hub: single-hex nodes nearby,
-  growing to seven-hex nodes at the map edge. Each hex adds 200 capacity. A vein
-  starts full, regenerates slowly while it still has ore, and disappears forever
-  when depleted. Drills mine the vein under them and stop when it is exhausted.
-  Robots mine from an entirely free hex beside the vein. A multi-hex vein is one
-  selectable object: clicking any covered hex highlights the whole vein. Full
-  hexagonal veins render as one larger turned hexagon; other shapes render as
+- **Resources.** Iron, copper, and coal form 1-7 tile veins that block movement
+  and building placement. Node size scales with distance from the starting hub:
+  single-tile nodes nearby, growing to seven-tile nodes at the map edge. Each
+  tile adds 200 capacity. A vein starts full, regenerates slowly while it still
+  has ore, and disappears forever when depleted. Robots mine from an entirely
+  free square beside the vein. A multi-tile vein is one
+  selectable object: clicking any covered tile highlights the whole vein. Full
+  square veins render as one larger square; other shapes render as
   one connected mass with no internal grid lines.
-- **Structures.** The fixed starting hub (7 hexes, 600 storage), drill (3 iron
-  plate), furnace (6 iron plate), assembler (8 iron plate + 4 iron gear +
-  2 circuit), chest (4 iron plate, 200 storage). Every structure tile blocks
+- **Structures.** The fixed starting hub (3×3 tiles, 600 storage), furnace (6
+  iron plate), assembler (8 iron plate + 4 iron gear + 2 circuit), chest (4 iron
+  plate, 200 storage). Every structure tile blocks
   pathfinding and robot movement; the hub cannot be built or deconstructed. A
-  robot uses a structure from an entirely free neighbouring hex within one hex
-  step of its nearest hex centre, so a
-  single-hex structure has six approach hexes, but its one busy flag allows
-  only one robot to interact at a time; the others wait. Multi-hex structures
-  are one selectable object: clicking any covered hex targets the structure.
-  A full hexagonal footprint renders as one larger turned hexagon with no
+  robot uses a structure from an entirely free neighbouring square within one
+  square step of its nearest covered centre, so a
+  single-tile structure has eight approach squares, but its one busy flag
+  allows only one robot to interact at a time; the others wait. Multi-tile
+  structures are one selectable object: clicking any covered tile targets the
+  structure. A full square footprint renders as one larger square with no
   internal grid lines; other footprints render as one connected mass.
-- **Busy and interaction time.** Each structure or ore hex has its own busy
-  flag. One robot interacts at a time; other robots wait or use another hex of
-  the same multi-hex structure. Mining takes 3s, taking 2s, putting 1s,
+- **Busy and interaction time.** Each structure or ore tile has its own busy
+  flag. One robot interacts at a time; other robots wait or use another tile of
+  the same multi-tile structure. Mining takes 3s, taking 2s, putting 1s,
   constructing 2s, and building 1s, with a 0.2s floor. Robots expose `ctx.busy`
   and scan hits expose `data.busy`.
-- **Construction plans.** Placing a structure creates a plan, not a finished
+- **Construction plans.** `ctx.build(kind, point)` places a plan, not a finished
   building. Plans occupy their tile, block other plans, and accept only the
   exact build-cost items up to their recipe amounts. Once every material is
-  delivered, any robot in range can finish the plan; the stored materials are
-  consumed and the building starts working. Robot `ctx.build(kind, point)` also
-  places a plan, while `ctx.construct(id)` finishes a supplied one.
+  delivered, `ctx.construct(id)` finishes the plan; the stored materials are
+  consumed and the building starts working.
 - **Recipes.** Furnace: iron/copper ore → plate. Assembler: iron gear, copper
   wire, circuit. Assemblers fix their recipe at build time. Producers keep their
   output in a capped buffer and pause when it is full; items never spill onto
   the ground.
-- **Fuel.** Coal is 10 fuel units. Drills and furnaces consume 1 fuel per craft;
+- **Fuel.** Coal is 10 fuel units. Furnaces consume 1 fuel per craft;
   assemblers do not burn fuel. Coal goes to the fuel slot automatically.
 - **Crafting.** There is no player crafting. Robots hand-craft through
   `ctx.craft(recipe)`, and assemblers automate their installed recipe. A robot
@@ -137,17 +145,14 @@ Hubs and chests show their shared storage capacity instead of processing state.
   inputs, and the product ends up in its holding slot. Multi-unit recipes put
   the overflow into inventory if there is room. Hand-crafting ignores station
   and fuel requirements; assemblers remain the automated option.
-- **Deconstruction.** Deconstructing a finished structure refunds its build
-  cost into the selected robot but destroys every stored input, output, and
-  fuel unit. Cancelling a plan destroys all materials already delivered to it.
-  If the selected robot cannot hold a finished structure's refund, it stays
-  intact.
+- **Deconstruction.** There is no deconstruction command. Finished structures
+  stay in place with their stored input, output, and fuel.
 - **Robots.** A new robot costs 8 iron plate, 4 iron gear, 1 circuit, and
-  2 copper wire. The build tool pays from selected robot cargo; `ctx.build(
-  "robot", point)` pays from the building robot's cargo. New robots start idle
-  with their own blank script, ready to be selected and programmed. Each new
-  robot takes the first free human name from a fixed list (three female and
-  three male per initial); names can be changed in the inspector.
+  2 copper wire. `ctx.build("robot", point)` pays from the building robot's
+  cargo. New robots start idle with their own blank script, ready to be selected
+  and programmed. Each new robot takes the first free human name from a fixed
+  list (three female and three male per initial); names can be changed in the
+  inspector.
 - **Holding and inventory.** Every robot has one holding slot and a separate
   inventory. The base chassis has **zero inventory spaces**: inventory space is
   an upgrade module, not a base stat. Picking up a new item automatically stows
@@ -155,17 +160,19 @@ Hubs and chests show their shared storage capacity instead of processing state.
   pickup fails. The held item is drawn ahead of the robot in its movement
   direction and shown in the inspector. Saving and loading preserves the holding slot, inventory, and
   installed spaces.
-- **Starting kit.** 40 coal, 30 iron ore, 15 copper ore, 24 iron plate, 12
-  copper plate, 10 iron gear, 4 copper wire, and 3 circuit, stored in the
-  central hub. The three robots spawn on the ring around it. With one holding
-  slot each, use the storage withdraw buttons to pull exactly the items needed;
-  a general collect fills only the free slots.
+- **Starting state.** New games start with an empty nine-tile hub and three
+  robots on the ring around it. The first plates come from mining iron ore and
+  hand-crafting with `ctx.craft`. Once a structure holds items, right-clicking it
+  with one empty robot opens the take interaction view; with items in hand,
+  right-click the same structure to unload. Scripts use `ctx.take` and `ctx.put`
+  for exact amounts.
 
 ## Balance
 
-The starting kit in the hub is unchanged, but the base robots can carry only one
-item each, so the whole kit no longer fits into the starting crew at once.
-Withdrawing specific items from the hub is the intended early-game rhythm.
+New games start with an empty hub, so the first iron plates are mined and
+hand-crafted one at a time. The base robots can carry only one item each.
+Right-clicking a stocked structure with one empty robot opens the take
+interaction view; scripts can move exact amounts with `ctx.take` and `ctx.put`.
 Inventory modules are the upgrade path for larger loads; the module item and
 installation UI are not in this build yet, so treat the current build order as
 work in progress. The second robot still needs a working plate/gear/circuit
@@ -173,31 +180,32 @@ line, which is the intended mid-game goal.
 
 | Item | Cost |
 |---|---|
-| Drill | 3 iron plate |
 | Furnace | 6 iron plate |
 | Assembler | 8 iron plate, 4 iron gear, 2 circuit |
 | Chest | 4 iron plate |
 | Robot | 8 iron plate, 4 iron gear, 1 circuit, 2 copper wire |
 
-Coal is 10 fuel units. Drills and furnaces burn one unit per craft; assemblers
-do not burn fuel. Ore is finite: each vein hex adds 200 capacity, and a fully
-depleted vein is removed for good.
+Coal is 10 fuel units. Furnaces burn one unit per craft; assemblers do not burn
+fuel. Ore is finite: each vein tile adds 200 capacity, and a fully depleted vein
+is removed for good.
 
 ## Executor
 
 Robot orders carry a target identity, progress, and done/failed reason. A
 different target preempts the current action; re-issuing the same target
 preserves progress. Script intents are atomic: they never walk toward their
-target. If the robot is not standing in an entirely free hex next to the
-target and within one hex step of its nearest hex centre, the intent fails
-immediately with "out of range"; the script must move
+target. If the robot is not standing in an entirely free square next to the
+target and within one square step of its nearest covered centre, the intent
+fails immediately with "out of range"; the script must move
 first.
 
-Manual right-click orders are contextual: storage is loaded or unloaded, other
-structures are approached, ore is mined, and empty ground is a move. Context
-actions walk to a free adjacent hex first and then finish the task; if the
-target hex is busy, the robot waits for it to free up. Working
-robots are immovable, and actions are visible in the info view.
+Manual right-click orders are contextual: ore is mined, every selected robot
+walks to a structure, robots carrying items try to put them, and empty robots
+move into range; empty ground is a move. One empty robot reaching a structure
+with takeable items opens the take interaction view. Context actions walk to a
+free adjacent square first and then finish the task; if the target tile is busy,
+the robot waits for it to free up. Working
+robots are immovable, and actions are visible in the information view.
 
 ## Scripting
 
@@ -208,22 +216,30 @@ its own module instance; two robots running the same source never share state.
 
 The API is deliberately primitive: `scan(kind)`, `carrying()`, `has(item, n)`,
 `isInRange`, `distanceTo`, `moveTo`, `mine`, `put`, `take`, `build`, `construct`,
-`craft`, `check`, `wait`, `log`, `random`, `busy`, `time`, and `memory`.
+`stop`, `craft`, `error`, `check`, `wait`, `log`, `random`, `busy`, `time`, and
+`memory`.
 `ctx.carrying()` returns the item in the holding slot or null; `ctx.has` counts
 the holding slot plus inventory. `moveTo` and scan positions are exact
-points; robots stop anywhere. `isInRange` means an entirely free neighbouring
-hex within one hex step of the object's nearest hex centre, and
-`build` uses the hex containing its point argument. `ctx.busy` and each scan
-hit's `data.busy` show interaction locks. `build` accepts structures
-and `"robot"`. The
-script chooses targets and timing; the executor runs one intent per robot and
-preserves progress when the same intent is returned again. `ctx.log(value)`
+points; robots stop anywhere, and integer coordinates are square centres.
+`isInRange(point)` means an entirely free neighbouring square within one square
+step of that point's centre, and `build` uses the square containing its point
+argument. `put` can omit the item to offer
+every carried item the target accepts, and can omit the count to offer them
+all. `ctx.stop(id, message?)` stops another robot in range, clearing its path
+and current action and writing a timestamped line to its log that names the
+stopping robot and the optional message. `ctx.error(message)` halts the calling
+robot with that message; the hub selection view lists every robot stopped by an
+error and centres the camera on the one you click. `ctx.busy` and each scan hit's
+`data.busy` show interaction locks. `build`
+accepts structures and `"robot"`. The script chooses targets and timing; the
+executor runs one intent per robot and preserves progress when the same intent
+is returned again. `ctx.log(value)`
 accepts any value: strings print as-is, other values print as indented JSON,
 and every line is prefixed with the simulation time. Every script-visible object
 also has an informative `toString()` that renders its properties as compact
 JSON, with cycle markers for circular references. `ctx.scan("iron_vein")`
 returns one hit per ore structure; `data.amount` is the current ore and
-`data.max` is its capacity, while `pos` is the nearest vein hex. The hub
+`data.max` is its capacity, while `pos` is the nearest vein tile. The hub
 projects a 40-tile scan field: while a robot stands inside it, scan also
 returns everything in that field, and when the robot's own 16-tile disc is
 wholly inside it the hub field alone is queried. `ctx.scan("plan")` returns
@@ -231,13 +247,16 @@ construction plans; `data.kind` names the planned building, and `data.required`
 / `data.stored` show the exact build cost and the materials delivered so far.
 
 Only a Running script is polled for intents. Run starts polling the selected
-robot's file, and Stop halts it. The header's Format button rewrites the current
-buffer through the TypeScript document formatter with two-space indentation.
-Editing the file stops a running script immediately, releasing its current
-action; press Run to compile and start the edited source. A manual move or tool
-order sets that robot to Controlled and stops the script; when the order finishes
-the robot becomes Stopped. It does not resume automatically. The status dot is
-green while Running, red while Stopped, and yellow while Controlled.
+robot's file, and Stop halts it. The header's Format button, or Alt+Shift+F
+while the editor is focused, rewrites the current buffer through the TypeScript
+document formatter with two-space indentation. The editor inserts a literal tab
+rendered two columns wide, and hovering a function or property shows its
+signature and documentation. Editing the file stops a running script
+immediately, releasing its current action; press Run to compile and start the
+edited source. A manual move or tool action sets that robot to Controlled and
+stops the script; when the action finishes the robot becomes Stopped. It does
+not resume automatically. The status dot is green while Running, red while
+Stopped, and yellow while Controlled.
 
 `ctx.check(intent)` returns `{ ok, possible, reason }` using the same range,
 material, hand, capacity, target-busy, and plan rules as the executor, without
@@ -252,7 +271,7 @@ completions from the API contract (including `ctx.` members), and a function
 outline. Run compiles the
 buffer, resets top-level state, preserves memory, and starts it. Saved programs
 live in a local library and can be loaded into the editor or run directly on the
-selected robot. The info view shows the file name, run status, error line, recent
+selected robot. The robot selection view shows the file name, run status, error line, recent
 logs, a memory snapshot, and a rename field.
 
 Safety is structural rather than a name blocklist:
@@ -276,9 +295,10 @@ limits, determinism, and module semantics.
 
 ## Missions, saves, and settings
 
-Five missions teach the hand-play loop in order: fuel a drill, smelt a plate,
-run a robot script, build an assembler, and grow the swarm. Each mission has a
-hint and captures a checkpoint when it starts; retry restores that snapshot.
+Five missions teach the loop in order: build a furnace with a script, smelt a
+plate, run a robot script, build an assembler, and grow the swarm. Each mission
+has a hint and captures a checkpoint when it starts; retry restores that
+snapshot.
 
 The simulation can be captured as a versioned JSON document: seed, tick, ore
 structures, structures, every robot's position/holding/inventory/path/action, script
@@ -294,12 +314,12 @@ autosave. The keybind reference lives in the same panel.
 
 ```
 src/
-  content/   JSON items/recipes/structures/starting kit + validator
+  content/   JSON items/recipes/structures + validator
   sim/       worker: terrain, robots, spatial hash, A*, economy, executor
   vm/        TypeScript validator, interpreter, sandbox values, built-ins
   lang/      TypeScript language-service worker + main-thread client
   render/    Pixi chunks, structures, ghost, camera, interpolation, minimap
-  ui/        React world view, selection-driven info view, recipes, missions
+  ui/        React world view, selection views, recipes, missions
   save/      versioned save schema and IndexedDB storage
   client.ts  main-thread glue: worker <-> scene <-> React
 docs/        design documents
@@ -316,10 +336,9 @@ sim worker                               main thread
   structures -> resources -> crafting
   postMessage(snapshot + state + scripts, [transferables])
         ───────────────────────────────▶  interpolate at 60 fps (Pixi)
-                                          React HUD, info view, minimap
-        ◀───────────────────────────────  orders: move/work/wander/mine/take/
-                                          put/build/construct/place/deconstruct/
-                                          collect/deposit/run/stop/write/watch/rename
+                                          React HUD, information view, minimap
+        ◀───────────────────────────────  orders: move/work/wander/mine/context/
+                                          run/stop/write/watch/rename
 
 lang worker
   real TypeScript parser + checker over virtual lib/api/script files
@@ -329,9 +348,9 @@ lang worker
 - **Fixed timestep.** Every tick is 50 ms and identical. Speed multiplies how
   many ticks run, never the tick size, so 1× and 4× reach the same state at the
   same tick.
-- **Chunked terrain.** The map is 16 chunks of 32×32 flat-top hexes. Blocking is
-  a hex lookup; the renderer culls chunks outside the viewport and draws each
-  chunk as a pre-rendered half-resolution hex texture.
+- **Chunked terrain.** The map is 16 chunks of 32×32 square tiles. Blocking is
+  a tile lookup; the renderer culls chunks outside the viewport and draws each
+  chunk as a pre-rendered half-resolution square texture.
 - **Columnar robots.** Positions, states, goals, paths, holding slots,
   inventories, and action fields
   live in parallel typed arrays. Robot sprites match the 0.3-tile collision
@@ -343,13 +362,13 @@ lang worker
   compress and flow instead of stopping dead. Repulsion that pushes directly
   against the chosen route is discarded, so a crowd cannot cancel forward
   progress. Movement targets are exact points; A* remains an internal route
-  planner around blocked hexes, and robots skip waypoints instead of snapping
+  planner around blocked tiles, and robots skip waypoints instead of snapping
   onto them.
-- **Hex A* + cache.** Six-connected flat-top hexes with hex-distance heuristic
+- **Square A* + cache.** Eight-connected square tiles with an octile heuristic
   and `(f, h, node)` tie-breaking. Structures feed a blocking predicate and a
   path cache version. Eight searches run per tick. Movement ignores the waypoint
   chain whenever the final goal is in a clear straight line: robots steer
-  directly at the target and only follow hex waypoints to get around an
+  directly at the target and only follow tile waypoints to get around an
   obstacle.
 - **Interpolation.** The renderer blends the previous and newest snapshot, which
   lags one tick but never stutters.
@@ -391,13 +410,12 @@ lang worker
 ## M5 checklist
 
 - [x] Robot build cost paid from cargo (`ctx.build("robot", tile)`)
-- [x] Player build tool can place a robot from selected robot cargo
 - [x] New robots spawn idle with their own blank script
 - [x] Run a saved program on the selected robot
 - [x] Local program library (localStorage)
 - [x] Robot renaming and memory viewer
 - [x] Economy tuned so the first robot is an early goal and the second needs a working plate/gear/circuit line
-- [x] Unit and e2e coverage for robot production
+- [x] Unit coverage for scripted robot production
 
 ## M4 checklist
 

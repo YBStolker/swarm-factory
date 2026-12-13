@@ -14,12 +14,17 @@ import {
   STRUCTURE_DEFS,
   STRUCTURE_DEFS_BY_KIND,
   TAKE_TICKS,
+  addItem,
   buildCost,
   canAfford,
   emptyInventory,
+  inventoryCount,
   isStorageKind,
+  itemCount,
   payCost,
+  removeItem,
   type BuildKind,
+  type Inventory,
   type ItemKind,
   type RecipeId,
   type ResourceKind,
@@ -95,7 +100,7 @@ const CROWD_SLOW = 1.1;
 const SQUISH_SMOOTHING = 0.55;
 const WANDER_RETRY_TICKS = 30;
 const ARRIVE_EPSILON = 0.0001;
-/** One hex step, with a tiny tolerance for floating-point centre distances. */
+/** One square step, with a tiny tolerance for floating-point centre distances. */
 const INTERACT_RANGE_SQ = HEX_STEP * HEX_STEP + 1e-6;
 const ORE_PER_TILE = 200;
 const ORE_REGEN_TICKS = 100;
@@ -103,7 +108,7 @@ const MAX_ORE_TILES = 7;
 
 /**
  * Player commands. `move` and `context` carry exact world points; the
- * tile-targeted orders carry logical hex coordinates.
+ * tile-targeted orders carry logical square coordinates.
  */
 export type Order =
   | { kind: "move"; ids: readonly number[]; x: number; y: number }
@@ -182,18 +187,18 @@ export interface Structure {
   x: number;
   y: number;
   rotation: number;
-  input: number[];
-  output: number[];
+  input: Inventory;
+  output: Inventory;
   fuel: number;
   progress: number;
   recipe: RecipeId | null;
   /** True until a robot completes the construction plan. */
   plan: boolean;
-  /** Every logical hex covered by the structure; the hub covers seven. */
+  /** Every logical tile covered by the structure; the hub covers nine. */
   tiles: Array<{ x: number; y: number }>;
 }
 
-/** A finite, regenerating ore structure covering one to seven hexes. */
+/** A finite, regenerating ore structure covering one to seven square tiles. */
 export interface OreVein {
   id: number;
   kind: ResourceKind;
@@ -271,7 +276,7 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
     terrain.set(tile.x, tile.y, GRASS);
   }
   const hub = addStructure(world, "hub", hubX, hubY, 0);
-  hub.input = [...STARTING_KIT];
+  hub.input = STARTING_KIT.map((entry) => ({ ...entry }));
 
   const spawnCandidates = spawnTiles.slice();
   const spawnKeys = new Set(spawnTiles.map((tile) => tile.y * MAP_W + tile.x));
@@ -315,7 +320,7 @@ export function createWorld(seed: number, robotCount = STARTING_ROBOTS): World {
   return world;
 }
 
-/** Groups connected ore tiles into deterministic 1-7 hex veins. */
+/** Groups connected ore tiles into deterministic 1-7 tile veins. */
 function buildOreVeins(terrain: Terrain): {
   ores: OreVein[];
   oreAt: Map<number, OreVein>;
@@ -389,7 +394,7 @@ function buildOreVeins(terrain: Terrain): {
   return { ores, oreAt, nextOreId };
 }
 
-/** Every free tile just outside a connected group of hexes. */
+/** Every free tile just outside a connected group of tiles. */
 function perimeterTiles(
   tiles: readonly { x: number; y: number }[]
 ): Array<{ x: number; y: number }> {
@@ -554,7 +559,7 @@ export function applyOrders(world: World): void {
   }
 }
 
-/** Moves one robot to an exact point, routing around blocked hexes. */
+/** Moves one robot to an exact point, routing around blocked tiles. */
 function moveRobotTo(
   world: World,
   id: number,
@@ -575,8 +580,8 @@ function moveRobotTo(
 }
 
 /**
- * Resolves one right-click for one robot: load or unload a storage structure,
- * approach any other structure, mine ore, or move to the clicked point.
+ * Resolves one right-click for one robot: put cargo into a structure, approach
+ * a structure when empty, mine ore, or move to the clicked point.
  */
 function applyContextOrder(
   world: World,
@@ -587,24 +592,23 @@ function applyContextOrder(
 ): void {
   const tile = hexTileAt(x, y);
   const structure = structureAt(world, tile.x, tile.y);
-  if (structure !== null && isStorageKind(structure.kind)) {
-    const carrying = world.robots.cargoCount(id) > 0;
-    setAction(
-      world,
-      id,
-      carrying ? ACTION_PUT : ACTION_TAKE,
-      structure.x,
-      structure.y,
-      255,
-      { structure: undefined },
-      0,
-      true,
-      claimed
-    );
-    return;
-  }
   if (structure !== null) {
-    moveRobotTo(world, id, x, y, claimed);
+    if (world.robots.cargoCount(id) > 0) {
+      setAction(
+        world,
+        id,
+        ACTION_PUT,
+        structure.x,
+        structure.y,
+        255,
+        { structure: undefined },
+        0,
+        true,
+        claimed
+      );
+    } else {
+      moveRobotTo(world, id, x, y, claimed);
+    }
     return;
   }
   if (resourceAmount(world, tile.x, tile.y) > 0) {
@@ -797,6 +801,19 @@ export function checkIntent(
     }
     return possibleResult;
   }
+  if (intent.kind === "stop") {
+    if (!isRobot(world.robots, intent.target) || intent.target === id) {
+      return failedCheck("no target");
+    }
+    const targetTile = hexTileAt(
+      world.robots.x[intent.target],
+      world.robots.y[intent.target]
+    );
+    if (!inRangeAt(world, id, targetTile.x, targetTile.y)) {
+      return failedCheck("out of range");
+    }
+    return possibleResult;
+  }
 
   const structure = structureAt(world, intent.x, intent.y);
   if (structure === null) {
@@ -844,7 +861,7 @@ export function checkIntent(
     if (requestedIndex >= 0 && itemIndex !== requestedIndex) {
       continue;
     }
-    if (withdrawableCount(structure, itemIndex) > 0) {
+    if (withdrawableCount(structure, ITEM_KINDS[itemIndex]) > 0) {
       return possibleResult;
     }
   }
@@ -982,7 +999,7 @@ function startWork(world: World, id: number): boolean {
     robots.actionTargetY[id]
   );
   if (actionNeedsTile(action) && tile === null) {
-    // Wait in place for the busy hex to free up. Pinning the robot keeps its
+    // Wait in place for the busy tile to free up. Pinning the robot keeps its
     // approach slot from being pushed away by the crowd.
     robots.working[id] = 1;
     robots.state[id] = STATE_WORKING;
@@ -1071,6 +1088,10 @@ function runScripts(world: World): void {
     if (!isRobot(world.robots, entry.id)) {
       continue;
     }
+    // A lower-id robot may have stopped this one earlier in the same tick.
+    if (world.script.statusOf(entry.id) !== "running") {
+      continue;
+    }
     acted.add(entry.id);
     world.scriptAction.add(entry.id);
     applyScriptIntent(world, entry.id, entry.intent.op);
@@ -1149,6 +1170,14 @@ function applyScriptIntent(
       255,
       { structure: undefined }
     );
+    return;
+  }
+  if (intent.kind === "stop") {
+    haltRobot(world, id);
+    const problem = stopRobot(world, id, intent.target, intent.message);
+    if (problem !== REASON_NONE) {
+      setActionFailure(world, id, problem);
+    }
     return;
   }
   if (intent.kind === "put" || intent.kind === "take") {
@@ -1246,13 +1275,59 @@ function setScriptMove(world: World, id: number, x: number, y: number): void {
 /** Stops a scripted robot after its script returns null. */
 function clearScriptAction(world: World, id: number): void {
   world.scriptAction.delete(id);
+  haltRobot(world, id);
+}
+
+/**
+ * Clears a robot's path, current action, and manual work modes. Shared by
+ * stopping another robot and by the stopping robot's own intent.
+ */
+function haltRobot(world: World, id: number): void {
   const robots = world.robots;
   robots.clearPath(id);
   robots.clearAction(id);
   robots.pinned[id] = 0;
   robots.working[id] = 0;
   robots.wander[id] = 0;
+  robots.waitTicks[id] = 0;
   robots.state[id] = STATE_IDLE;
+  world.actionExtra.delete(id);
+}
+
+/**
+ * Stops another robot in interaction range and records who did it. Returns a
+ * failure reason without changing the target when it is invalid or too far.
+ */
+function stopRobot(
+  world: World,
+  actorId: number,
+  targetId: number,
+  message: string | null
+): number {
+  const robots = world.robots;
+  if (!isRobot(robots, targetId) || targetId === actorId) {
+    return REASON_NO_TARGET;
+  }
+  const tile = hexTileAt(robots.x[targetId], robots.y[targetId]);
+  if (!inRangeAt(world, actorId, tile.x, tile.y)) {
+    return REASON_OUT_OF_RANGE;
+  }
+  if (world.script.statusOf(targetId) === "stopped") {
+    return REASON_NONE;
+  }
+
+  world.script.stop(targetId);
+  world.scriptAction.delete(targetId);
+  haltRobot(world, targetId);
+
+  const actor = world.script.nameOf(actorId);
+  const text = message === null ? "" : message.trim().slice(0, 200);
+  const suffix = text === "" ? "" : `: ${text}`;
+  world.script.notice(
+    targetId,
+    `[${(world.time / 1000).toFixed(1)}s] ${actor} stopped you${suffix}`
+  );
+  return REASON_NONE;
 }
 
 /** Advances approach and work phases for every robot. */
@@ -1518,7 +1593,7 @@ function runActionWork(world: World, id: number): void {
         break;
       }
       const item = ITEM_KINDS[index];
-      const available = withdrawableCount(structure, index);
+      const available = withdrawableCount(structure, item);
       if (available <= 0) {
         continue;
       }
@@ -1636,7 +1711,7 @@ function moveRobots(world: World): void {
         finalTarget = true;
       } else {
         // Skip waypoints already within one step instead of snapping onto
-        // them. Robots then flow past hex centres instead of piling up there.
+        // them. Robots then flow past square centres instead of piling up there.
         while (robots.pathIndex[id] < robots.pathLength[id]) {
           const wx = robots.waypointX(id);
           const wy = robots.waypointY(id);
@@ -1915,7 +1990,7 @@ function wanderGoal(world: World, id: number): { x: number; y: number } {
   return best;
 }
 
-/** Advances drills, furnaces, and assemblers. */
+/** Advances furnaces and assemblers. */
 function updateStructures(world: World): void {
   for (const structure of world.structures) {
     if (structure.plan) {
@@ -1926,43 +2001,17 @@ function updateStructures(world: World): void {
       continue;
     }
 
-    if (structure.kind === "drill") {
-      const resourceKind = resourceKindAt(world.terrain, structure.x, structure.y);
-      const amount = resourceAmount(world, structure.x, structure.y);
-      if (
-        resourceKind === null ||
-        amount <= 0 ||
-        structure.fuel < definition.fuelPerCraft ||
-        totalItems(structure.output) >= definition.outputCap
-      ) {
-        structure.progress = 0;
-        continue;
-      }
-
-      structure.progress += 1 / definition.ticks;
-      if (structure.progress < 1) {
-        continue;
-      }
-      structure.progress = 0;
-      const item = RESOURCE_ITEM[resourceKind];
-      const index = ITEM_INDEX[item];
-      structure.output[index] += 1;
-      structure.fuel -= definition.fuelPerCraft;
-      setResourceAmount(world, structure.x, structure.y, amount - 1);
-      continue;
-    }
-
     if (structure.kind === "furnace") {
       const recipe =
-        structure.input[ITEM_INDEX.iron_ore] > 0
+        itemCount(structure.input, "iron_ore") > 0
           ? RECIPES_BY_ID.iron_plate
-          : structure.input[ITEM_INDEX.copper_ore] > 0
+          : itemCount(structure.input, "copper_ore") > 0
             ? RECIPES_BY_ID.copper_plate
             : null;
       if (
         recipe === null ||
         structure.fuel < recipe.fuel ||
-        totalItems(structure.output) >= definition.outputCap
+        inventoryCount(structure.output) >= definition.outputCap
       ) {
         structure.progress = 0;
         continue;
@@ -1971,7 +2020,7 @@ function updateStructures(world: World): void {
       if (structure.progress < 1) {
         continue;
       }
-      const inputTotal = totalItems(structure.input);
+      const inputTotal = inventoryCount(structure.input);
       if (inputTotal < 1) {
         structure.progress = 0;
         continue;
@@ -1983,7 +2032,7 @@ function updateStructures(world: World): void {
       }
       payCost(structure.input, input);
       structure.fuel -= recipe.fuel;
-      structure.output[ITEM_INDEX[recipe.output]] += recipe.outputCount;
+      addItem(structure.output, recipe.output, recipe.outputCount);
       structure.progress = 0;
       continue;
     }
@@ -1992,7 +2041,8 @@ function updateStructures(world: World): void {
       const recipe = RECIPES_BY_ID[structure.recipe];
       if (
         recipe === undefined ||
-        totalItems(structure.output) + recipe.outputCount > definition.outputCap ||
+        inventoryCount(structure.output) + recipe.outputCount >
+          definition.outputCap ||
         !canAfford(structure.input, recipe.inputs)
       ) {
         structure.progress = 0;
@@ -2003,7 +2053,7 @@ function updateStructures(world: World): void {
         continue;
       }
       payCost(structure.input, recipe.inputs);
-      structure.output[ITEM_INDEX[recipe.output]] += recipe.outputCount;
+      addItem(structure.output, recipe.output, recipe.outputCount);
       structure.progress = 0;
     }
   }
@@ -2059,12 +2109,12 @@ function selectionRobots(world: World, ids: readonly number[]): number[] {
   return result;
 }
 
-/** Sums the cargo of the selected robots into one inventory array. */
-function selectionInventory(world: World, ids: readonly number[]): number[] {
+/** Sums the cargo of the selected robots into one sparse inventory. */
+function selectionInventory(world: World, ids: readonly number[]): Inventory {
   const total = emptyInventory();
   for (const id of ids) {
-    for (let index = 0; index < ITEM_COUNT; index += 1) {
-      total[index] += world.robots.carried(id, ITEM_KINDS[index]);
+    for (const item of ITEM_KINDS) {
+      addItem(total, item, world.robots.carried(id, item));
     }
   }
   return total;
@@ -2172,11 +2222,11 @@ function addStructure(
 }
 
 /** Build-cost item counts for a planned structure. */
-function planRequirements(kind: StructureKind): number[] {
+function planRequirements(kind: StructureKind): Inventory {
   const required = emptyInventory();
   const cost = STRUCTURE_DEFS_BY_KIND[kind].cost;
   for (const item of ITEM_KINDS) {
-    required[ITEM_INDEX[item]] = cost[item] ?? 0;
+    addItem(required, item, cost[item] ?? 0);
   }
   return required;
 }
@@ -2186,16 +2236,13 @@ function planComplete(structure: Structure): boolean {
   if (!structure.plan) {
     return true;
   }
-  const required = planRequirements(structure.kind);
-  for (let index = 0; index < ITEM_COUNT; index += 1) {
-    if (structure.input[index] < required[index]) {
-      return false;
-    }
-  }
-  return true;
+  return canAfford(
+    structure.input,
+    STRUCTURE_DEFS_BY_KIND[structure.kind].cost
+  );
 }
 
-/** Returns the logical hexes occupied by one structure. */
+/** Returns the logical tiles occupied by one structure. */
 function structureFootprint(
   kind: StructureKind,
   x: number,
@@ -2253,9 +2300,9 @@ function deconstructStructure(
   const returned = emptyInventory();
   const cost = STRUCTURE_DEFS_BY_KIND[structure.kind].cost;
   for (const item of ITEM_KINDS) {
-    returned[ITEM_INDEX[item]] = cost[item] ?? 0;
+    addItem(returned, item, cost[item] ?? 0);
   }
-  const total = returned.reduce((sum, count) => sum + count, 0);
+  const total = inventoryCount(returned);
   const space = selected.reduce(
     (sum, id) => sum + world.robots.cargoSpace(id),
     0
@@ -2267,7 +2314,7 @@ function deconstructStructure(
 
   removeStructure(world, structure);
   for (const item of ITEM_KINDS) {
-    addToSelection(world, selected, item, returned[ITEM_INDEX[item]]);
+    addToSelection(world, selected, item, itemCount(returned, item));
   }
   setNotice(world, `${structure.kind} deconstructed; stored contents lost`);
 }
@@ -2281,7 +2328,7 @@ function removeStructure(world: World, structure: Structure): void {
   blockPathCache(world);
 }
 
-/** Storage containers adjacent to the robot's free hex. */
+/** Storage containers adjacent to the robot's free square. */
 function craftContainers(world: World, id: number): Structure[] {
   const robots = world.robots;
   const tile = hexTileAt(robots.x[id], robots.y[id]);
@@ -2311,7 +2358,7 @@ function craftAvailable(
 ): number {
   let total = world.robots.carried(id, item);
   for (const container of containers) {
-    total += container.input[ITEM_INDEX[item]];
+    total += itemCount(container.input, item);
   }
   return total;
 }
@@ -2373,8 +2420,8 @@ function commitRobotCraft(
       if (needed <= 0) {
         break;
       }
-      const taken = Math.min(container.input[index], needed);
-      container.input[index] -= taken;
+      const taken = Math.min(itemCount(container.input, item), needed);
+      removeItem(container.input, item, taken);
       needed -= taken;
     }
     if (needed > 0) {
@@ -2412,12 +2459,16 @@ function collectAt(
     if (requestedItem !== undefined && item !== requestedItem) {
       continue;
     }
-    const index = ITEM_INDEX[item];
     const source = isStorageKind(structure.kind)
       ? structure.input
       : structure.output;
-    const stored = addToSelection(world, selected, item, source[index]);
-    source[index] -= stored;
+    const stored = addToSelection(
+      world,
+      selected,
+      item,
+      itemCount(source, item)
+    );
+    removeItem(source, item, stored);
     moved += stored;
   }
   setNotice(
@@ -2449,7 +2500,7 @@ function depositPlayerItem(
     setNotice(world, "Select robots carrying the item");
     return;
   }
-  const available = selectionInventory(world, selected)[ITEM_INDEX[item]] ?? 0;
+  const available = itemCount(selectionInventory(world, selected), item);
   const amount = Math.min(available, Math.max(0, count));
   const moved = depositToStructure(structure, item, amount);
   if (moved <= 0) {
@@ -2463,15 +2514,15 @@ function depositPlayerItem(
 /** Returns how many units of one item a structure can accept right now. */
 function depositRoom(structure: Structure, item: ItemKind): number {
   const definition = STRUCTURE_DEFS_BY_KIND[structure.kind];
-  const index = ITEM_INDEX[item];
   if (structure.plan) {
-    return Math.max(0, planRequirements(structure.kind)[index] - structure.input[index]);
+    return Math.max(
+      0,
+      itemCount(planRequirements(structure.kind), item) -
+        itemCount(structure.input, item)
+    );
   }
   if (isStorageKind(structure.kind)) {
-    return Math.max(0, definition.capacity - totalItems(structure.input));
-  }
-  if (structure.kind === "drill" && item !== "coal") {
-    return 0;
+    return Math.max(0, definition.capacity - inventoryCount(structure.input));
   }
   if (
     structure.kind === "furnace" &&
@@ -2491,7 +2542,7 @@ function depositRoom(structure: Structure, item: ItemKind): number {
   if (item === "coal" && definition.fuelCap > 0) {
     return Math.floor(Math.max(0, definition.fuelCap - structure.fuel) / COAL_FUEL);
   }
-  return Math.max(0, definition.inputCap - totalItems(structure.input));
+  return Math.max(0, definition.inputCap - inventoryCount(structure.input));
 }
 
 /** Moves items into the correct buffer or fuel slot. */
@@ -2506,25 +2557,20 @@ function depositToStructure(
   }
 
   if (structure.plan) {
-    const required = planRequirements(structure.kind)[ITEM_INDEX[item]];
-    const index = ITEM_INDEX[item];
-    const room = Math.max(0, required - structure.input[index]);
+    const required = itemCount(planRequirements(structure.kind), item);
+    const room = Math.max(0, required - itemCount(structure.input, item));
     const moved = Math.min(count, room);
-    structure.input[index] += moved;
+    addItem(structure.input, item, moved);
     return moved;
   }
 
   if (isStorageKind(structure.kind)) {
-    const index = ITEM_INDEX[item];
-    const room = Math.max(0, definition.capacity - totalItems(structure.input));
+    const room = Math.max(0, definition.capacity - inventoryCount(structure.input));
     const moved = Math.min(count, room);
-    structure.input[index] += moved;
+    addItem(structure.input, item, moved);
     return moved;
   }
 
-  if (structure.kind === "drill" && item !== "coal") {
-    return 0;
-  }
   if (
     structure.kind === "furnace" &&
     item !== "iron_ore" &&
@@ -2548,21 +2594,21 @@ function depositToStructure(
     return moved;
   }
 
-  const index = ITEM_INDEX[item];
-  const room = Math.max(0, definition.inputCap - totalItems(structure.input));
+  const room = Math.max(0, definition.inputCap - inventoryCount(structure.input));
   const moved = Math.min(count, room);
-  structure.input[index] += moved;
+  addItem(structure.input, item, moved);
   return moved;
 }
 
 /** Returns the count a robot can withdraw from a structure. */
-function withdrawableCount(structure: Structure, index: number): number {
+function withdrawableCount(structure: Structure, item: ItemKind): number {
   if (structure.plan) {
-    return 0;
+    return itemCount(structure.input, item);
   }
-  return isStorageKind(structure.kind)
-    ? structure.input[index]
-    : structure.output[index];
+  const source = isStorageKind(structure.kind)
+    ? structure.input
+    : structure.output;
+  return itemCount(source, item);
 }
 
 /** Removes up to a count from the correct buffer. */
@@ -2571,12 +2617,13 @@ function withdrawFromStructure(
   item: ItemKind,
   count: number
 ): number {
-  const index = ITEM_INDEX[item];
-  const source = isStorageKind(structure.kind)
-    ? structure.input
-    : structure.output;
-  const moved = Math.min(source[index], Math.max(0, count));
-  source[index] -= moved;
+  const source =
+    structure.plan || isStorageKind(structure.kind)
+      ? structure.input
+      : structure.output;
+  const available = itemCount(source, item);
+  const moved = Math.min(available, Math.max(0, count));
+  removeItem(source, item, moved);
   return moved;
 }
 
@@ -2663,7 +2710,7 @@ function isAdjacentTile(
   );
 }
 
-/** True for actions that lock one target structure or ore hex. */
+/** True for actions that lock one target structure or ore tile. */
 function actionNeedsTile(action: number): boolean {
   return (
     action === ACTION_MINE ||
@@ -2674,9 +2721,9 @@ function actionNeedsTile(action: number): boolean {
 }
 
 /**
- * True when the robot centre is within exactly one hex step of the nearest
+ * True when the robot centre is within exactly one square step of the nearest
  * covered tile centre. This is the interaction range; adjacency alone would
- * also allow the far edge of a neighbouring hex.
+ * also allow the far edge of a neighbouring square.
  */
 function withinInteractionRange(
   world: World,
@@ -2698,7 +2745,7 @@ function withinInteractionRange(
 }
 
 /**
- * Picks the free structure or ore hex a robot will interact with. Mining uses
+ * Picks the free structure or ore tile a robot will interact with. Mining uses
  * the exact target ore tile; storage and construct actions use the nearest
  * covered tile adjacent to the robot that is not already busy.
  */
@@ -2756,7 +2803,8 @@ function interactionTile(
 }
 
 /**
- * True when another robot is in the hex or is already walking to it. A hex
+ * True when another robot is in the square or is already walking to it. A
+ * square
  * used to reach a structure belongs to exactly one robot at a time.
  */
 function occupiedByOther(
@@ -2784,7 +2832,7 @@ function occupiedByOther(
   return false;
 }
 
-/** Robot currently busy on one tile, or null when the hex is free. */
+/** Robot currently busy on one tile, or null when the square is free. */
 function tileBusyRobot(
   world: World,
   x: number,
@@ -2800,7 +2848,7 @@ function tileBusyRobot(
   return null;
 }
 
-/** True when another robot is interacting with the given hex. */
+/** True when another robot is interacting with the given tile. */
 export function isTileBusy(
   world: World,
   x: number,
@@ -2812,9 +2860,9 @@ export function isTileBusy(
 }
 
 /**
- * Finds the free hex nearest to the robot that touches the target and is not
- * claimed by another robot. Returns null when every adjacent hex is blocked or
- * taken, which is what limits a single-hex structure to six users.
+ * Finds the free square nearest to the robot that touches the target and is not
+ * claimed by another robot. Returns null when every adjacent square is blocked
+ * or taken, which is what limits a single-tile structure to eight users.
  */
 function nearestFreeSlot(
   world: World,
@@ -2859,7 +2907,7 @@ function nearestFreeSlot(
   return best;
 }
 
-/** Finds a free hex adjacent to a target for an action that needs one. */
+/** Finds a free square adjacent to a target for an action that needs one. */
 function approachSlot(
   world: World,
   id: number,
@@ -2872,7 +2920,7 @@ function approachSlot(
 
 /**
  * Resolves a move point. Structures and veins are approached from a free
- * adjacent hex; other blocked points fall back to the nearest free tile. An
+ * adjacent square; other blocked points fall back to the nearest free tile. An
  * open point is kept exactly, so robots can stop anywhere.
  */
 function resolveMoveDestination(
@@ -2902,7 +2950,7 @@ function resolveMoveDestination(
   return hexCenter(free.x, free.y);
 }
 
-/** Sets an exact destination and queues a route to its containing hex. */
+/** Sets an exact destination and queues a route to its containing square. */
 function setDestinationPoint(
   world: World,
   id: number,
@@ -2917,7 +2965,7 @@ function setDestinationPoint(
   requestPath(world, id, tile.x, tile.y);
 }
 
-/** Sets a destination at the centre of one hex. */
+/** Sets a destination at the centre of one square. */
 function setDestinationTile(
   world: World,
   id: number,
@@ -2933,9 +2981,9 @@ function setDestinationTile(
 }
 
 /**
- * True when the robot stands in an entirely free hex adjacent to the target.
- * This is the only interaction range: a single-hex structure has six such
- * hexes, so at most six robots can use it at once.
+ * True when the robot stands in an entirely free square adjacent to the target.
+ * This is the only interaction range: a single-tile structure has eight such
+ * squares, so at most eight robots can use it at once.
  */
 export function inRangeAt(
   world: World,
@@ -2981,7 +3029,7 @@ function buildPlacementProblem(
   if (terrainKind === ROCK) {
     return REASON_INVALID_TILE;
   }
-  if (kind !== "drill" && resourceKindAt(world.terrain, x, y) !== null) {
+  if (resourceKindAt(world.terrain, x, y) !== null) {
     return REASON_INVALID_TILE;
   }
   if (world.structureAt.has(tileKey(world, x, y))) {
@@ -2995,12 +3043,6 @@ function buildPlacementProblem(
   }
   if (kind === "robot") {
     return world.robots.count >= MAX_ROBOTS ? REASON_INVALID_TILE : null;
-  }
-  if (kind === "drill") {
-    const amount = resourceAmount(world, x, y);
-    if (amount <= 0 || resourceKindAt(world.terrain, x, y) === null) {
-      return REASON_INVALID_TILE;
-    }
   }
   if (kind === "assembler") {
     const chosen = recipe ?? "iron_gear";
@@ -3063,7 +3105,7 @@ function setResourceAmount(
   }
 }
 
-/** Removes a depleted ore structure and makes its hexes walkable forever. */
+/** Removes a depleted ore structure and makes its tiles walkable forever. */
 function removeOreVein(world: World, ore: OreVein): void {
   const index = world.ores.indexOf(ore);
   if (index >= 0) {
@@ -3080,15 +3122,6 @@ function removeOreVein(world: World, ore: OreVein): void {
 /** Packs a tile coordinate into one integer key. */
 function tileKey(world: World, x: number, y: number): number {
   return y * world.terrain.width + x;
-}
-
-/** Sums every slot of an inventory array. */
-function totalItems(inventory: readonly number[]): number {
-  let total = 0;
-  for (const count of inventory) {
-    total += count;
-  }
-  return total;
 }
 
 /** Bounds-checks a robot id. */

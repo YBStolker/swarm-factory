@@ -194,6 +194,71 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   formatter with two-space indentation and tabs converted to spaces, then
   applies the result as one undoable editor change. Formatting a changed buffer
   stops a running script through the normal editor-change path.
+- 2026-12-13 — Inventories are now sparse arrays of `{ item, count }` stacks.
+  Helpers keep one positive stack per item and drop a stack when its count
+  reaches zero. Iteration in saves, the UI, and hashes follows item order. Robot
+  cargo storage stays columnar internally, while scans, save files, the UI, and
+  scripts use the sparse shape. Save schema is version 11.
+- 2026-12-13 — Alt+Shift+F formats the focused script buffer through the same
+  language-service formatter as the Format button, as one undoable change.
+- 2026-12-13 — `ctx.isInRange(point)` now takes a position instead of a scan id,
+  so scripts can check any point without retaining the hit. It applies the same
+  free-adjacent-hex and one-hex-step rule as the executor and returns false for
+  points outside the map.
+- 2026-12-13 — The script editor renders a tab as two columns wide, matching
+  the formatter's two-space indentation.
+- 2026-12-13 — Hovering a function or property in the script editor asks the
+  TypeScript language service for quick info and shows the signature and JSDoc
+  in a tooltip. The tooltip hides when the buffer changes.
+- 2026-12-13 — `ctx.put(id, item?, n?)` can omit the item to put every carried
+  item the target accepts, and can omit the count to offer every carried unit.
+  Items the target does not accept stay in the robot.
+- 2026-12-13 — Drills are removed. Ore is mined only by robot actions and
+  scripts. The opening mission is now "Build a furnace", and the smelting
+  mission only asks for a plate. Structures can no longer be placed on ore;
+  save validation rejects old saves that contain drills.
+- 2026-12-13 — `ctx.stop(id, message?)` stops another robot in interaction
+  range. It clears the target's script status, path, current action, and manual
+  orders, and appends a timestamped line to the target's log naming the caller
+  and the optional message. Stopping an already stopped robot is a no-op. The
+  reserved robot-to-robot interaction delay is removed because stopping is
+  immediate.
+- 2026-12-13 — The map is square again. Tile `(x, y)` is centred exactly at world
+  position `(x, y)`, so integer coordinates are square centres and each square
+  spans ±0.5. The hub is a 3×3 footprint, movement and A* are eight-connected,
+  ore nodes remain 1-7 tiles, and interaction range is one square step including
+  diagonals. Save schema is version 12.
+- 2026-12-13 — `ctx.error(message)` halts the calling robot with a script error
+  carrying the message. The hub selection view lists every stopped robot with an
+  error and its message; clicking an entry centres the camera on that robot.
+- 2026-12-13 — The information view contains one selection view for the current
+  selection. It is the "no selection view" when nothing is selected, a singular
+  object name such as "hub selection view" or "robot selection view" for one
+  object, and a "multiple ... selection view" such as "multiple robots selection
+  view" when more than one is selected. The UI heading, container label, and
+  documentation use these terms.
+- 2026-12-13 — The hidden last-selected-robot executor is removed. Structure and
+  ore selection views are informational: withdraw, deposit, collect, construct,
+  and deconstruct buttons are gone. Manual build buttons, build mode, plan
+  placement, and robot production are also removed; building, plan funding, and
+  robot production are left to scripts through `ctx.build`, `ctx.put`,
+  `ctx.take`, and `ctx.construct`.
+- 2026-12-13 — With one empty robot selected, right-clicking a structure with
+  takeable items moves the robot there and replaces the robot selection view
+  with the take interaction view. It lists storage contents, plan input, or
+  producer output; clicking an item sends a take order. The view closes when the
+  robot cannot carry more, the items run out, the robot leaves range, or the
+  selection changes. The take action now also withdraws delivered materials
+  from construction plans.
+- 2026-12-13 — Right-clicking any structure with one or more robots selected
+  sends every selected robot to it. Each robot carrying items sets a put action
+  for that structure; empty robots move into range. The take interaction view
+  remains the explicit way for one empty robot to withdraw items; storage no
+  longer auto-takes on an empty-handed right-click.
+- 2026-12-13 — New games start with an empty hub. The starting inventory is
+  empty, so the three robots must mine and hand-craft their first plates before
+  a furnace can be funded. Tests that need stored materials seed the hub
+  explicitly.
 - 2026-12-12 — Interaction range is now exactly one hex step, the distance
   between adjacent hex centres (sqrt(3) tiles), measured from the robot centre
   to the nearest covered hex centre. The free adjacent-hex slot rule and the

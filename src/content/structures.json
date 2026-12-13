@@ -11,16 +11,6 @@
       "capacity": 600
     },
     {
-      "kind": "drill",
-      "cost": { "iron_plate": 3 },
-      "ticks": 20,
-      "fuelPerCraft": 1,
-      "inputCap": 10,
-      "outputCap": 10,
-      "fuelCap": 50,
-      "capacity": 0
-    },
-    {
       "kind": "furnace",
       "cost": { "iron_plate": 6 },
       "ticks": 40,
