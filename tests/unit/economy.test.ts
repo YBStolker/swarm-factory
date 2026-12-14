@@ -11,7 +11,12 @@ import {
   type StructureKind,
 } from "../../src/content";
 import { ROCK, type Terrain } from "../../src/sim/terrain";
-import { HEX_STEP, hexCenter, hexNeighbors, hexTileAt } from "../../src/sim/hex";
+import {
+  INTERACT_RANGE,
+  hexCenter,
+  hexNeighbors,
+  hexTileAt,
+} from "../../src/sim/hex";
 import {
   applyOrders,
   checkIntent,
@@ -700,7 +705,7 @@ describe("economy", () => {
     expect(world.script.statusOf(0)).toBe("stopped");
   });
 
-  it("lets six robots use a single-tile structure from distinct free squares", () => {
+  it("lets four robots use a single-tile structure from orthogonal free squares", () => {
     const world = createWorld(27, 8);
     const tile = openTile(world);
     place(world, "chest", tile.x, tile.y);
@@ -708,8 +713,12 @@ describe("economy", () => {
     expect(chest?.kind).toBe("chest");
 
     const neighbors = hexNeighbors(tile.x, tile.y);
-    for (let id = 0; id < 6; id += 1) {
-      const center = hexCenter(neighbors[id].x, neighbors[id].y);
+    const orthogonal = neighbors.filter(
+      (entry) => entry.x === tile.x || entry.y === tile.y
+    );
+    expect(orthogonal).toHaveLength(4);
+    for (let id = 0; id < orthogonal.length; id += 1) {
+      const center = hexCenter(orthogonal[id].x, orthogonal[id].y);
       world.robots.x[id] = center.x;
       world.robots.y[id] = center.y;
       world.robots.clearPath(id);
@@ -726,39 +735,41 @@ describe("economy", () => {
         world.structureAt.has(y * world.terrain.width + x) ||
         neighbors.some((entry) => entry.x === x && entry.y === y)
     );
-    for (const id of [6, 7]) {
-      const center = hexCenter(far.x, far.y);
-      world.robots.x[id] = center.x;
-      world.robots.y[id] = center.y;
-      world.robots.clearPath(id);
-      world.robots.clearAction(id);
-    }
-    expect(inRangeAt(world, 7, tile.x, tile.y)).toBe(false);
+    const farCenter = hexCenter(far.x, far.y);
+    world.robots.x[1] = farCenter.x;
+    world.robots.y[1] = farCenter.y;
+    world.robots.clearPath(1);
+    world.robots.clearAction(1);
+    expect(inRangeAt(world, 1, tile.x, tile.y)).toBe(false);
 
     // Sharing a neighbour square means that square is not entirely free.
-    const shared = hexCenter(neighbors[0].x, neighbors[0].y);
-    world.robots.x[7] = shared.x + 0.1;
-    world.robots.y[7] = shared.y;
-    expect(inRangeAt(world, 7, tile.x, tile.y)).toBe(false);
+    const shared = hexCenter(orthogonal[0].x, orthogonal[0].y);
+    world.robots.x[1] = shared.x + 0.1;
+    world.robots.y[1] = shared.y;
+    expect(inRangeAt(world, 1, tile.x, tile.y)).toBe(false);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
   });
 
-  it("limits interaction to one square step from the target centre", () => {
+  it("limits interaction to one tile width from the target centre", () => {
     const world = createWorld(29, 1);
     const tile = openTile(world);
     place(world, "chest", tile.x, tile.y);
     const target = hexCenter(tile.x, tile.y);
-    const neighbor = hexNeighbors(tile.x, tile.y).find(
+    const neighbors = hexNeighbors(tile.x, tile.y);
+    const orthogonal = neighbors.find(
+      (entry) => entry.x === tile.x || entry.y === tile.y
+    );
+    const diagonal = neighbors.find(
       (entry) => entry.x !== tile.x && entry.y !== tile.y
     );
-    if (neighbor === undefined) {
-      throw new Error("no diagonal neighbour");
+    if (orthogonal === undefined || diagonal === undefined) {
+      throw new Error("missing neighbour");
     }
-    const center = hexCenter(neighbor.x, neighbor.y);
+    const center = hexCenter(orthogonal.x, orthogonal.y);
     const dx = center.x - target.x;
     const dy = center.y - target.y;
     const length = Math.sqrt(dx * dx + dy * dy);
-    expect(length).toBeCloseTo(HEX_STEP, 6);
+    expect(length).toBeCloseTo(INTERACT_RANGE, 6);
     const outX = dx / length;
     const outY = dy / length;
 
@@ -769,7 +780,7 @@ describe("economy", () => {
       world.robots.clearAction(0);
     };
 
-    // At the diagonal neighbour centre the robot is exactly one square step away.
+    // At the orthogonal neighbour centre the robot is exactly one tile away.
     setRobot(center.x, center.y);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(true);
 
@@ -777,9 +788,14 @@ describe("economy", () => {
     setRobot(center.x - outX * 0.4, center.y - outY * 0.4);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(true);
 
-    // The far edge of the same neighbour square exceeds one square step.
-    setRobot(center.x + outX * 0.6, center.y + outY * 0.6);
-    expect(hexTileAt(world.robots.x[0], world.robots.y[0])).toEqual(neighbor);
+    // Moving past one tile width exceeds the range.
+    setRobot(center.x + outX * 0.1, center.y + outY * 0.1);
+    expect(hexTileAt(world.robots.x[0], world.robots.y[0])).toEqual(orthogonal);
+    expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
+
+    // A diagonal neighbour centre is sqrt(2) tiles away, outside the range.
+    const diagonalCenter = hexCenter(diagonal.x, diagonal.y);
+    setRobot(diagonalCenter.x, diagonalCenter.y);
     expect(inRangeAt(world, 0, tile.x, tile.y)).toBe(false);
   });
 
@@ -789,7 +805,9 @@ describe("economy", () => {
     place(world, "chest", tile.x, tile.y);
     clearCargo(world);
     grantInventory(world, 10);
-    const neighbors = hexNeighbors(tile.x, tile.y);
+    const neighbors = hexNeighbors(tile.x, tile.y).filter(
+      (entry) => entry.x === tile.x || entry.y === tile.y
+    );
     for (let id = 0; id < 2; id += 1) {
       const center = hexCenter(neighbors[id].x, neighbors[id].y);
       world.robots.x[id] = center.x;
@@ -924,8 +942,8 @@ describe("economy", () => {
     });
   });
 
-  it("sends eight robots to a single-tile structure and rejects the ninth", () => {
-    const world = createWorld(28, 9);
+  it("sends four robots to a single-tile structure and rejects the fifth", () => {
+    const world = createWorld(28, 5);
     const tile = openTile(world);
     place(world, "chest", tile.x, tile.y);
     const chest = world.structureAt.get(tile.y * world.terrain.width + tile.x);
@@ -966,15 +984,15 @@ describe("economy", () => {
       y: chestCenter.y,
     });
     applyOrders(world);
-    expect(world.robots.actionPhase[8]).toBe(PHASE_FAILED);
-    expect(world.robots.actionReason[8]).toBe(REASON_OUT_OF_RANGE);
+    expect(world.robots.actionPhase[4]).toBe(PHASE_FAILED);
+    expect(world.robots.actionReason[4]).toBe(REASON_OUT_OF_RANGE);
 
     const chestKey = tile.y * world.terrain.width + tile.x;
     let maxBusy = 0;
     for (let tick = 0; tick < 2000; tick += 1) {
       step(world);
       let busy = 0;
-      for (let id = 0; id < 8; id += 1) {
+      for (let id = 0; id < 4; id += 1) {
         if (
           world.robots.busy[id] === 1 &&
           world.robots.busyTile[id] === chestKey
@@ -986,7 +1004,7 @@ describe("economy", () => {
     }
     expect(maxBusy).toBe(1);
     expect(itemCount(chest.input, "coal")).toBeGreaterThanOrEqual(2);
-    expect(world.robots.carried(8, "coal")).toBe(1);
+    expect(world.robots.carried(4, "coal")).toBe(1);
   });
 
   it("groups ore into one-to-seven-tile structures", () => {

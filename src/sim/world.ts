@@ -86,7 +86,7 @@ import {
   type Terrain,
 } from "./terrain";
 import {
-  HEX_STEP,
+  INTERACT_RANGE,
   hexCenter,
   hexNeighbors,
   hexTileAt,
@@ -102,8 +102,8 @@ const SEPARATION_CAP = 0.4;
 const CROWD_SLOW = 1.1;
 const SQUISH_SMOOTHING = 0.55;
 const ARRIVE_EPSILON = 0.0001;
-/** One square step, with a tiny tolerance for floating-point centre distances. */
-const INTERACT_RANGE_SQ = HEX_STEP * HEX_STEP + 1e-6;
+/** One tile width, with a tiny tolerance for floating-point centre distances. */
+const INTERACT_RANGE_SQ = INTERACT_RANGE * INTERACT_RANGE + 1e-6;
 const ORE_PER_TILE = 200;
 const MAX_ORE_TILES = 7;
 /** Workbench time is one second per recursive base-resource item. */
@@ -2830,27 +2830,39 @@ function actionNeedsTile(action: number): boolean {
 }
 
 /**
- * True when the robot centre is within exactly one square step of the nearest
- * covered tile centre. This is the interaction range; adjacency alone would
- * also allow the far edge of a neighbouring square.
+ * True when a point is within one tile width of the nearest covered tile
+ * centre. This is the interaction range; adjacency alone would allow points on
+ * the far edge of a neighbouring square.
  */
-function withinInteractionRange(
-  world: World,
-  id: number,
+function withinInteractionRangeAt(
+  x: number,
+  y: number,
   tiles: ReadonlyArray<{ x: number; y: number }>
 ): boolean {
-  const robots = world.robots;
   let best = Number.POSITIVE_INFINITY;
   for (const tile of tiles) {
     const center = hexCenter(tile.x, tile.y);
-    const dx = robots.x[id] - center.x;
-    const dy = robots.y[id] - center.y;
+    const dx = x - center.x;
+    const dy = y - center.y;
     const distance = dx * dx + dy * dy;
     if (distance < best) {
       best = distance;
     }
   }
   return best <= INTERACT_RANGE_SQ;
+}
+
+/** True when one robot is within interaction range of the target tiles. */
+function withinInteractionRange(
+  world: World,
+  id: number,
+  tiles: ReadonlyArray<{ x: number; y: number }>
+): boolean {
+  return withinInteractionRangeAt(
+    world.robots.x[id],
+    world.robots.y[id],
+    tiles
+  );
 }
 
 /**
@@ -2970,9 +2982,9 @@ export function isTileBusy(
 }
 
 /**
- * Finds the free square nearest to the robot that touches the target and is not
- * claimed by another robot. Returns null when every adjacent square is blocked
- * or taken, which is what limits a single-tile structure to eight users.
+ * Finds the free square nearest to the robot that touches the target, is within
+ * interaction range of it, and is not claimed by another robot. Returns null
+ * when every qualifying square is blocked or taken.
  */
 function nearestFreeSlot(
   world: World,
@@ -2993,6 +3005,9 @@ function nearestFreeSlot(
       }
       seen.add(key);
       const center = hexCenter(neighbor.x, neighbor.y);
+      if (!withinInteractionRangeAt(center.x, center.y, tiles)) {
+        continue;
+      }
       if (blockedAt(world, center.x, center.y)) {
         continue;
       }
@@ -3091,9 +3106,8 @@ function setDestinationTile(
 }
 
 /**
- * True when the robot stands in an entirely free square adjacent to the target.
- * This is the only interaction range: a single-tile structure has eight such
- * squares, so at most eight robots can use it at once.
+ * True when the robot stands in an entirely free square adjacent to the target
+ * and within one tile width of its nearest covered tile centre.
  */
 export function inRangeAt(
   world: World,

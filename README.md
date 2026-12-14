@@ -123,10 +123,11 @@ changes.
   stone), assembler (8 iron plate + 4 iron gear + 2 circuit), workbench (4 stone
   + 6 iron plate), chest (4 iron plate, 200 storage). Every structure tile blocks
   pathfinding and robot movement; the hub cannot be built or deconstructed. A
-  robot uses a structure from an entirely free neighbouring square within one
-  square step of its nearest covered centre, so a
-  single-tile structure has eight approach squares, but its one busy flag
-  allows only one robot to interact at a time; the others wait. Multi-tile
+  robot uses a structure from an entirely free neighbouring square whose centre
+  is within one tile width of its nearest covered centre. At square centres, a
+  single-tile structure therefore has four orthogonal approach slots, but its
+  one busy flag allows only one robot to interact at a time; the others wait.
+  Multi-tile
   structures are one selectable object: clicking any covered tile targets the
   structure. Footprints render as one connected rounded mass with no internal
   grid lines.
@@ -211,7 +212,7 @@ Robot orders carry a target identity, progress, and done/failed reason. A
 different target preempts the current action; re-issuing the same target
 preserves progress. Script intents are atomic: they never walk toward their
 target. If the robot is not standing in an entirely free square next to the
-target and within one square step of its nearest covered centre, the intent
+target and within one tile width of its nearest covered centre, the intent
 fails immediately with "out of range"; the script must move
 first.
 
@@ -221,9 +222,9 @@ move into range; empty ground is a move. A right-click command flashes a green
 square outline rotated 22.5 degrees at the target: centered on the clicked tile
 for structures and ore, or at the exact point for a ground move. One empty robot
 reaching a structure with takeable items opens the take interaction view.
-Context actions walk to a
-free adjacent square first and then finish the task; if the target tile is busy,
-the robot waits for it to free up. Working
+Context actions walk to a free orthogonal approach square first and then finish
+the task; if the target tile is busy, the robot waits for it to free up.
+Working
 robots are immovable, and actions are visible in the information view.
 
 ## Scripting

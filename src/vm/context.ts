@@ -9,7 +9,7 @@ import {
   type RecipeId,
   type StructureKind,
 } from "../content";
-import { HEX_STEP, hexTileAt } from "../sim/hex";
+import { INTERACT_RANGE, hexTileAt } from "../sim/hex";
 import { formatLogValue } from "./serialize";
 import {
   ScriptArray,
@@ -75,7 +75,7 @@ export function createContext(host: ScriptHost): ScriptObject {
   context.props.set("busy", host.busy);
   context.props.set("capacity", host.capacity);
   context.props.set("scanRadius", SCAN_RADIUS);
-  context.props.set("interactRadius", HEX_STEP);
+  context.props.set("interactRadius", INTERACT_RANGE);
   context.props.set("time", host.time);
   context.props.set("memory", host.memory);
   context.props.set("action", host.action());

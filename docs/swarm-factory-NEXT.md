@@ -645,6 +645,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   it on the exact clicked point; structure and ore targets center it on the
   clicked tile. The marker lasts one second and fades during its last 300 ms,
   rendered on a topmost world layer.
+- 2026-12-14 — Robot interaction range is now one tile width (1) from the
+  nearest covered tile centre instead of the diagonal square step (√2).
+  `ctx.interactRadius` is 1, diagonal neighbour centres are out of range, and
+  approach-slot selection only chooses slots whose centres are within range, so
+  a single-tile structure has four orthogonal approach slots.
 
 ## Blocked on
 

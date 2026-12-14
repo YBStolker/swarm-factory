@@ -17,6 +17,8 @@ export const HEX_WIDTH = 1;
 export const HEX_HEIGHT = 1;
 /** Maximum centre distance between two adjacent squares (the diagonal). */
 export const HEX_STEP = Math.SQRT2;
+/** Robot interaction range in tile units: the width of one tile. */
+export const INTERACT_RANGE = 1;
 
 /** Centre x of a square column, in tile units. */
 export function hexCenterX(col: number): number {

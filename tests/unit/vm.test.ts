@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEX_STEP } from "../../src/sim/hex";
+import { INTERACT_RANGE } from "../../src/sim/hex";
 import { createContext, type ScriptHost } from "../../src/vm/context";
 import { ModuleInstance } from "../../src/vm/interpreter";
 import { compileProgram } from "../../src/vm/validate";
@@ -291,14 +291,14 @@ describe("interpreter", () => {
     }
   });
 
-  it("exposes an interaction radius of one square step", () => {
+  it("exposes an interaction radius of one tile width", () => {
     const { instance } = run(`
       export function main(ctx: RobotContext): Intent | null {
         ctx.memory.radius = ctx.interactRadius;
         return null;
       }
     `);
-    expect(instance.serializeMemory()).toEqual({ radius: HEX_STEP });
+    expect(instance.serializeMemory()).toEqual({ radius: INTERACT_RANGE });
   });
 
   it("exposes the robot busy flag", () => {
