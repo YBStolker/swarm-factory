@@ -92,6 +92,12 @@ const ROBOT_RADIUS = ROBOT_COLLISION_RADIUS * TILE;
 const PICK_RADIUS = 0.5;
 const DRAG_THRESHOLD = 5;
 const TERRAIN_SCALE = 0.5;
+const COMMAND_INDICATOR_COLOR = 0x4ade80;
+const COMMAND_INDICATOR_MS = 1000;
+const COMMAND_INDICATOR_FADE_MS = 300;
+const COMMAND_INDICATOR_HALF = TILE * 0.45;
+const COMMAND_INDICATOR_COS = Math.cos(Math.PI / 8);
+const COMMAND_INDICATOR_SIN = Math.sin(Math.PI / 8);
 
 /** Converts a logical square tile into render-space pixels. */
 function hexPixelX(col: number): number {
@@ -101,6 +107,35 @@ function hexPixelX(col: number): number {
 /** Converts a logical square tile into render-space pixels. */
 function hexPixelY(col: number, row: number): number {
   return HEX_ORIGIN_Y + hexCenter(col, row).y * TILE;
+}
+
+/** Draws the rotated green square shown at a right-click command target. */
+function drawCommandIndicator(
+  graphic: Graphics,
+  centerX: number,
+  centerY: number,
+  alpha: number
+): void {
+  const corners = [
+    [-COMMAND_INDICATOR_HALF, -COMMAND_INDICATOR_HALF],
+    [COMMAND_INDICATOR_HALF, -COMMAND_INDICATOR_HALF],
+    [COMMAND_INDICATOR_HALF, COMMAND_INDICATOR_HALF],
+    [-COMMAND_INDICATOR_HALF, COMMAND_INDICATOR_HALF],
+  ] as const;
+  for (let index = 0; index < corners.length; index += 1) {
+    const [x, y] = corners[index];
+    const px =
+      centerX + x * COMMAND_INDICATOR_COS - y * COMMAND_INDICATOR_SIN;
+    const py =
+      centerY + x * COMMAND_INDICATOR_SIN + y * COMMAND_INDICATOR_COS;
+    if (index === 0) {
+      graphic.moveTo(px, py);
+    } else {
+      graphic.lineTo(px, py);
+    }
+  }
+  graphic.closePath();
+  graphic.stroke({ width: 2, color: COMMAND_INDICATOR_COLOR, alpha });
 }
 
 /** Adds one square tile to a Pixi graphics path. */
@@ -492,6 +527,7 @@ export async function createScene(
   const robotLayer = new Container();
   const ringLayer = new Container();
   const heldLayer = new Container();
+  const commandLayer = new Graphics();
   const overlayLayer = new Graphics();
   worldLayer.addChild(
     terrainLayer,
@@ -501,7 +537,8 @@ export async function createScene(
     buildLayer,
     robotLayer,
     ringLayer,
-    heldLayer
+    heldLayer,
+    commandLayer
   );
   app.stage.addChild(worldLayer, overlayLayer);
 
@@ -542,6 +579,9 @@ export async function createScene(
   let buildSpec: BuildSpec | null = null;
   let colorblind = false;
   let hoverTile: WorldTarget | null = null;
+  /** Right-click feedback marker in world-layer pixel coordinates. */
+  let commandIndicator: { x: number; y: number; startedAt: number } | null =
+    null;
   /** Selected structure or ore anchors; all entries share one type. */
   let selectedTiles: WorldTarget[] = [];
   let selectedTargetKind: "structure" | "resource" | null = null;
@@ -1104,6 +1144,26 @@ export async function createScene(
         .stroke({ width: 3, color, alpha: 0.9 });
     }
 
+    commandLayer.clear();
+    if (commandIndicator !== null) {
+      const elapsed = now - commandIndicator.startedAt;
+      if (elapsed >= COMMAND_INDICATOR_MS) {
+        commandIndicator = null;
+      } else {
+        const fadeStart = COMMAND_INDICATOR_MS - COMMAND_INDICATOR_FADE_MS;
+        const alpha =
+          elapsed <= fadeStart
+            ? 1
+            : 1 - (elapsed - fadeStart) / COMMAND_INDICATOR_FADE_MS;
+        drawCommandIndicator(
+          commandLayer,
+          commandIndicator.x,
+          commandIndicator.y,
+          Math.max(0, Math.min(1, alpha))
+        );
+      }
+    }
+
     camera.apply(worldLayer, app.screen.width, app.screen.height);
     app.renderer.render(app.stage);
   }
@@ -1409,6 +1469,7 @@ export async function createScene(
         events.onCancelBuild();
       } else if (selectedOrder.length > 0) {
         const worldPoint = worldPointAt(point.x, point.y);
+        showCommandIndicator(worldPoint, tile);
         events.onContextOrder(worldPoint.x, worldPoint.y, tile.x, tile.y);
       }
     } else if (dragMode === "pan") {
@@ -1658,6 +1719,33 @@ export async function createScene(
   ): void {
     selectTargets(kind, [{ x, y }]);
     centerOnTile(x, y);
+  }
+
+  /** Shows right-click feedback at the clicked tile or exact move point. */
+  function showCommandIndicator(
+    point: { x: number; y: number },
+    tile: WorldTarget
+  ): void {
+    const inBounds =
+      tile.x >= 0 &&
+      tile.y >= 0 &&
+      tile.x < terrainWidth &&
+      tile.y < terrainHeight;
+    const tileTarget =
+      inBounds &&
+      (structureAtTile(tile.x, tile.y) !== null ||
+        resourceAtTile(tile.x, tile.y) !== null);
+    commandIndicator = tileTarget
+      ? {
+          x: hexPixelX(tile.x),
+          y: hexPixelY(tile.x, tile.y),
+          startedAt: performance.now(),
+        }
+      : {
+          x: HEX_ORIGIN_X + point.x * TILE,
+          y: HEX_ORIGIN_Y + point.y * TILE,
+          startedAt: performance.now(),
+        };
   }
 
   /** Removes one robot from the current selection. */

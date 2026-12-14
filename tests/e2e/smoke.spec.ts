@@ -798,6 +798,35 @@ test("marks a manual order as controlled until it finishes", async ({ page }) =>
   await expect(state).toContainText("Stopped");
 });
 
+test("shows a transient target indicator on right-click", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await startNewGame(page);
+  await expect
+    .poll(async () => Number(await page.getByTestId("tick").textContent()), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(5);
+  await page.getByRole("button", { name: "pause" }).click();
+  await selectSingleStartingRobot(page);
+
+  const targetX = 750;
+  const targetY = 250;
+  const clip = { x: targetX - 32, y: targetY - 32, width: 64, height: 64 };
+  await page.mouse.move(400, 300);
+  await page.waitForTimeout(150);
+  const before = await page.screenshot({ clip });
+
+  await page.mouse.click(targetX, targetY, { button: "right" });
+  await page.waitForTimeout(50);
+  const during = await page.screenshot({ clip });
+  expect(during.equals(before)).toBe(false);
+
+  await page.waitForTimeout(1100);
+  const after = await page.screenshot({ clip });
+  expect(after.equals(before)).toBe(true);
+});
+
 test("right-click ore walks there and mines", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");

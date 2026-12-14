@@ -640,6 +640,11 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   intent through the same rate-limited log path. Both settings are stored per
   robot. The duplicate log lists in the robot details and script panel are
   removed.
+- 2026-12-14 — A successful right-click robot command flashes a green square
+  outline rotated 22.5 degrees and sized to 90% of a tile. Ground moves center
+  it on the exact clicked point; structure and ore targets center it on the
+  clicked tile. The marker lasts one second and fades during its last 300 ms,
+  rendered on a topmost world layer.
 
 ## Blocked on
 

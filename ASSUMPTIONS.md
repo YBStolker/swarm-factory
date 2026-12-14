@@ -47,3 +47,15 @@ Options:
 
 Chosen: **Per robot**. The Log section is part of the single-robot selection
 view, and the clearing rule is described in terms of that robot's main call.
+
+### 2026-12-14 — Right-click target indicator
+
+Options:
+
+1. **Transient flash** — show the indicator for a short time after the command.
+2. **Persistent marker** — leave it visible until the next command or selection
+   change.
+
+Chosen: **Transient flash**. It lasts one second, fading during the last 300 ms,
+and right-clicking ore uses the clicked tile centre like a structure because
+mining also targets that tile.

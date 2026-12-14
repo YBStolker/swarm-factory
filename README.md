@@ -217,8 +217,11 @@ first.
 
 Manual right-click orders are contextual: ore is mined, every selected robot
 walks to a structure, robots carrying items try to put them, and empty robots
-move into range; empty ground is a move. One empty robot reaching a structure
-with takeable items opens the take interaction view. Context actions walk to a
+move into range; empty ground is a move. A right-click command flashes a green
+square outline rotated 22.5 degrees at the target: centered on the clicked tile
+for structures and ore, or at the exact point for a ground move. One empty robot
+reaching a structure with takeable items opens the take interaction view.
+Context actions walk to a
 free adjacent square first and then finish the task; if the target tile is busy,
 the robot waits for it to free up. Working
 robots are immovable, and actions are visible in the information view.
