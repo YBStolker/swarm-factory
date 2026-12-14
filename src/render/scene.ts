@@ -95,9 +95,9 @@ const TERRAIN_SCALE = 0.5;
 const COMMAND_INDICATOR_COLOR = 0x4ade80;
 const COMMAND_INDICATOR_MS = 1000;
 const COMMAND_INDICATOR_FADE_MS = 300;
-const COMMAND_INDICATOR_HALF = TILE * 0.45;
-const COMMAND_INDICATOR_COS = Math.cos(Math.PI / 8);
-const COMMAND_INDICATOR_SIN = Math.sin(Math.PI / 8);
+const COMMAND_INDICATOR_HALF = TILE * 0.4;
+const COMMAND_INDICATOR_COS = Math.cos(Math.PI / 4);
+const COMMAND_INDICATOR_SIN = Math.sin(Math.PI / 4);
 
 /** Converts a logical square tile into render-space pixels. */
 function hexPixelX(col: number): number {

@@ -656,6 +656,8 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   same target when the clicked tile has no free approach slot. The take
   interaction view preserves the clicked tile for its take order, and mining
   updates the busy tile rather than always mining the action's nominal tile.
+- 2026-12-14 — The right-click target indicator is now rotated 45 degrees and
+  sized to 80% of a tile, superseding the earlier 22.5-degree, 90% version.
 
 ## Blocked on
 
