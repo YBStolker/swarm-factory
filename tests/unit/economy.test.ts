@@ -614,6 +614,207 @@ describe("economy", () => {
     expect(world.robots.carried(0, "coal")).toBe(coalBefore + 5);
   });
 
+  it("right-click put targets the clicked hub tile", () => {
+    const world = createWorld(40, 1);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("no hub");
+    }
+    clearCargo(world);
+    world.robots.addInventoryCapacity(0, 50);
+    world.robots.addCargo(0, "coal", 5);
+
+    const target = hub.tiles.find(
+      (tile) => tile.x === hub.x - 1 && tile.y === hub.y
+    );
+    if (target === undefined) {
+      throw new Error("no west hub tile");
+    }
+    const start = world.terrain.nearestFree(
+      hub.x + 6,
+      hub.y,
+      16,
+      (x, y) =>
+        world.terrain.isBlocked(x, y) ||
+        world.structureAt.has(y * world.terrain.width + x)
+    );
+    const center = hexCenter(start.x, start.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+
+    const targetKey = target.y * world.terrain.width + target.x;
+    queueOrder(world, {
+      kind: "context",
+      ids: [0],
+      x: target.x,
+      y: target.y,
+    });
+    applyOrders(world);
+
+    let usedTarget = false;
+    for (let tick = 0; tick < 800; tick += 1) {
+      step(world);
+      if (
+        world.robots.busy[0] === 1 &&
+        world.robots.busyTile[0] === targetKey
+      ) {
+        usedTarget = true;
+      }
+    }
+    expect(usedTarget).toBe(true);
+    expect(itemCount(hub.input, "coal")).toBe(5);
+  });
+
+  it("right-click mine targets the clicked vein tile", () => {
+    const world = createWorld(41, 1);
+    const free = (tile: { x: number; y: number }): boolean =>
+      !world.terrain.isBlocked(tile.x, tile.y) &&
+      !world.structureAt.has(tile.y * world.terrain.width + tile.x);
+
+    let setup: {
+      target: { x: number; y: number };
+      spot: { x: number; y: number };
+    } | null = null;
+    for (const ore of world.ores) {
+      for (const target of ore.tiles) {
+        if (!hexNeighbors(target.x, target.y).some(free)) {
+          continue;
+        }
+        for (const other of ore.tiles) {
+          if (
+            (other.x === target.x && other.y === target.y) ||
+            setup !== null
+          ) {
+            continue;
+          }
+          for (const spot of hexNeighbors(other.x, other.y)) {
+            if (!free(spot)) {
+              continue;
+            }
+            const dx = spot.x - target.x;
+            const dy = spot.y - target.y;
+            if (dx * dx + dy * dy > 2.25) {
+              setup = { target, spot };
+              break;
+            }
+          }
+        }
+        if (setup !== null) {
+          break;
+        }
+      }
+      if (setup !== null) {
+        break;
+      }
+    }
+    if (setup === null) {
+      throw new Error("no reachable multi-tile vein target");
+    }
+
+    clearCargo(world);
+    const center = hexCenter(setup.spot.x, setup.spot.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+
+    const targetKey = setup.target.y * world.terrain.width + setup.target.x;
+    queueOrder(world, {
+      kind: "context",
+      ids: [0],
+      x: setup.target.x,
+      y: setup.target.y,
+    });
+    applyOrders(world);
+
+    let distanceAtWork = Number.POSITIVE_INFINITY;
+    for (let tick = 0; tick < 800; tick += 1) {
+      step(world);
+      if (
+        world.robots.busy[0] === 1 &&
+        world.robots.busyTile[0] === targetKey
+      ) {
+        const dx = world.robots.x[0] - setup.target.x;
+        const dy = world.robots.y[0] - setup.target.y;
+        distanceAtWork = Math.sqrt(dx * dx + dy * dy);
+        break;
+      }
+    }
+    expect(distanceAtWork).toBeLessThanOrEqual(1.000001);
+  });
+
+  it("take from a clicked hub tile after moving there", () => {
+    const world = createWorld(42, 1);
+    const hub = world.structures.find((structure) => structure.kind === "hub");
+    if (hub === undefined) {
+      throw new Error("no hub");
+    }
+    clearCargo(world);
+    world.robots.addInventoryCapacity(0, 50);
+    addItem(hub.input, "coal", 5);
+
+    const west = hub.tiles.find(
+      (tile) => tile.x === hub.x - 1 && tile.y === hub.y
+    );
+    const east = hub.tiles.find(
+      (tile) => tile.x === hub.x + 1 && tile.y === hub.y
+    );
+    if (west === undefined || east === undefined) {
+      throw new Error("no hub side tiles");
+    }
+    const spot = hexNeighbors(west.x, west.y).find(
+      (tile) =>
+        tile.x < west.x &&
+        !world.terrain.isBlocked(tile.x, tile.y) &&
+        !world.structureAt.has(tile.y * world.terrain.width + tile.x)
+    );
+    if (spot === undefined) {
+      throw new Error("no west hub slot");
+    }
+    const center = hexCenter(spot.x, spot.y);
+    world.robots.x[0] = center.x;
+    world.robots.y[0] = center.y;
+    world.robots.clearPath(0);
+    world.robots.clearAction(0);
+
+    queueOrder(world, { kind: "move", ids: [0], x: east.x, y: east.y });
+    applyOrders(world);
+    for (
+      let tick = 0;
+      tick < 400 &&
+      (world.robots.destActive[0] === 1 ||
+        world.robots.pathLength[0] > 0 ||
+        world.robots.pending[0] === 1);
+      tick += 1
+    ) {
+      step(world);
+    }
+
+    const eastKey = east.y * world.terrain.width + east.x;
+    queueOrder(world, {
+      kind: "take",
+      ids: [0],
+      x: east.x,
+      y: east.y,
+      item: "coal",
+    });
+    applyOrders(world);
+    let tookFromTarget = false;
+    for (let tick = 0; tick < 300; tick += 1) {
+      step(world);
+      if (
+        world.robots.busy[0] === 1 &&
+        world.robots.busyTile[0] === eastKey
+      ) {
+        tookFromTarget = true;
+      }
+    }
+    expect(tookFromTarget).toBe(true);
+    expect(world.robots.carried(0, "coal")).toBe(5);
+  });
+
   it("context order walks to ore before mining", () => {
     const world = createWorld(25, 4);
     clearCargo(world);

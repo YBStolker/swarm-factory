@@ -108,6 +108,8 @@ export async function createClient(
   let pendingTake: {
     robotId: number;
     structureId: number;
+    tileX: number;
+    tileY: number;
     opened: boolean;
   } | null = null;
   let scripts: Record<number, ScriptRobotState> = {};
@@ -145,6 +147,8 @@ export async function createClient(
           pendingTake = {
             robotId: ids[0],
             structureId: structure.id,
+            tileX,
+            tileY,
             opened: false,
           };
           worker.postMessage({ type: "move", ids, x, y });
@@ -269,13 +273,22 @@ export async function createClient(
     );
   }
 
-  /** True when the robot stands in a free neighbour of the structure. */
+  /** True when the robot stands in a free neighbour within interaction range. */
   function inTakeRange(robot: RobotView, structure: StructureState): boolean {
     const robotTile = hexTileAt(robot.x, robot.y);
     const neighbours = hexNeighbors(robotTile.x, robotTile.y);
-    return structure.tiles.some((tile) =>
-      neighbours.some((neighbour) => neighbour.x === tile.x && neighbour.y === tile.y)
-    );
+    return structure.tiles.some((tile) => {
+      if (
+        !neighbours.some(
+          (neighbour) => neighbour.x === tile.x && neighbour.y === tile.y
+        )
+      ) {
+        return false;
+      }
+      const dx = robot.x - tile.x;
+      const dy = robot.y - tile.y;
+      return dx * dx + dy * dy <= 1.000001;
+    });
   }
 
   /** Resolves the open take menu, closing it when it no longer applies. */
@@ -442,8 +455,8 @@ export async function createClient(
       worker.postMessage({
         type: "take",
         ids: [pendingTake.robotId],
-        x: structure.x,
-        y: structure.y,
+        x: pendingTake.tileX,
+        y: pendingTake.tileY,
         item,
       });
     },

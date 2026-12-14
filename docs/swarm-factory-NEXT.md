@@ -650,6 +650,12 @@ Current milestone: **v1.0 shipped — trailer GIF and post-launch ideas remain**
   `ctx.interactRadius` is 1, diagonal neighbour centres are out of range, and
   approach-slot selection only chooses slots whose centres are within range, so
   a single-tile structure has four orthogonal approach slots.
+- 2026-12-14 — Right-click commands on multi-tile structures and veins target
+  the clicked tile when it is reachable. Approach slots, moves, puts, takes,
+  and mining prefer that tile and fall back to another reachable tile of the
+  same target when the clicked tile has no free approach slot. The take
+  interaction view preserves the clicked tile for its take order, and mining
+  updates the busy tile rather than always mining the action's nominal tile.
 
 ## Blocked on
 

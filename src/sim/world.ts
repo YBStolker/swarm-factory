@@ -489,8 +489,8 @@ export function applyOrders(world: World): void {
           world,
           id,
           order.kind === "take" ? ACTION_TAKE : ACTION_PUT,
-          structure.x,
-          structure.y,
+          order.x,
+          order.y,
           itemIndex,
           { structure: undefined }
         );
@@ -555,8 +555,8 @@ function applyContextOrder(
         world,
         id,
         ACTION_PUT,
-        structure.x,
-        structure.y,
+        tile.x,
+        tile.y,
         255,
         { structure: undefined },
         0,
@@ -1007,7 +1007,11 @@ function setAction(
     }
   }
 
-  if (!inRangeAt(world, id, targetX, targetY)) {
+  const tileSpecific = approach && actionNeedsTile(action);
+  const inRange = tileSpecific
+    ? inRangeOfTile(world, id, targetX, targetY)
+    : inRangeAt(world, id, targetX, targetY);
+  if (!inRange) {
     if (!approach) {
       failAction(world, id, REASON_OUT_OF_RANGE);
       return;
@@ -1530,8 +1534,12 @@ function runActionWork(world: World, id: number): void {
   }
 
   if (action === ACTION_MINE) {
-    const amount = resourceAmount(world, targetX, targetY);
-    const kind = resourceKindAt(world.terrain, targetX, targetY);
+    const busyKey = robots.busyTile[id];
+    const mineX = busyKey < 0 ? targetX : busyKey % world.terrain.width;
+    const mineY =
+      busyKey < 0 ? targetY : Math.floor(busyKey / world.terrain.width);
+    const amount = resourceAmount(world, mineX, mineY);
+    const kind = resourceKindAt(world.terrain, mineX, mineY);
     if (amount <= 0 || kind === null) {
       failAction(world, id, REASON_NO_TARGET);
       return;
@@ -1547,8 +1555,8 @@ function runActionWork(world: World, id: number): void {
     }
     robots.actionProgress[id] = 0;
     robots.addCargo(id, item, 1);
-    setResourceAmount(world, targetX, targetY, amount - 1);
-    if (resourceAmount(world, targetX, targetY) <= 0 || robots.cargoSpace(id) <= 0) {
+    setResourceAmount(world, mineX, mineY, amount - 1);
+    if (resourceAmount(world, mineX, mineY) <= 0 || robots.cargoSpace(id) <= 0) {
       finishAction(world, id, false, REASON_NONE);
     }
     return;
@@ -2866,9 +2874,9 @@ function withinInteractionRange(
 }
 
 /**
- * Picks the free structure or ore tile a robot will interact with. Mining uses
- * the exact target ore tile; storage and construct actions use the nearest
- * covered tile adjacent to the robot that is not already busy.
+ * Picks the free structure or ore tile a robot will interact with. The action's
+ * target tile is preferred when it is adjacent, in range, and not busy;
+ * otherwise the nearest eligible covered tile is used.
  */
 function interactionTile(
   world: World,
@@ -2877,34 +2885,39 @@ function interactionTile(
   targetX: number,
   targetY: number
 ): { x: number; y: number } | null {
-  if (action === ACTION_MINE) {
-    const owner = tileBusyRobot(world, targetX, targetY);
-    return owner !== null && owner !== id
-      ? null
-      : { x: targetX, y: targetY };
-  }
-  if (
-    action !== ACTION_PUT &&
-    action !== ACTION_TAKE &&
-    action !== ACTION_CONSTRUCT &&
-    action !== ACTION_WORKBENCH
-  ) {
+  if (!actionNeedsTile(action)) {
     return null;
   }
 
   const robots = world.robots;
   const robotTile = hexTileAt(robots.x[id], robots.y[id]);
-  let best: { x: number; y: number } | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const tile of targetTiles(world, targetX, targetY)) {
+  const tiles = targetTiles(world, targetX, targetY);
+  const preferred =
+    tiles.find((tile) => tile.x === targetX && tile.y === targetY) ?? null;
+  const eligible = (tile: { x: number; y: number }): boolean => {
     if (!isAdjacentTile(robotTile, tile)) {
-      continue;
+      return false;
     }
     if (!withinInteractionRange(world, id, [tile])) {
-      continue;
+      return false;
     }
     const owner = tileBusyRobot(world, tile.x, tile.y);
-    if (owner !== null && owner !== id) {
+    return owner === null || owner === id;
+  };
+
+  if (preferred !== null && eligible(preferred)) {
+    return preferred;
+  }
+
+  let best: { x: number; y: number } | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const tile of tiles) {
+    if (
+      (preferred !== null &&
+        tile.x === preferred.x &&
+        tile.y === preferred.y) ||
+      !eligible(tile)
+    ) {
       continue;
     }
     const center = hexCenter(tile.x, tile.y);
@@ -3040,7 +3053,15 @@ function approachSlot(
   y: number,
   claimed?: ReadonlySet<number>
 ): { x: number; y: number } | null {
-  return nearestFreeSlot(world, id, targetTiles(world, x, y), claimed);
+  const tiles = targetTiles(world, x, y);
+  const preferred = tiles.find((tile) => tile.x === x && tile.y === y);
+  if (preferred !== undefined) {
+    const slot = nearestFreeSlot(world, id, [preferred], claimed);
+    if (slot !== null) {
+      return slot;
+    }
+  }
+  return nearestFreeSlot(world, id, tiles, claimed);
 }
 
 /**
@@ -3063,6 +3084,16 @@ function resolveMoveDestination(
   const structure = structureAt(world, tile.x, tile.y);
   const tiles = ore?.tiles ?? structure?.tiles;
   if (tiles !== undefined) {
+    const preferred = tiles.find(
+      (entry) => entry.x === tile.x && entry.y === tile.y
+    );
+    const preferredSlot =
+      preferred === undefined
+        ? null
+        : nearestFreeSlot(world, id, [preferred], claimed);
+    if (preferredSlot !== null) {
+      return hexCenter(preferredSlot.x, preferredSlot.y);
+    }
     const slot = nearestFreeSlot(world, id, tiles, claimed);
     if (slot !== null) {
       return hexCenter(slot.x, slot.y);
@@ -3105,6 +3136,39 @@ function setDestinationTile(
   requestPath(world, id, x, y);
 }
 
+/** True when the robot can interact with one specific covered tile. */
+function inRangeOfTiles(
+  world: World,
+  id: number,
+  tiles: ReadonlyArray<{ x: number; y: number }>
+): boolean {
+  const robots = world.robots;
+  const robotTile = hexTileAt(robots.x[id], robots.y[id]);
+  if (blockedAt(world, robots.x[id], robots.y[id])) {
+    return false;
+  }
+  if (occupiedByOther(world, id, robotTile)) {
+    return false;
+  }
+  return (
+    isAdjacentToTiles(robotTile, tiles) &&
+    withinInteractionRange(world, id, tiles)
+  );
+}
+
+/** True when the robot is in interaction range of one exact tile. */
+function inRangeOfTile(
+  world: World,
+  id: number,
+  x: number,
+  y: number
+): boolean {
+  if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
+    return false;
+  }
+  return inRangeOfTiles(world, id, [{ x, y }]);
+}
+
 /**
  * True when the robot stands in an entirely free square adjacent to the target
  * and within one tile width of its nearest covered tile centre.
@@ -3118,19 +3182,7 @@ export function inRangeAt(
   if (x < 0 || y < 0 || x >= world.terrain.width || y >= world.terrain.height) {
     return false;
   }
-  const robots = world.robots;
-  const robotTile = hexTileAt(robots.x[id], robots.y[id]);
-  if (blockedAt(world, robots.x[id], robots.y[id])) {
-    return false;
-  }
-  if (occupiedByOther(world, id, robotTile)) {
-    return false;
-  }
-  const tiles = targetTiles(world, x, y);
-  return (
-    isAdjacentToTiles(robotTile, tiles) &&
-    withinInteractionRange(world, id, tiles)
-  );
+  return inRangeOfTiles(world, id, targetTiles(world, x, y));
 }
 
 /** Returns a placement failure code or null. */

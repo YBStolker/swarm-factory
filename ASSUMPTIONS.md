@@ -59,3 +59,16 @@ Options:
 Chosen: **Transient flash**. It lasts one second, fading during the last 300 ms,
 and right-clicking ore uses the clicked tile centre like a structure because
 mining also targets that tile.
+
+### 2026-12-14 — Unreachable clicked structure tile
+
+Options:
+
+1. **Fallback to another reachable tile** — prefer the clicked tile, but use
+   another tile of the same structure or vein when the clicked tile has no free
+   approach slot.
+2. **Fail when the clicked tile is unreachable** — do nothing or report out of
+   range for interior tiles such as the centre of the 3×3 hub.
+
+Chosen: **Fallback to another reachable tile**. It keeps the clicked tile
+specific whenever it can be used without breaking right-clicks on interior tiles.
